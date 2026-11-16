@@ -1,6 +1,6 @@
 # Bestie Clinical Sim — Hardened Development Release 1.3.0
 
-Bestie Clinical Sim is a clinical education simulation prototype for medical and health-sciences learners. It combines guided practice, controlled teacher-created examinations, indication-based simulated investigations, an educator console, bounded AI patient dialogue/case drafting, and an early VR/AR compatibility workspace.
+Bestie Clinical Sim is a clinical education simulation platform for medical and health-sciences learners. It combines guided practice, controlled teacher-created examinations, indication-based simulated investigations, an educator console, bounded AI patient dialogue/case drafting, and an early VR/AR compatibility workspace.
 
 **Important:** This is a development release for controlled technical evaluation, not a clinically validated or production-approved product. The six bundled cases are fictional teaching scenarios and require review by qualified clinical educators against current Rwanda-relevant guidance before student use. The scoring logic is illustrative and must not be used alone for high-stakes decisions. Never enter real patient-identifiable data.
 
