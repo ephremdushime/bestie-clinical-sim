@@ -1,0 +1,90 @@
+{
+  "id": "surgical-abdomen-001",
+  "version": "1.0.0",
+  "title": "Migratory right lower abdominal pain and fever",
+  "specialty": "Trauma and surgery / General surgery",
+  "level": "Clinical-year student",
+  "age": 26,
+  "sex": "adult man",
+  "phenotype": "white-male",
+  "appearance": "Young adult man lying still with knees flexed, wincing with movement.",
+  "opening": "The pain started around my belly button yesterday morning, and overnight it moved down to my lower right side. Now it hurts sharply whenever I move or cough.",
+  "diagnosis": "Acute appendicitis with localized peritonitis requiring urgent surgical consultation",
+  "vitals": {
+    "Temperature": "38.5 °C",
+    "Pulse": "108/min",
+    "Respiratory rate": "22/min",
+    "Blood pressure": "114/72 mmHg",
+    "SpO₂": "98% room air"
+  },
+  "facts": {
+    "onset": "Dull periumbilical pain began 24 hours ago and localized to the right iliac fossa 8 hours ago.",
+    "symptoms": "Sharp constant right lower quadrant pain worsened by movement or coughing, anorexia, nausea and one episode of vomiting.",
+    "history": "No prior abdominal surgeries or chronic illnesses. No known drug allergies.",
+    "risk": "Fever (38.5 °C) and localized peritoneal irritation in the right iliac fossa.",
+    "danger": "Risk of appendiceal perforation and generalized peritonitis if surgical review is delayed.",
+    "exam": "Patient lies still; localized tenderness, involuntary guarding and rebound tenderness at McBurney point in the right iliac fossa; positive Rovsing and psoas signs."
+  },
+  "investigations": {
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "WBC 16.8 ×10⁹/L with 86% neutrophils; Hb 14.6 g/dL; platelets 270 ×10⁹/L.",
+      "interpretation": "Neutrophilic leukocytosis supporting acute intra-abdominal inflammation/appendicitis.",
+      "appropriate": true,
+      "why": "Assess systemic inflammatory response."
+    },
+    "crp": {
+      "name": "C-Reactive Protein (CRP)",
+      "result": "CRP elevated at 94 mg/L (reference < 5 mg/L).",
+      "interpretation": "Elevated acute-phase reactant consistent with acute appendicitis.",
+      "appropriate": true,
+      "why": "Correlate inflammatory markers with Alvarado/AIR clinical score."
+    },
+    "urinalysis": {
+      "name": "Urinalysis and microscopy",
+      "result": "Specific gravity 1.025; trace ketones (fasting); negative nitrites, negative leukocyte esterase, no haematuria.",
+      "interpretation": "Helps exclude urinary tract infection or ureteric colic as the primary cause.",
+      "appropriate": true,
+      "why": "Rule out urinary tract pathology in acute right lower quadrant pain."
+    },
+    "abdominal-ultrasound": {
+      "name": "Focused Abdominal & Pelvic Ultrasound",
+      "result": "Non-compressible, blind-ending tubular structure in the right iliac fossa measuring 11 mm in diameter with peri-appendiceal fat stranding and trace free fluid.",
+      "interpretation": "Sonographic findings diagnostic of acute appendicitis.",
+      "appropriate": true,
+      "why": "Confirm acute appendicitis without ionizing radiation."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Sodium 138 mmol/L; potassium 4.0 mmol/L; creatinine 82 µmol/L; urea 5.8 mmol/L.",
+      "interpretation": "Normal baseline renal function prior to IV therapy and surgery.",
+      "appropriate": true,
+      "why": "Pre-operative biochemical baseline."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not indicated for acute right iliac fossa pain.",
+      "interpretation": "Unnecessary cranial imaging.",
+      "appropriate": false,
+      "why": "No neurological symptoms."
+    }
+  },
+  "expected_differentials": [
+    "acute appendicitis",
+    "mesenteric adenitis / ileitis",
+    "ureteric colic / urinary tract infection",
+    "perforated peptic ulcer or Meckel diverticulitis"
+  ],
+  "expected_actions": [
+    "focused abdominal examination for localized peritonism (McBurney point)",
+    "keep patient nil by mouth (NPO) and start IV crystalloid hydration",
+    "administer titrated IV analgesia and antiemetic (analgesia does not mask surgical signs)",
+    "administer broad-spectrum IV surgical antimicrobial prophylaxis per protocol",
+    "urgent General Surgery referral and SBAR handover for appendicectomy"
+  ],
+  "critical_errors": [
+    "discharging a febrile patient with right iliac fossa guarding/rebound tenderness",
+    "withholding analgesia out of outdated fear of masking examination findings",
+    "failing to keep NPO and refer urgently to General Surgery"
+  ]
+}

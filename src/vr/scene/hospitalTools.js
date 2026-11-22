@@ -1535,18 +1535,128 @@ export function createRealisticProcedureMayoStand() {
   // 14G Emergency Orange Decompression Cannula (for tension pneumothorax)
   const cannula = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 12), mat(0xf97316, 0.3, 0.2));
   cannula.rotation.z = Math.PI / 2;
-  cannula.position.set(-0.14, 0.965, -0.08);
+  cannula.position.set(-0.18, 0.965, -0.12);
   group.add(cannula);
 
   // Stainless Steel Kelly Hemostat Forceps
-  const forceps = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.004, 0.14), mat(0xf1f5f9, 0.15, 0.95));
-  forceps.position.set(-0.02, 0.965, -0.06);
+  const forceps = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.004, 0.13), mat(0xf1f5f9, 0.15, 0.95));
+  forceps.position.set(-0.18, 0.965, -0.02);
   group.add(forceps);
 
   // Size 10 Scalpel Handle & Blade
-  const scalpel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.13), mat(0xe2e8f0, 0.1, 0.98));
-  scalpel.position.set(0.08, 0.965, -0.06);
+  const scalpel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.12), mat(0xe2e8f0, 0.1, 0.98));
+  scalpel.position.set(-0.18, 0.965, 0.08);
   group.add(scalpel);
+
+  // --------------------------------------------------------------------------
+  // PROCEDURAL CLINICAL MINI-ACTION KITS (ON TRAY)
+  // --------------------------------------------------------------------------
+
+  // KIT 1: 20G Peripheral IV Cannulation Pack (Pink Hub Venflon, Flush Syringe, Tourniquet, Tegaderm)
+  const ivKit = new THREE.Group();
+  ivKit.position.set(-0.04, 0.962, -0.05);
+
+  const ivTray = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.008, 0.11),
+    mat(0xffffff, 0.3, 0.1, { transparent: true, opacity: 0.88 })
+  );
+  ivKit.add(ivTray);
+
+  // 20G Pink Cannula
+  const cannulaShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.045, 8), mat(0xe2e8f0, 0.1, 0.95));
+  cannulaShaft.rotation.z = Math.PI / 2;
+  cannulaShaft.position.set(-0.02, 0.008, -0.02);
+  ivKit.add(cannulaShaft);
+
+  const pinkHub = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.010, 0.012), mat(0xec4899, 0.3, 0.2));
+  pinkHub.position.set(0.01, 0.008, -0.02);
+  ivKit.add(pinkHub);
+
+  // 5mL Saline Flush Syringe
+  const flushBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.05, 12), mat(0xe0f2fe, 0.1, 0.1, { transparent: true, opacity: 0.75 }));
+  flushBarrel.rotation.z = Math.PI / 2;
+  flushBarrel.position.set(0, 0.008, 0.015);
+  ivKit.add(flushBarrel);
+
+  const flushPlunger = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.025, 8), mat(0xffffff, 0.4, 0.1));
+  flushPlunger.rotation.z = Math.PI / 2;
+  flushPlunger.position.set(0.035, 0.008, 0.015);
+  ivKit.add(flushPlunger);
+
+  // Blue Tourniquet Roll
+  const tourniquet = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.005, 8, 16), mat(0x0284c7, 0.4, 0.1));
+  tourniquet.rotation.x = Math.PI / 2;
+  tourniquet.position.set(-0.035, 0.008, 0.03);
+  ivKit.add(tourniquet);
+
+  // Sterile Tegaderm Dressing Frame
+  const tegaderm = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.025), mat(0xf8fafc, 0.2, 0.1, { transparent: true, opacity: 0.6 }));
+  tegaderm.rotation.x = -Math.PI / 2;
+  tegaderm.position.set(0.025, 0.006, 0.03);
+  ivKit.add(tegaderm);
+
+  ivKit.userData = { action: 'procedure:iv_cannulation', label: 'Procedural Kit: 20G IV Cannulation (Click to Perform)' };
+  group.add(ivKit);
+
+  // KIT 2: Adult Bag-Valve-Mask (BVM) Emergency Resuscitator
+  const bvmKit = new THREE.Group();
+  bvmKit.position.set(0.14, 0.975, -0.06);
+
+  // Silicone Resuscitator Bag (Translucent medical cyan)
+  const bvmBag = new THREE.Mesh(
+    new THREE.SphereGeometry(0.030, 16, 12),
+    mat(0x38bdf8, 0.35, 0.15, { transparent: true, opacity: 0.85 })
+  );
+  bvmBag.scale.set(1.5, 0.9, 0.9);
+  bvmKit.add(bvmBag);
+
+  // Blue Non-Rebreathing Patient Valve Housing
+  const bvmValve = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.012, 0.025, 12), mat(0x0284c7, 0.2, 0.4));
+  bvmValve.rotation.z = Math.PI / 2;
+  bvmValve.position.set(-0.05, 0, 0);
+  bvmKit.add(bvmValve);
+
+  // Clear Cushioned Adult Face Mask
+  const bvmMask = new THREE.Mesh(
+    new THREE.ConeGeometry(0.022, 0.028, 12),
+    mat(0xe0f2fe, 0.15, 0.1, { transparent: true, opacity: 0.75 })
+  );
+  bvmMask.rotation.z = Math.PI / 2;
+  bvmMask.position.set(-0.075, 0, 0);
+  bvmKit.add(bvmMask);
+
+  // Green 100% O2 Reservoir Bag & Line
+  const o2Reservoir = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.04), mat(0x16a34a, 0.5, 0.1));
+  o2Reservoir.position.set(0.06, -0.01, 0);
+  bvmKit.add(o2Reservoir);
+
+  bvmKit.userData = { action: 'procedure:bvm_ventilation', label: 'Procedural Kit: Bag-Valve-Mask Resuscitator (Click to Ventilate)' };
+  group.add(bvmKit);
+
+  // KIT 3: 12-Lead Diagnostic ECG Precordial & Limb Electrode Organizer
+  const ecgKit = new THREE.Group();
+  ecgKit.position.set(0.08, 0.965, 0.10);
+
+  // Lead Collector Housing Disc
+  const ecgDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.008, 16), mat(0x1e293b, 0.3, 0.8));
+  ecgKit.add(ecgDisc);
+
+  // Precordial Leads V1 - V6 Color Beads
+  const leadColors = [0xdc2626, 0xeab308, 0x16a34a, 0x78350f, 0x18181b, 0x7c3aed]; // Red, Yellow, Green, Brown, Black, Violet
+  leadColors.forEach((col, idx) => {
+    const ang = (idx / 6) * Math.PI * 2;
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 8), mat(col, 0.2, 0.3));
+    bead.position.set(Math.cos(ang) * 0.018, 0.006, Math.sin(ang) * 0.018);
+    ecgKit.add(bead);
+  });
+
+  // Pack of Silver/Silver-Chloride Conductive Gel Electrodes
+  const gelPack = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.006, 0.035), mat(0x0284c7, 0.4, 0.2));
+  gelPack.position.set(0.04, 0.004, 0);
+  ecgKit.add(gelPack);
+
+  ecgKit.userData = { action: 'procedure:ecg_12_lead', label: 'Procedural Kit: 12-Lead ECG Electrode Placement (Click to Place)' };
+  group.add(ecgKit);
 
   // Atrium Ocean Style Underwater Seal Chest Drain Canister next to stand
   const chestDrain = new THREE.Group();
@@ -1593,4 +1703,347 @@ export function createRealisticProcedureMayoStand() {
 
   group.userData = { action: 'tool:mayo_stand', label: 'Emergency Procedure Mayo Stand & Chest Drain' };
   return { group };
+}
+
+// --------------------------------------------------------------------------
+// 17. INTERACTIVE BEDSIDE ABCDE PRIMARY SURVEY WORKSTATION
+// --------------------------------------------------------------------------
+export function createBedsideAbcdeStation({ onSelectAction = () => {}, interactables = [] } = {}) {
+  const group = new THREE.Group();
+
+  // Mobile stand base with 5 radiating castor feet
+  const baseCenter = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.05, 16), mat(0x334155, 0.3, 0.7));
+  baseCenter.position.y = 0.08;
+  group.add(baseCenter);
+
+  for (let i = 0; i < 5; i++) {
+    const angle = (i * Math.PI * 2) / 5;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.04), mat(0x475569, 0.2, 0.8));
+    leg.position.set(Math.cos(angle) * 0.16, 0.08, Math.sin(angle) * 0.16);
+    leg.rotation.y = -angle;
+    group.add(leg);
+
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 12), mat(0x0f172a, 0.6, 0.2));
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(Math.cos(angle) * 0.28, 0.03, Math.sin(angle) * 0.28);
+    group.add(wheel);
+  }
+
+  // Upright telescopic stainless chrome column
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.05, 16), mat(0xe2e8f0, 0.1, 0.95));
+  column.position.y = 0.62;
+  group.add(column);
+
+  const clampRing = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.04, 16), mat(0x0284c7, 0.3, 0.5));
+  clampRing.position.y = 0.90;
+  group.add(clampRing);
+
+  // Monitor Housing (slanted 25 degrees upward toward examiner)
+  const monitorMount = new THREE.Group();
+  monitorMount.position.set(0, 1.15, 0);
+  monitorMount.rotation.x = -0.38;
+
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.38, 0.035), mat(0x0f172a, 0.4, 0.4));
+  bezel.castShadow = true;
+  monitorMount.add(bezel);
+
+  // Survey status data model
+  const surveyData = {
+    airway: { label: 'A · AIRWAY', criteria: 'Vocalisation / Stridor / Patency', status: 'PENDING', color: '#f59e0b' },
+    breathing: { label: 'B · BREATHING', criteria: 'RR / Bilateral Chest / SpO2 / Auscultation', status: 'PENDING', color: '#f59e0b' },
+    circulation: { label: 'C · CIRCULATION', criteria: 'HR / NIBP / Capillary Refill / 20G IV', status: 'PENDING', color: '#f59e0b' },
+    disability: { label: 'D · DISABILITY', criteria: 'AVPU / GCS / Pupils (PEARL) / Glucose', status: 'PENDING', color: '#f59e0b' },
+    exposure: { label: 'E · EXPOSURE', criteria: 'Core Temp / Abdominal Palpation / Trauma', status: 'PENDING', color: '#f59e0b' },
+  };
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  const screenTex = new THREE.CanvasTexture(canvas);
+  screenTex.colorSpace = THREE.SRGBColorSpace;
+
+  const redrawScreen = () => {
+    // Medical Dark Theme Triage UI
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, 0, 1024, 768);
+
+    // Header Bar
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 0, 1024, 70);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('EMERGENCY ABCDE PRIMARY SURVEY', 24, 46);
+
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('RESUS PROTOCOL · BED 04', 720, 46);
+
+    // Domain Rows
+    const keys = ['airway', 'breathing', 'circulation', 'disability', 'exposure'];
+    keys.forEach((k, idx) => {
+      const item = surveyData[k];
+      const y = 90 + idx * 128;
+
+      // Card Background
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(20, y, 984, 114);
+      ctx.strokeStyle = item.status === 'ASSESSED' ? '#059669' : '#1e293b';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(20, y, 984, 114);
+
+      // Domain Letter Pill
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.roundRect(36, y + 20, 160, 40, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(item.label, 48, y + 48);
+
+      // Clinical Criteria Subtitle
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '17px sans-serif';
+      ctx.fillText(item.criteria, 216, y + 46);
+
+      // Finding detail if available
+      if (item.finding) {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'italic 16px sans-serif';
+        const truncated = item.finding.length > 70 ? item.finding.slice(0, 67) + '...' : item.finding;
+        ctx.fillText(truncated, 216, y + 84);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '15px sans-serif';
+        ctx.fillText('Select button below to execute clinical examination step', 216, y + 84);
+      }
+
+      // Status Pill
+      ctx.fillStyle = item.status === 'ASSESSED' ? '#065f46' : '#78350f';
+      ctx.beginPath();
+      ctx.roundRect(830, y + 36, 150, 42, 6);
+      ctx.fill();
+      ctx.fillStyle = item.status === 'ASSESSED' ? '#34d399' : '#fbbf24';
+      ctx.font = 'bold 18px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(item.status, 905, y + 64);
+      ctx.textAlign = 'left';
+    });
+
+    screenTex.needsUpdate = true;
+  };
+
+  redrawScreen();
+
+  const screenMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.53, 0.35),
+    new THREE.MeshBasicMaterial({ map: screenTex })
+  );
+  screenMesh.position.set(0, 0, 0.019);
+  monitorMount.add(screenMesh);
+
+  // 5 Physical Tactile Push Buttons beneath monitor
+  const buttonGroup = new THREE.Group();
+  buttonGroup.position.set(0, -0.21, 0.02);
+  monitorMount.add(buttonGroup);
+
+  const domainDefs = [
+    { key: 'airway', label: '[A] Airway Check', x: -0.20, color: 0x3b82f6 },
+    { key: 'breathing', label: '[B] Breathing Assessment', x: -0.10, color: 0x10b981 },
+    { key: 'circulation', label: '[C] Circulation & CRT', x: 0.00, color: 0xef4444 },
+    { key: 'disability', label: '[D] Disability & Pupils', x: 0.10, color: 0x8b5cf6 },
+    { key: 'exposure', label: '[E] Exposure & Abdomen', x: 0.20, color: 0xf59e0b },
+  ];
+
+  domainDefs.forEach((d) => {
+    const btn = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 0.02), mat(d.color, 0.3, 0.4));
+    btn.position.set(d.x, 0, 0);
+    btn.userData = {
+      action: `abcde:${d.key}`,
+      label: d.label,
+    };
+    interactables.push(btn);
+    buttonGroup.add(btn);
+  });
+
+  group.add(monitorMount);
+
+  return {
+    group,
+    updateSurveyStatus(domainKey, status = 'ASSESSED', finding = '') {
+      if (surveyData[domainKey]) {
+        surveyData[domainKey].status = status;
+        surveyData[domainKey].color = status === 'ASSESSED' ? '#10b981' : '#f59e0b';
+        if (finding) surveyData[domainKey].finding = finding;
+        redrawScreen();
+      }
+    },
+  };
+}
+
+// --------------------------------------------------------------------------
+// 18. EMERGENCY MAYO STAND MEDICATION TRAY & DRUG AMPOULES
+// --------------------------------------------------------------------------
+export function createEmergencyMedicationTray({ interactables = [] } = {}) {
+  const group = new THREE.Group();
+
+  // Stainless Steel Instrument Tray (0.42m x 0.28m)
+  const trayMat = mat(0xe2e8f0, 0.15, 0.95);
+  const trayBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.015, 0.28), trayMat);
+  trayBase.castShadow = true;
+  group.add(trayBase);
+
+  // Tray raised perimeter lip
+  const lipL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.28), trayMat);
+  lipL.position.x = -0.21; lipL.position.y = 0.014;
+  const lipR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.28), trayMat);
+  lipR.position.x = 0.21; lipR.position.y = 0.014;
+  const lipF = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.028, 0.012), trayMat);
+  lipF.position.z = 0.14; lipF.position.y = 0.014;
+  const lipB = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.028, 0.012), trayMat);
+  lipB.position.z = -0.14; lipB.position.y = 0.014;
+  group.add(lipL, lipR, lipF, lipB);
+
+  // Sterile Green Paper Liner
+  const liner = new THREE.Mesh(new THREE.PlaneGeometry(0.40, 0.26), mat(0x047857, 0.9, 0.02));
+  liner.rotation.x = -Math.PI / 2;
+  liner.position.y = 0.009;
+  group.add(liner);
+
+  // Medication Definitions
+  const meds = [
+    {
+      key: 'ceftriaxone',
+      name: 'IV Ceftriaxone 2g',
+      sub: 'Empiric Sepsis Coverage',
+      x: -0.14, z: -0.05,
+      type: 'vial',
+      color: 0x0284c7, // Blue cap
+      amber: false,
+    },
+    {
+      key: 'artesunate',
+      name: 'IV Artesunate 120mg',
+      sub: 'Severe Malaria Protocol',
+      x: -0.05, z: -0.05,
+      type: 'vial',
+      color: 0xdc2626, // Red cap
+      amber: true,
+    },
+    {
+      key: 'salbutamol',
+      name: 'Salbutamol 5mg Neb',
+      sub: 'Bronchodilator (Wheeze)',
+      x: 0.04, z: -0.05,
+      type: 'nebule',
+      color: 0x38bdf8,
+      amber: false,
+    },
+    {
+      key: 'fluids',
+      name: '0.9% Normal Saline 500mL',
+      sub: 'IV Fluid Resuscitation',
+      x: 0.13, z: -0.04,
+      type: 'bag',
+      color: 0x0284c7,
+      amber: false,
+    },
+    {
+      key: 'morphine',
+      name: 'IV Morphine 5mg',
+      sub: 'Analgesia (Acute Pain)',
+      x: -0.10, z: 0.06,
+      type: 'ampoule',
+      color: 0xfacc15, // Yellow narcotic stripe
+      amber: true,
+    },
+    {
+      key: 'epinephrine',
+      name: 'IV Epinephrine 1:1000',
+      sub: 'Emergency Resus / Anaphylaxis',
+      x: 0.02, z: 0.06,
+      type: 'ampoule',
+      color: 0xe11d48, // Red resus stripe
+      amber: true,
+    },
+  ];
+
+  const medMeshes = {};
+
+  meds.forEach((m) => {
+    const medG = new THREE.Group();
+    medG.position.set(m.x, 0.01, m.z);
+
+    if (m.type === 'vial') {
+      // Glass body
+      const glassMat = mat(m.amber ? 0x92400e : 0xe0f2fe, 0.15, 0.1, { transparent: true, opacity: 0.85 });
+      const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.045, 16), glassMat);
+      vial.position.y = 0.025;
+      medG.add(vial);
+
+      // Aluminum crimp seal + plastic flip-off cap
+      const crimp = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.008, 16), mat(0xd4d4d8, 0.2, 0.9));
+      crimp.position.y = 0.051;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.004, 16), mat(m.color, 0.4, 0.1));
+      cap.position.y = 0.057;
+      medG.add(crimp, cap);
+    } else if (m.type === 'ampoule') {
+      // Glass snap ampoule with neck constriction
+      const glassMat = mat(0xb45309, 0.15, 0.1, { transparent: true, opacity: 0.85 });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.038, 12), glassMat);
+      body.position.y = 0.02;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.007, 0.012, 12), glassMat);
+      neck.position.y = 0.044;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.014, 12), glassMat);
+      tip.position.y = 0.056;
+      medG.add(body, neck, tip);
+
+      // Safety color stripe ring on neck
+      const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0015, 8, 12), mat(m.color, 0.3, 0.2));
+      stripe.rotation.x = Math.PI / 2;
+      stripe.position.y = 0.044;
+      medG.add(stripe);
+    } else if (m.type === 'nebule') {
+      // Plastic Salbutamol nebule ampoule
+      const nebMat = mat(0xf0fdf4, 0.35, 0.05, { transparent: true, opacity: 0.9 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.042, 0.012), nebMat);
+      body.position.y = 0.022;
+      const twistTop = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.010, 0.005), mat(0x0284c7, 0.4, 0.1));
+      twistTop.position.y = 0.048;
+      medG.add(body, twistTop);
+    } else if (m.type === 'bag') {
+      // 500 mL IV Normal Saline Bag lying on tray
+      const bagMat = mat(0xe0f2fe, 0.25, 0.05, { transparent: true, opacity: 0.82 });
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 0.11), bagMat);
+      bag.position.y = 0.012;
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.016, 12), mat(0x0284c7, 0.3, 0.2));
+      port.rotation.x = Math.PI / 2;
+      port.position.set(0, 0.012, 0.062);
+      medG.add(bag, port);
+    }
+
+    // Status Indicator Dot (glowing green when administered)
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.004, 8, 8), mat(0x64748b, 0.4, 0.2));
+    dot.position.set(0, 0.004, 0.04);
+    medG.add(dot);
+
+    medG.userData = {
+      action: `med:${m.key}`,
+      label: `Administer ${m.name} (${m.sub})`,
+      medKey: m.key,
+    };
+    interactables.push(medG);
+    group.add(medG);
+    medMeshes[m.key] = { group: medG, dot };
+  });
+
+  return {
+    group,
+    markAdministered(medKey) {
+      if (medMeshes[medKey]) {
+        medMeshes[medKey].dot.material = mat(0x10b981, 0.2, 0.5); // Glow emerald green
+        medMeshes[medKey].group.position.y -= 0.004; // Sits lower/drawn
+      }
+    },
+  };
 }

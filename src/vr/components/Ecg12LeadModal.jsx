@@ -119,11 +119,18 @@ export const ECG_12_LEAD_CASES = {
   },
 };
 
-export function Ecg12LeadModal({ isOpen, onClose, onLogEvent }) {
+export function Ecg12LeadModal({ isOpen, onClose, onLogEvent, onAcquireEcg }) {
   const [activeCaseKey, setActiveCaseKey] = useState('sinus_tachy_pneumonia');
   const [selectedInterpretation, setSelectedInterpretation] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [showMeasurements, setShowMeasurements] = useState(true);
+
+  useEffect(() => {
+    if (isOpen) {
+      onAcquireEcg?.('12_lead_diagnostic');
+      onLogEvent?.('12-Lead Diagnostic ECG acquired at bedside.');
+    }
+  }, [isOpen, onAcquireEcg, onLogEvent]);
 
   if (!isOpen) return null;
 

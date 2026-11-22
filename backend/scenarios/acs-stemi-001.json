@@ -1,0 +1,75 @@
+{
+  "scenario_id": "acs-stemi-001-sim",
+  "case_id": "acs-stemi-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Validated physiological parameters for anterior STEMI simulation.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 94, "rr": 24, "hr": 106, "sbp": 148, "dbp": 92, "temp": 36.8},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 91, "rr": 28, "hr": 118, "sbp": 124, "dbp": 78}},
+    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 88, "rr": 32, "hr": 130, "sbp": 92, "dbp": 58}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start titrated supplemental oxygen",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 98, "rr": 20, "hr": 98}},
+        "1": {"label": "improving", "vitals": {"spo2": 96, "rr": 22, "hr": 104}},
+        "2": {"label": "partial response", "vitals": {"spo2": 93, "rr": 26, "hr": 116}}
+      }
+    },
+    "aspirin_antiplatelet": {
+      "label": "Administer Aspirin 300 mg chewed STAT + P2Y12 antiplatelet loading",
+      "response_by_stage": null,
+      "effects": {"hr_delta": -6, "sbp_delta": -6, "dbp_delta": -4}
+    },
+    "nitrates": {
+      "label": "Administer sublingual Glyceryl Trinitrate (GTN) 400 mcg",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": -12, "dbp_delta": -8, "hr_delta": -4}
+    },
+    "analgesia": {
+      "label": "Administer titrated IV Morphine 2.5-5 mg + antiemetic",
+      "response_by_stage": null,
+      "effects": {"hr_delta": -10, "rr_delta": -4, "sbp_delta": -8}
+    },
+    "fluids": {
+      "label": "Cautious IV 0.9% Normal Saline 250 mL fluid challenge",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 6, "dbp_delta": 4}
+    },
+    "antibiotics": {
+      "label": "Administer empiric IV antibiotics (not primary therapy in STEMI)",
+      "response_by_stage": null,
+      "effects": {}
+    },
+    "escalate": {"label": "Activate Cardiology / Primary PCI catheterization team", "response_by_stage": null},
+    "monitoring": {"label": "Attach continuous 12-lead ECG & defibrillator pads", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Adult man clutching his central chest (Levine sign), pale, diaphoretic, and anxious.",
+    "inspect:respiratory_effort": "Mild tachypnoea at 24 breaths/min; speaking in full sentences but distressed by crushing retrosternal chest pain.",
+    "auscultate:right_lower": "Vesicular breath sounds with mild bibasal fine crepitations.",
+    "auscultate:left_lower": "Fine end-inspiratory crackles at the left lung base.",
+    "auscultate:mitral": "Tachycardic regular heart sounds at 106/min; soft S4 gallop audible at the apex; no pericardial rub.",
+    "palpate:radial": "Radial pulse regular at 106/min; peripheries cool and clammy.",
+    "palpate:carotid": "Regular central carotid pulse without bruits.",
+    "palpate:temperature": "Core temperature 36.8 °C; cool diaphoretic skin.",
+    "palpate:pupils": "Pupils 4 mm equal and reactive to light.",
+    "palpate:trachea": "Trachea central.",
+    "palpate:edema": "No peripheral ankle oedema.",
+    "palpate:abdomen": "Abdomen soft and non-tender; no pulsatile abdominal mass.",
+    "test:crt": "Capillary refill time is 2.5 seconds."
+  },
+  "rules": [
+    {"id": "no-antiplatelet", "type": "action_missing", "action": "aspirin_antiplatelet", "text": "Aspirin 300 mg antiplatelet loading was not administered for acute STEMI."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Urgent Cardiology / Primary PCI escalation was not triggered for anterior STEMI."}
+  ]
+}

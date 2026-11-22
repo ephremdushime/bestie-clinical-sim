@@ -7,4 +7,6 @@ __pycache__/
 *.db
 test-results/
 playwright-report/
+scratch/
+.pytest_cache/
 

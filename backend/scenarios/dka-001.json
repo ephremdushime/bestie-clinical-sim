@@ -1,0 +1,72 @@
+{
+  "scenario_id": "dka-001-sim",
+  "case_id": "dka-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Validated physiological parameters for Diabetic Ketoacidosis simulation.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 98, "rr": 30, "hr": 122, "sbp": 94, "dbp": 58, "temp": 37.2},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 97, "rr": 34, "hr": 134, "sbp": 86, "dbp": 52}},
+    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 95, "rr": 38, "hr": 144, "sbp": 78, "dbp": 46}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start supplemental oxygen",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 99, "rr": 28, "hr": 118}},
+        "1": {"label": "improving", "vitals": {"spo2": 99, "rr": 30, "hr": 124}},
+        "2": {"label": "partial response", "vitals": {"spo2": 98, "rr": 34, "hr": 132}}
+      }
+    },
+    "fluids": {
+      "label": "Start IV 0.9% Sodium Chloride 1000 mL resuscitation",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 14, "dbp_delta": 8, "hr_delta": -14, "rr_delta": -4}
+    },
+    "insulin_infusion": {
+      "label": "Start fixed-rate IV insulin infusion (0.1 units/kg/hr)",
+      "required_prior_interventions": ["fluids"],
+      "precondition_error": "Order held: in diabetic ketoacidosis (DKA), initial IV 0.9% Sodium Chloride fluid resuscitation must be initiated before starting a fixed-rate IV insulin infusion to prevent vascular collapse and worsening hypokalaemia.",
+      "response_by_stage": null,
+      "effects": {"rr_delta": -5, "hr_delta": -8}
+    },
+    "potassium_replacement": {
+      "label": "Add IV potassium chloride replacement per DKA potassium protocol",
+      "response_by_stage": null,
+      "effects": {"hr_delta": -2}
+    },
+    "antibiotics": {
+      "label": "Administer empiric IV antibiotics if bacterial precipitant suspected",
+      "response_by_stage": null,
+      "effects": {}
+    },
+    "escalate": {"label": "Escalate to Medical HDU / Endocrinology team", "response_by_stage": null},
+    "monitoring": {"label": "Hourly capillary blood glucose, ketones, VBG & urine output monitoring", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Young woman appearing dehydrated with dry mucous membranes, sunken eyes, and deep sighing Kussmaul respiration.",
+    "inspect:respiratory_effort": "Deep, rapid Kussmaul breathing at 30/min (respiratory compensation for metabolic acidosis); fruity ketotic odour.",
+    "auscultate:right_lower": "Clear vesicular breath sounds bilaterally; no focal consolidation.",
+    "auscultate:left_lower": "Clear vesicular breath sounds.",
+    "auscultate:mitral": "Tachycardic at 122/min, dual heart sounds, no murmurs.",
+    "palpate:radial": "Rapid, thready radial pulse at 122/min.",
+    "palpate:carotid": "Rapid central pulse.",
+    "palpate:temperature": "Core temperature 37.2 °C.",
+    "palpate:pupils": "Pupils 4 mm equal and reactive to light.",
+    "palpate:trachea": "Trachea central.",
+    "palpate:edema": "No peripheral oedema; reduced skin turgor.",
+    "palpate:abdomen": "Generalized mild abdominal tenderness (pseudo-peritonitis of DKA) without rebound or rigidity.",
+    "test:crt": "Capillary refill time is prolonged at 3.5 seconds."
+  },
+  "rules": [
+    {"id": "no-dka-fluids", "type": "action_missing", "action": "fluids", "text": "IV 0.9% Normal Saline fluid resuscitation was not initiated in hypotensive DKA."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior medical / HDU review was not requested for severe DKA (pH 7.18)."}
+  ]
+}

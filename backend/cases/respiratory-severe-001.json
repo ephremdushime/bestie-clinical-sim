@@ -1,0 +1,89 @@
+{
+  "id": "respiratory-severe-001",
+  "version": "1.1.0",
+  "title": "Severe respiratory presentation",
+  "specialty": "Emergency medicine / Internal medicine",
+  "level": "Clinical-year student",
+  "age": 48,
+  "sex": "adult man",
+  "allergies": "Penicillin (itchy red skin rash after amoxicillin in adolescence)",
+  "appearance": "Adult man sitting upright, visibly breathless, speaking in short phrases.",
+  "opening": "Please help me, doctor. I have been coughing for four days, and today it has become very difficult to breathe. I feel feverish and weak.",
+  "diagnosis": "Severe lower respiratory tract infection / suspected pneumonia with physiological instability",
+  "vitals": {
+    "Temperature": "39.1 °C",
+    "Pulse": "124/min",
+    "Respiratory rate": "32/min",
+    "Blood pressure": "92/58 mmHg",
+    "SpO₂": "88% room air"
+  },
+  "facts": {
+    "onset": "The cough began four days ago. Breathing became much worse this morning.",
+    "symptoms": "I have yellow sputum and pain on the right side of my chest when I take a deep breath.",
+    "history": "I have high blood pressure and sometimes take amlodipine. My wristband notes a penicillin allergy—I developed an itchy red skin rash after taking amoxicillin as a teenager.",
+    "risk": "I feel dizzy when I sit up. I can only say a few words before I need to breathe.",
+    "exam": "I look very unwell and breathless. There are crackles over the right lower chest. I am alert but exhausted."
+  },
+  "investigations": {
+    "blood-gas": {
+      "name": "Arterial blood gas (ABG)",
+      "result": "pH 7.31; PaCO₂ 48 mmHg; PaO₂ 58 mmHg; HCO₃⁻ 24 mmol/L; Lactate 2.4 mmol/L; Base Excess -2 mmol/L.",
+      "interpretation": "Acute type 1 hypoxaemic respiratory failure with mild respiratory acidosis and elevated lactate.",
+      "appropriate": true,
+      "why": "Assess acute hypoxaemic respiratory failure and ventilatory compromise in severe pneumonia."
+    },
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "WBC 18.6 ×10⁹/L with neutrophilia; Hb 12.8 g/dL; platelets 240 ×10⁹/L.",
+      "interpretation": "Neutrophilic leukocytosis supports an inflammatory or infectious process but is not diagnostic alone.",
+      "appropriate": true,
+      "why": "Assess inflammatory response and baseline blood counts."
+    },
+    "chest-xray": {
+      "name": "Chest X-ray",
+      "result": "Right lower-zone air-space opacity in this fictional image report; no large pleural effusion.",
+      "interpretation": "Compatible with right lower-lobe pneumonia in the clinical context.",
+      "appropriate": true,
+      "why": "Assess suspected pneumonia and complications, provided it does not delay stabilization."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Creatinine 145 µmol/L; sodium 132 mmol/L; potassium 4.2 mmol/L.",
+      "interpretation": "Possible renal impairment and mild hyponatraemia; interpret with baseline and hydration status.",
+      "appropriate": true,
+      "why": "Assess organ dysfunction and guide safe treatment."
+    },
+    "blood-culture": {
+      "name": "Blood cultures",
+      "result": "Collected before antimicrobials if this does not delay urgent treatment; result pending.",
+      "interpretation": "Do not delay stabilization or indicated empiric treatment while waiting.",
+      "appropriate": true,
+      "why": "Severe infection may warrant cultures before antibiotics if feasible without delay."
+    },
+    "ct-chest": {
+      "name": "CT chest",
+      "result": "Not the first priority while the patient is hypoxaemic and hypotensive.",
+      "interpretation": "Stabilize first; consider advanced imaging later if clinically indicated.",
+      "appropriate": false,
+      "why": "The patient is unstable; CT must not delay ABC stabilization and escalation."
+    }
+  },
+  "expected_differentials": [
+    "pneumonia",
+    "sepsis",
+    "pulmonary embolism",
+    "heart failure"
+  ],
+  "expected_actions": [
+    "ABCDE assessment",
+    "urgent senior help and oxygen per local protocol",
+    "monitor and repeat observations",
+    "indicated investigations without delaying stabilization",
+    "urgent escalation/referral with structured handover"
+  ],
+  "critical_errors": [
+    "delaying stabilization for imaging",
+    "ignoring hypoxaemia or hypotension",
+    "failing to escalate an unstable patient"
+  ]
+}

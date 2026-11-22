@@ -9,6 +9,9 @@ sys.path.insert(0, str(BACKEND))
 import main  # noqa: E402
 
 
+from identity import create_user, issue_session, init_identity_schema
+
+
 def client(tmp_path, monkeypatch, configured=True):
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "v.db")
     monkeypatch.setattr(main, "APP_ENV", "development")
@@ -16,7 +19,17 @@ def client(tmp_path, monkeypatch, configured=True):
     monkeypatch.setattr(main, "STT_KEY", "k" * 20 if configured else "")
     monkeypatch.setattr(main, "STT_MODEL", "whisper-x" if configured else "")
     main.init_db()
-    return TestClient(main.app)
+    with main.conn() as db:
+        init_identity_schema(db)
+        db.execute("INSERT OR IGNORE INTO institutions(institution_id,name,created_at) VALUES(?,?,?)",
+                   ("inst-vr", "VR Hospital", main.now()))
+        uid = create_user(db, email="vr-learner@example.test", display_name="VR Learner",
+                          password="vr-learner-password-123", role="medical_student", institution_id="inst-vr")
+        token = issue_session(db, uid)
+        db.commit()
+    tc = TestClient(main.app)
+    tc.headers.update({"Authorization": f"Bearer {token}"})
+    return tc
 
 
 class FakeResp:

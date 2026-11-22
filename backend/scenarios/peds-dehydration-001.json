@@ -1,0 +1,65 @@
+{
+  "scenario_id": "peds-dehydration-001-sim",
+  "case_id": "peds-dehydration-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Validated physiological parameters for Paediatric Severe Dehydration (WHO Plan C).",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 96, "rr": 42, "hr": 162, "sbp": 78, "dbp": 48, "temp": 38.1},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 94, "rr": 48, "hr": 176, "sbp": 70, "dbp": 42}},
+    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 90, "rr": 54, "hr": 188, "sbp": 62, "dbp": 36}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start supplemental oxygen",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 99, "rr": 38, "hr": 154}},
+        "1": {"label": "improving", "vitals": {"spo2": 98, "rr": 42, "hr": 162}},
+        "2": {"label": "partial response", "vitals": {"spo2": 95, "rr": 46, "hr": 172}}
+      }
+    },
+    "fluids": {
+      "label": "Administer WHO Plan C IV Ringer's Lactate (30 mL/kg over 30 min then 70 mL/kg)",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 14, "dbp_delta": 8, "hr_delta": -22, "rr_delta": -8}
+    },
+    "dextrose_bolus": {
+      "label": "Administer IV 10% Dextrose 2-5 mL/kg bolus for paediatric hypoglycaemia",
+      "response_by_stage": null,
+      "effects": {"hr_delta": -6}
+    },
+    "antibiotics": {
+      "label": "Administer antibiotics only if dysentery/sepsis indicated",
+      "response_by_stage": null,
+      "effects": {}
+    },
+    "escalate": {"label": "Call Senior Paediatrician", "response_by_stage": null},
+    "monitoring": {"label": "Continuous paediatric monitoring, weight-based fluid balance & repeat glucose", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "14-month-old child lying limply in mother's arms, lethargic, sunken eyes, dry tongue, tearless cry.",
+    "inspect:respiratory_effort": "Tachypnoeic at 42/min without stridor or wheeze (acidotic breathing).",
+    "auscultate:right_lower": "Clear vesicular breath sounds bilaterally.",
+    "auscultate:left_lower": "Clear vesicular breath sounds.",
+    "auscultate:mitral": "Rapid regular heart rate at 162/min; no murmur.",
+    "palpate:radial": "Weak peripheral pulses; cool hands and feet.",
+    "palpate:carotid": "Rapid central pulse.",
+    "palpate:temperature": "Core temperature 38.1 °C.",
+    "palpate:pupils": "Pupils equal and reactive to light; sunken fontanelle/eyes.",
+    "palpate:trachea": "Trachea central.",
+    "palpate:edema": "No bipedal oedema (rule out oedematous malnutrition prior to IV bolus).",
+    "palpate:abdomen": "Abdomen soft; abdominal skin pinch goes back very slowly (> 2 seconds).",
+    "test:crt": "Capillary refill time is 4 seconds (prolonged)."
+  },
+  "rules": [
+    {"id": "no-plan-c-fluids", "type": "action_missing", "action": "fluids", "text": "WHO Plan C IV fluid resuscitation was not started for severe paediatric dehydration with shock."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior paediatric escalation was not requested for a lethargic infant in hypovolaemic shock."}
+  ]
+}

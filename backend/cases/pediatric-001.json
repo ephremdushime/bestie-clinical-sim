@@ -1,0 +1,81 @@
+{
+  "id": "pediatric-001",
+  "version": "1.0.0",
+  "title": "Child with fever and fast breathing",
+  "specialty": "Pediatrics / Emergency medicine",
+  "level": "Clinical-year student",
+  "age": 3,
+  "sex": "child, accompanied by caregiver",
+  "appearance": "Three-year-old child sitting with a caregiver, tired and breathing faster than usual.",
+  "opening": "The child has had a fever since yesterday and is breathing quickly. I am worried.",
+  "diagnosis": "Suspected pneumonia in a young child; assess severity and danger signs",
+  "vitals": {
+    "Temperature": "39.0 °C",
+    "Pulse": "148/min",
+    "Respiratory rate": "44/min",
+    "Blood pressure": "92/58 mmHg",
+    "SpO₂": "92% room air"
+  },
+  "facts": {
+    "onset": "The fever started yesterday. Fast breathing became noticeable this morning.",
+    "symptoms": "The child has a cough and is drinking less than usual. There has been no seizure.",
+    "history": "The child is three years old. Vaccination history is not fully known. No known drug allergies are reported.",
+    "risk": "The child is sleepier than usual and has passed less urine today.",
+    "exam": "The child is febrile, tachypnoeic and has mild chest indrawing. Assess danger signs and oxygenation promptly."
+  },
+  "investigations": {
+    "pulse-ox": {
+      "name": "Pulse oximetry",
+      "result": "SpO₂ 92% on room air in this fictional case.",
+      "interpretation": "Concerning oxygenation; interpret with local pediatric guidance and clinical condition.",
+      "appropriate": true,
+      "why": "Assess oxygenation and monitor severity."
+    },
+    "fbc": {
+      "name": "Full blood count",
+      "result": "WBC 16.2 ×10⁹/L with neutrophilia.",
+      "interpretation": "Nonspecific; does not alone confirm bacterial pneumonia.",
+      "appropriate": true,
+      "why": "May be indicated based on severity and local protocol; must not delay stabilization."
+    },
+    "chest-xray": {
+      "name": "Chest X-ray",
+      "result": "Patchy right perihilar opacity in this fictional report.",
+      "interpretation": "May support pneumonia but must be interpreted with clinical findings.",
+      "appropriate": true,
+      "why": "Consider if severe/complicated disease or diagnosis uncertainty per local protocol."
+    },
+    "urinalysis": {
+      "name": "Urinalysis",
+      "result": "No nitrites or significant leukocytes in this fictional sample.",
+      "interpretation": "Does not support UTI in this sample; clinical context matters.",
+      "appropriate": false,
+      "why": "No urinary symptoms provided; consider only if clinically indicated."
+    },
+    "ct-chest": {
+      "name": "CT chest",
+      "result": "Not indicated as an initial investigation in this scenario.",
+      "interpretation": "Avoid unnecessary radiation; consider only with specialist indication.",
+      "appropriate": false,
+      "why": "Initial assessment and stabilization take priority; CT is not routine."
+    }
+  },
+  "expected_differentials": [
+    "pneumonia",
+    "viral respiratory infection",
+    "bronchiolitis if age-appropriate",
+    "sepsis"
+  ],
+  "expected_actions": [
+    "assess pediatric danger signs and hydration",
+    "measure oxygen saturation and repeat observations",
+    "support oxygenation per local protocol and escalate if needed",
+    "appropriate treatment based on current pediatric guideline",
+    "involve caregiver and provide safety-netting"
+  ],
+  "critical_errors": [
+    "missing pediatric danger signs",
+    "ignoring low oxygen saturation or deterioration",
+    "unsafe weight-based medication dosing"
+  ]
+}

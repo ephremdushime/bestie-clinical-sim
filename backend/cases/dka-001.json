@@ -1,0 +1,90 @@
+{
+  "id": "dka-001",
+  "version": "1.0.0",
+  "title": "Polyuria, vomiting and deep rapid breathing",
+  "specialty": "Internal medicine / Endocrinology",
+  "level": "Clinical-year student",
+  "age": 22,
+  "sex": "adult woman",
+  "phenotype": "white-female",
+  "appearance": "Young woman appearing dehydrated with sunken eyes, dry mucosa and deep sighing respiration.",
+  "opening": "I have been throwing up since yesterday and cannot keep water down. I have terrible thirst, belly pain, and I feel completely exhausted.",
+  "diagnosis": "Diabetic ketoacidosis (DKA) with severe dehydration and high-anion-gap metabolic acidosis",
+  "vitals": {
+    "Temperature": "37.2 °C",
+    "Pulse": "122/min",
+    "Respiratory rate": "30/min",
+    "Blood pressure": "94/58 mmHg",
+    "SpO₂": "98% room air"
+  },
+  "facts": {
+    "onset": "Polyuria and polydipsia worsened over two days; persistent vomiting and abdominal pain began yesterday evening.",
+    "symptoms": "Nausea, vomiting, generalized abdominal ache, extreme thirst, polyuria and deep rapid breathing.",
+    "history": "I have Type 1 diabetes diagnosed at age 12. I missed my insulin doses yesterday because I was vomiting and not eating. No known drug allergies.",
+    "risk": "Dehydrated with Kussmaul breathing and hypotension (BP 94/58 mmHg).",
+    "danger": "Prolonged capillary refill (3.5s) and ketotic breath.",
+    "exam": "Dry mucous membranes, reduced skin turgor, Kussmaul respiration at 30/min, tachycardia 122/min, generalized mild abdominal tenderness without guarding."
+  },
+  "investigations": {
+    "glucose": {
+      "name": "Blood glucose & capillary ketones",
+      "result": "Capillary blood glucose 26.8 mmol/L; capillary beta-hydroxybutyrate ketones 5.4 mmol/L.",
+      "interpretation": "Marked hyperglycaemia and severe ketonaemia (> 3.0 mmol/L) establishing diabetic ketoacidosis.",
+      "appropriate": true,
+      "why": "Immediate bedside testing for hyperglycaemia and ketonaemia."
+    },
+    "blood-gas": {
+      "name": "Blood gas and co-oximetry",
+      "result": "Venous/arterial blood gas: pH 7.18; PaCO2 22 mmHg; HCO3 8.1 mmol/L; lactate 2.4 mmol/L; anion gap 26 mmol/L.",
+      "interpretation": "Severe high-anion-gap metabolic acidosis with respiratory compensation (Kussmaul breathing).",
+      "appropriate": true,
+      "why": "Quantify acid-base severity and bicarbonate depletion in DKA."
+    },
+    "urine-ketones": {
+      "name": "Urine & capillary ketones",
+      "result": "4+ ketonuria and 4+ glycosuria on urinalysis; no nitrites or pyuria.",
+      "interpretation": "Confirms heavy ketonuria and osmotic glycosuria.",
+      "appropriate": true,
+      "why": "Confirm ketosis and screen for urinary precipitant."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Sodium 131 mmol/L; potassium 4.3 mmol/L; urea 11.8 mmol/L; creatinine 138 µmol/L.",
+      "interpretation": "Pre-renal AKI from dehydration; serum potassium is 4.3 mmol/L—add potassium chloride to subsequent IV fluids once insulin drives K+ intracellularly.",
+      "appropriate": true,
+      "why": "Mandatory potassium and renal monitoring during DKA resuscitation."
+    },
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "WBC 15.8 ×10⁹/L; Hb 15.2 g/dL; platelets 290 ×10⁹/L.",
+      "interpretation": "Haemoconcentration and stress leukocytosis; correlate clinically for infection.",
+      "appropriate": true,
+      "why": "Baseline haematology and infection screen."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not indicated in an alert patient presenting with DKA without focal neurological signs or coma.",
+      "interpretation": "Do not delay IV fluid resuscitation and insulin therapy for routine CT head.",
+      "appropriate": false,
+      "why": "Patient is alert with no signs of cerebral oedema."
+    }
+  },
+  "expected_differentials": [
+    "diabetic ketoacidosis (DKA)",
+    "hyperosmolar hyperglycaemic state (HHS)",
+    "sepsis with lactic acidosis",
+    "acute gastroenteritis or pancreatitis"
+  ],
+  "expected_actions": [
+    "immediate IV 0.9% Sodium Chloride fluid resuscitation before insulin",
+    "point-of-care glucose, blood ketones and venous blood gas",
+    "fixed-rate IV insulin infusion (0.1 units/kg/hr) with potassium monitoring/replacement",
+    "identify and treat precipitating factor",
+    "urgent medical HDU escalation and hourly biochemical monitoring"
+  ],
+  "critical_errors": [
+    "starting IV insulin before fluid resuscitation or without checking potassium",
+    "failing to monitor and replace potassium during insulin infusion",
+    "missing severe metabolic acidosis and dehydration"
+  ]
+}

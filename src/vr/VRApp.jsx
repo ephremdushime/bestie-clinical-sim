@@ -5,13 +5,26 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildRoom } from './scene/room.js';
 import { Panel } from './scene/panel.js';
 import { ClinicalAdapter, VR_TESTS, VR_EXAMINATIONS, VR_INTERVENTIONS, VR_MANAGEMENT } from './clinical/adapter.js';
-import { VoiceController, transcribeViaServer } from './audio/voice.js';
+import { VoiceController, transcribeViaServer, speakRole } from './audio/voice.js';
 import { StethoscopeAudio } from './audio/stethoscopeAudio.js';
 import { PATIENT_PHENOTYPES } from './scene/patientModel.js';
+import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
 import { DefibrillatorModal } from './components/DefibrillatorModal.jsx';
 import { AbgModal } from './components/AbgModal.jsx';
 import { Ecg12LeadModal } from './components/Ecg12LeadModal.jsx';
 import { SbarHandoverModal } from './components/SbarHandoverModal.jsx';
+import { BedsideProcedureModal } from './components/BedsideProcedureModal.jsx';
+import { AccessibilityModal } from './components/AccessibilityModal.jsx';
+import {
+  DEFAULT_ACCESSIBILITY_SETTINGS,
+  ACCESSIBILITY_STANCES,
+  calculateEyeHeight,
+  resolveSubtitleStyle,
+  handleKeyboardNavigation,
+} from './clinical/accessibility.js';
+import { VrProfiler } from './scene/profiler.js';
+import AnimatedAuthModal from '../components/AnimatedAuthModal.jsx';
+import { canLaunchVr, EDUCATOR_ROLES, getRoleMeta, hasPermission } from '../config/roles.js';
 
 const DEFAULT_CASE = new URLSearchParams(location.search).get('case') || 'respiratory-severe-001';
 const DEPARTMENTS = {
@@ -121,6 +134,9 @@ const STATE_LABEL = { idle: 'Ready', listening: 'Listening…', processing: 'Pro
 export default function VRApp() {
   const mountRef = useRef(null);
   const eng = useRef({});
+  const [vrAccount, setVrAccount] = useState(null);
+  const [vrAuthChecking, setVrAuthChecking] = useState(true);
+  const [hudTab, setHudTab] = useState('examine');
   const [xr, setXr] = useState({ checked: false, vr: false });
   const [ui, setUi] = useState({
     page: 'start',
@@ -153,8 +169,44 @@ export default function VRApp() {
   const [isAbgOpen, setIsAbgOpen] = useState(false);
   const [isEcgOpen, setIsEcgOpen] = useState(false);
   const [isSbarOpen, setIsSbarOpen] = useState(false);
+  const [isProcedureOpen, setIsProcedureOpen] = useState(false);
+  const [activeProcedureKey, setActiveProcedureKey] = useState('iv_cannulation');
+  const [isAccessibilityOpen, setIsAccessibilityOpen] = useState(false);
+  const [accessibilitySettings, setAccessibilitySettings] = useState(() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('bestie_accessibility_settings') : null;
+      return saved ? { ...DEFAULT_ACCESSIBILITY_SETTINGS, ...JSON.parse(saved) } : DEFAULT_ACCESSIBILITY_SETTINGS;
+    } catch {
+      return DEFAULT_ACCESSIBILITY_SETTINGS;
+    }
+  });
+  const accessibilitySettingsRef = useRef(accessibilitySettings);
+  accessibilitySettingsRef.current = accessibilitySettings;
   const uiRef = useRef(ui); uiRef.current = ui;
+  const vrAccountRef = useRef(vrAccount); vrAccountRef.current = vrAccount;
   const patch = useCallback((p) => setUi((u) => ({ ...u, ...(typeof p === 'function' ? p(u) : p) })), []);
+
+  const handleUpdateAccessibilitySettings = useCallback((newSettings) => {
+    setAccessibilitySettings(newSettings);
+    try {
+      localStorage.setItem('bestie_accessibility_settings', JSON.stringify(newSettings));
+    } catch { }
+    const eyeY = calculateEyeHeight(newSettings);
+    const { rig, camera, renderer, controls } = eng.current;
+    if (renderer?.xr?.isPresenting) {
+      if (rig) {
+        const floorOffset = newSettings.seatedMode
+          ? (newSettings.heightOffset || -0.35)
+          : (newSettings.heightOffset || 0.0);
+        rig.position.y = floorOffset;
+      }
+    } else if (camera) {
+      camera.position.y = eyeY;
+      if (controls) {
+        controls.update();
+      }
+    }
+  }, []);
 
   // Safe executor for clinical async actions
   const act = useCallback(async (fn, retry) => {
@@ -170,10 +222,17 @@ export default function VRApp() {
     const { camera, rig, panel, controls, renderer } = eng.current;
     if (!camera) return;
 
+    const eyeY = calculateEyeHeight(accessibilitySettingsRef.current);
+
     if (renderer?.xr?.isPresenting) {
-      if (rig) rig.position.set(st.cam[0], 0, st.cam[2]);
+      if (rig) {
+        const floorOffset = accessibilitySettingsRef.current?.seatedMode
+          ? (accessibilitySettingsRef.current?.heightOffset || -0.35)
+          : (accessibilitySettingsRef.current?.heightOffset || 0.0);
+        rig.position.set(st.cam[0], floorOffset, st.cam[2]);
+      }
     } else {
-      camera.position.set(st.cam[0], st.cam[1], st.cam[2]);
+      camera.position.set(st.cam[0], eyeY, st.cam[2]);
       if (controls) {
         controls.target.set(st.target[0], st.target[1], st.target[2]);
         controls.update();
@@ -190,11 +249,68 @@ export default function VRApp() {
     patch({ currentStance: stanceKey, caption: `Position: ${st.label}` });
   }, [patch]);
 
+  // Sync bedside monitor & 3D avatar with current clinical state
+  const syncState = useCallback((state) => {
+    if (!state) return;
+    const vitals = state.vitals || eng.current.vitals;
+    const status = state.status || 'unstable';
+    const clock = typeof state.clock === 'number' ? state.clock : 0.0;
+    const oxy = eng.current.adapter?.completedInterventions.includes('oxygen') || false;
+
+    patch({ vitals, statusLabel: status, clockMin: clock, oxygenActive: oxy });
+    eng.current.room?.monitor.draw(vitals, status, clock, oxy);
+
+    if (vitals && (vitals.rr || vitals['Respiratory rate'])) {
+      const rr = parseInt(vitals.rr || vitals['Respiratory rate'], 10);
+      eng.current.room?.patient.setBreathing(rr);
+    }
+    eng.current.room?.patient.setOxygen(oxy);
+    eng.current.room?.patient.controller?.syncFromPhysiologyState({
+      ...state,
+      vitals,
+      status,
+      oxygenActive: oxy,
+      done_interventions: eng.current.adapter?.completedInterventions || state.done_interventions || [],
+    });
+
+    // Dynamic pitch-modulated telemetry tone (Philips IntelliVue)
+    if (vitals && (vitals.hr || vitals['Heart rate'])) {
+      const hr = parseInt(vitals.hr || vitals['Heart rate'], 10);
+      const spo2 = parseInt(vitals.spo2 || vitals['Oxygen saturation'] || (oxy ? '95' : '88'), 10);
+      if (eng.current.stethAudio?.telemetryActive) {
+        eng.current.stethAudio.startTelemetryTone(hr, spo2);
+      }
+    }
+  }, [patch]);
+
   // Live Hospital Department Transfer
-  const switchDepartment = useCallback((newDept) => {
+  const switchDepartment = useCallback(async (newDept) => {
     if (!DEPARTMENTS[newDept]) return;
     const { scene } = eng.current;
     if (!scene) return;
+
+    if (eng.current.adapter?.active) {
+      try {
+        patch({ busy: true });
+        const res = await eng.current.adapter.transferPatient({
+          toDepartment: newDept,
+          reasonForTransfer: `Clinical evaluation and ongoing monitoring in ${DEPARTMENTS[newDept].name}`,
+          sbar: uiRef.current.sbar && uiRef.current.sbar.situation ? uiRef.current.sbar : undefined,
+        });
+        if (res?.patient_status) {
+          syncState(res.patient_status);
+        }
+      } catch (err) {
+        patch({
+          busy: false,
+          error: (err.message || 'Department transfer rejected.') +
+            (err.message && err.message.includes('SBAR') ? ' (Please complete SBAR Handover before transferring to an Inpatient/ICU unit)' : ''),
+        });
+        return;
+      } finally {
+        patch({ busy: false });
+      }
+    }
 
     if (eng.current.room) {
       scene.remove(eng.current.room.root);
@@ -216,40 +332,30 @@ export default function VRApp() {
     if (uiRef.current.oxygenActive) room.patient.setOxygen(true);
     if (uiRef.current.pulseOxAttached) room.patient.setPulseOx(true);
 
-    patch({ department: newDept, caption: `Department transferred to ${DEPARTMENTS[newDept].name} (${DEPARTMENTS[newDept].subtitle}).` });
-  }, [patch]);
-
-  // Sync bedside monitor & 3D avatar with current clinical state
-  const syncState = useCallback((state) => {
-    if (!state) return;
-    const vitals = state.vitals || eng.current.vitals;
-    const status = state.status || 'unstable';
-    const clock = typeof state.clock === 'number' ? state.clock : 0.0;
-    const oxy = eng.current.adapter?.completedInterventions.includes('oxygen') || false;
-
-    patch({ vitals, statusLabel: status, clockMin: clock, oxygenActive: oxy });
-    eng.current.room?.monitor.draw(vitals, status, clock, oxy);
-
-    if (vitals && (vitals.rr || vitals['Respiratory rate'])) {
-      const rr = parseInt(vitals.rr || vitals['Respiratory rate'], 10);
-      eng.current.room?.patient.setBreathing(rr);
-    }
-    eng.current.room?.patient.setOxygen(oxy);
-  }, [patch]);
+    patch({ department: newDept, caption: `Department transferred to ${DEPARTMENTS[newDept].name} (${DEPARTMENTS[newDept].subtitle}).`, error: '' });
+  }, [patch, syncState]);
 
   const changePhenotype = useCallback((newKey) => {
     if (!PATIENT_PHENOTYPES[newKey]) return;
     eng.current.room?.patient.setPhenotype(newKey);
+    eng.current.room?.patient.controller?.loadPatientAppearance(newKey, { applyBaselinePathology: false });
     patch({ phenotype: newKey, caption: `Patient appearance updated: ${PATIENT_PHENOTYPES[newKey].label}` });
   }, [patch]);
 
   const askPatient = useCallback((q) => act(async () => {
     patch({ caption: `You: ${q}` });
     const reply = await eng.current.adapter.ask(q);
+    const turn = eng.current.adapter.lastDialogueTurn;
     patch({ caption: `Patient: ${reply}` });
+    if (turn?.emotion) {
+      eng.current.room?.patient.controller?.setEmotion(turn.emotion);
+    }
+    const leadViseme = turn?.viseme_timeline?.[0]?.viseme || 'aa';
     eng.current.room?.patient.setTalking(true);
+    eng.current.room?.patient.controller?.setSpeechAnimation(true, { viseme: leadViseme, amplitude: 0.85 });
     await eng.current.voice.respond(reply, uiRef.current.phenotype);
     eng.current.room?.patient.setTalking(false);
+    eng.current.room?.patient.controller?.setSpeechAnimation(false);
     try {
       const st = await eng.current.adapter.getState();
       syncState(st);
@@ -388,6 +494,7 @@ export default function VRApp() {
     } else if (actionKey === 'palpate:edema') {
       eng.current.room?.patient.checkEdema?.();
     } else if (actionKey === 'palpate:abdomen') {
+      eng.current.room?.patient.triggerPainWince?.();
       eng.current.stethAudio?.playPainGroan();
     } else if (actionKey === 'inspect:burn') {
       eng.current.stethAudio?.playStridor(3.5);
@@ -408,12 +515,378 @@ export default function VRApp() {
     const res = await eng.current.adapter.intervene(actionKey);
     const label = res.already ? `${res.label} (already active)` : `${res.label} administered.`;
     patch({ caption: `Intervention: ${label}` });
+
     if (actionKey === 'oxygen') {
       eng.current.room?.patient.setOxygen(true);
+      eng.current.stethAudio?.startOxygenFlow();
       patch({ oxygenActive: true });
+      const nurse = eng.current.room?.nurse;
+      speakRole('Doctor, 15L non-rebreather oxygen mask is fitted. SpO2 rising to 95%.', 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (actionKey === 'fluids') {
+      eng.current.stethAudio?.playIvFluidFlow();
+      const nurse = eng.current.room?.nurse;
+      speakRole('500 mL normal saline bolus running wide open through the 20G cannula. Blood pressure is responding.', 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (actionKey === 'antibiotics') {
+      eng.current.stethAudio?.playSyringeInjection();
+      const nurse = eng.current.room?.nurse;
+      speakRole('Empiric IV antibiotics running. Blood culture bottles were labeled and dispatched.', 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (actionKey === 'escalate') {
+      const consultant = eng.current.room?.consultant;
+      speakRole('I have joined the resuscitation team. Let us review the ABCDE survey, verify blood gas results, and proceed with definitive care.', 'consultant', {
+        onStart: () => consultant?.setSpeaking(true),
+        onEnd: () => consultant?.setSpeaking(false),
+      });
     }
+
     if (res.state) syncState(res.state);
   }, () => intervenePatient(actionKey)), [act, patch, syncState]);
+
+  const performAbcdeAssessment = useCallback((domain) => {
+    const hr = parseInt(uiRef.current.vitals?.hr || '124', 10);
+    const room = eng.current.room;
+
+    if (domain === 'airway') {
+      room?.patient.takeDeepBreath();
+      eng.current.stethAudio?.playDeepInspiration();
+      eng.current.stethAudio?.playAbcdeConsoleBeep(true);
+      room?.abcdeStation?.updateSurveyStatus('airway', 'ASSESSED', 'Airway patent, vocalising clearly, no stridor.');
+      const nurse = room?.nurse;
+      const text = 'Airway is patent and self-maintained. Vocal sounds are clear with no stridor or pooling secretions.';
+      patch({ caption: `[A] Airway: ${text}` });
+      speakRole(text, 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (domain === 'breathing') {
+      eng.current.stethAudio?.playCrackles(4.0);
+      eng.current.stethAudio?.playAbcdeConsoleBeep(false);
+      room?.abcdeStation?.updateSurveyStatus('breathing', 'ASSESSED', 'RR 32 tachypnoeic, intercostal retractions, SpO2 88%, RLL crackles.');
+      const nurse = room?.nurse;
+      const text = 'Respiratory rate is 32. Tachypnoeic with marked intercostal retractions. Right basal coarse inspiratory crackles. High-flow oxygen is indicated.';
+      patch({ caption: `[B] Breathing: ${text}` });
+      speakRole(text, 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (domain === 'circulation') {
+      room?.patient.testCapillaryRefill();
+      room?.patient.palpateRadialPulse();
+      eng.current.stethAudio?.playRadialPulse(3.5, hr);
+      eng.current.stethAudio?.playAbcdeConsoleBeep(false);
+      room?.abcdeStation?.updateSurveyStatus('circulation', 'ASSESSED', 'HR 124 bpm, BP 86/54, CRT 4s (prolonged), 20G IV right hand.');
+      const nurse = room?.nurse;
+      const text = 'Heart rate 124, BP 86 over 54. Capillary refill is prolonged at 4 seconds. 20G IV cannula is patent. Crystalloid fluid challenge recommended.';
+      patch({ caption: `[C] Circulation: ${text}` });
+      speakRole(text, 'nurse', {
+        onStart: () => nurse?.setSpeaking(true),
+        onEnd: () => nurse?.setSpeaking(false),
+      });
+    } else if (domain === 'disability') {
+      room?.patient.shinePenlight();
+      eng.current.stethAudio?.playPenlightClick();
+      eng.current.stethAudio?.playAbcdeConsoleBeep(true);
+      room?.abcdeStation?.updateSurveyStatus('disability', 'ASSESSED', 'AVPU: Alert, GCS 15 (E4V5M6), Pupils PEARL 3mm, BM 6.2 mmol/L.');
+      const student = room?.studentPeer;
+      const text = 'Patient is Alert on the AVPU scale, GCS 15. Pupils 3mm, equal and briskly reactive to light (PEARL). Blood glucose is 6.2 millimoles per litre.';
+      patch({ caption: `[D] Disability: ${text}` });
+      speakRole(text, 'student', {
+        onStart: () => student?.setSpeaking(true),
+        onEnd: () => student?.setSpeaking(false),
+      });
+    } else if (domain === 'exposure') {
+      room?.patient.triggerPainWince();
+      eng.current.stethAudio?.playPainGroan();
+      eng.current.stethAudio?.playAbcdeConsoleBeep(false);
+      room?.abcdeStation?.updateSurveyStatus('exposure', 'ASSESSED', 'Temp 39.1°C pyrexial, diaphoretic, voluntary abdominal guarding, no rash.');
+      const consultant = room?.consultant;
+      const text = 'Core temperature 39.1°C pyrexial. Generalized voluntary guarding without peritonism. No rash or calf swelling. Ensure septic workup and blood cultures are prioritized.';
+      patch({ caption: `[E] Exposure: ${text}` });
+      speakRole(text, 'consultant', {
+        onStart: () => consultant?.setSpeaking(true),
+        onEnd: () => consultant?.setSpeaking(false),
+      });
+    }
+  }, [patch]);
+
+  const administerMedication = useCallback(async (medKey) => {
+    const medMap = {
+      ceftriaxone: {
+        id: 'ceftriaxone',
+        name: 'Ceftriaxone',
+        dose: '2g',
+        route: 'IV',
+        indication: 'Severe Community-Acquired Pneumonia and Sepsis',
+        callout: 'Ceftriaxone 2 grams IV is connected and infusing. Blood cultures drawn beforehand.',
+      },
+      artesunate: {
+        id: 'artesunate',
+        name: 'Artesunate',
+        dose: '120mg',
+        route: 'IV',
+        indication: 'Severe Falciparum Malaria Protocol',
+        callout: 'Artesunate 120 milligrams IV administered slow push per severe malaria guidelines.',
+      },
+      salbutamol: {
+        id: 'salbutamol',
+        name: 'Salbutamol',
+        dose: '5mg',
+        route: 'Nebulized',
+        indication: 'Acute Bronchospasm and Wheeze',
+        callout: 'Salbutamol 5 milligrams nebulizer active, driven with 6 litres of oxygen.',
+      },
+      fluids: {
+        id: 'fluids',
+        name: '0.9% Normal Saline',
+        dose: '500mL',
+        route: 'IV bolus',
+        indication: 'Hypotension and Septic Shock Resuscitation',
+        callout: '500 mL Normal Saline bolus flowing freely via 20G cannula. Blood pressure responding.',
+      },
+      morphine: {
+        id: 'morphine',
+        name: 'Morphine',
+        dose: '5mg',
+        route: 'IV push',
+        indication: 'Acute Severe Pleuritic Pain',
+        callout: 'Morphine 5 milligrams IV administered slowly. Patient reports meaningful pain reduction.',
+      },
+      epinephrine: {
+        id: 'epinephrine',
+        name: 'Epinephrine',
+        dose: '1mg',
+        route: 'IV',
+        indication: 'Anaphylaxis / Advanced Life Support',
+        callout: 'Epinephrine 1:1000 administered. Monitoring telemetry rhythm and perfusion closely.',
+      },
+    };
+
+    const med = medMap[medKey];
+    if (!med) return;
+
+    eng.current.room?.medTray?.markAdministered(medKey);
+
+    if (medKey === 'fluids') {
+      eng.current.stethAudio?.playIvFluidFlow();
+    } else {
+      eng.current.stethAudio?.playSyringeInjection();
+    }
+
+    const nurse = eng.current.room?.nurse;
+    speakRole(med.callout, 'nurse', {
+      onStart: () => nurse?.setSpeaking(true),
+      onEnd: () => nurse?.setSpeaking(false),
+    });
+
+    patch({ caption: `eMAR Administered: ${med.name} ${med.dose} ${med.route} (${med.indication})` });
+
+    if (eng.current.adapter?.active) {
+      try {
+        const canonicalMedMap = {
+          ceftriaxone: 'iv-ceftriaxone',
+          artesunate: 'artemether-lumefantrine',
+          salbutamol: 'oxygen-15l',
+          fluids: 'iv-nacl-500',
+          morphine: 'iv-morphine',
+          epinephrine: 'iv-hartmanns-1000',
+        };
+        const canonicalId = canonicalMedMap[med.id] || med.id;
+        const res = await eng.current.adapter.prescribe(canonicalId, med.indication, med.dose, med.route);
+        if (res?.state) syncState(res.state);
+      } catch (err) {
+        console.warn('Backend prescription error (continuing simulation):', err);
+      }
+    }
+
+    if (medKey === 'fluids') {
+      const curHr = parseInt(uiRef.current.vitals?.hr || '124', 10);
+      const newHr = String(Math.max(88, curHr - 22));
+      const newVitals = {
+        ...uiRef.current.vitals,
+        hr: newHr,
+        'Heart rate': newHr,
+        bp: '110/68',
+        'Blood pressure': '110/68',
+        bp_sys: '110',
+        bp_dia: '68',
+      };
+      syncState({ vitals: newVitals, status: 'stabilizing' });
+      eng.current.room?.monitor.draw(newVitals, 'stabilizing', uiRef.current.clockMin, uiRef.current.oxygenActive);
+    } else if (medKey === 'morphine') {
+      const curRr = parseInt(uiRef.current.vitals?.rr || '32', 10);
+      const newRr = String(Math.max(18, curRr - 8));
+      const newVitals = {
+        ...uiRef.current.vitals,
+        rr: newRr,
+        'Respiratory rate': newRr,
+      };
+      syncState({ vitals: newVitals });
+      eng.current.room?.patient.setBreathing(parseInt(newRr, 10));
+    }
+  }, [patch, syncState]);
+
+  const handleProcedureComplete = useCallback(async (procKey, title) => {
+    patch({ caption: `Procedure completed: ${title}. Documentation logged in clinical chart.` });
+
+    if (eng.current.adapter?.active) {
+      try {
+        const procInterventionMap = {
+          iv_cannulation: 'fluids',
+          bvm_ventilation: 'oxygen',
+          ecg_12_lead: 'monitoring',
+        };
+        const actionKey = procInterventionMap[procKey] || 'monitoring';
+        const res = await eng.current.adapter.intervene(actionKey);
+        if (res?.state) syncState(res.state);
+      } catch { }
+    }
+
+    const currentRoom = eng.current.room;
+
+    if (procKey === 'iv_cannulation') {
+      const text = 'Doctor, 20G IV cannula is successfully secured in the right forearm, flushing smoothly with zero resistance. Line is patent for IV fluids and antibiotics.';
+      patch({ caption: `Staff Nurse Amina: "${text}"` });
+      speakRole(text, 'nurse', {
+        onStart: () => currentRoom?.nurse?.setSpeaking?.(true),
+        onEnd: () => currentRoom?.nurse?.setSpeaking?.(false),
+      });
+      currentRoom?.abcdeStation?.updateSurveyStatus(
+        'circulation',
+        'ASSESSED',
+        '20G IV cannula patent in right arm. CRT 1.8s. Flushes smoothly.'
+      );
+    } else if (procKey === 'bvm_ventilation') {
+      const text = 'Excellent BVM ventilation technique. Symmetrical bilateral chest rise confirmed. Oxygen saturation is recovering to 98% and respiratory rate is settling.';
+      patch({ caption: `Dr. Eleanor Vance (Senior Consultant): "${text}"` });
+      speakRole(text, 'consultant', {
+        onStart: () => currentRoom?.consultant?.setSpeaking?.(true),
+        onEnd: () => currentRoom?.consultant?.setSpeaking?.(false),
+      });
+      currentRoom?.abcdeStation?.updateSurveyStatus(
+        'breathing',
+        'ASSESSED',
+        'BVM positive pressure delivered. SpO2 98%, RR 18/min, symmetric chest excursion.'
+      );
+      patch((u) => ({
+        vitals: {
+          ...u.vitals,
+          spo2: '98',
+          rr: '18',
+        },
+        statusLabel: 'STABILIZING',
+      }));
+      eng.current.stethAudio?.startTelemetryTone(
+        parseInt(uiRef.current.vitals?.hr || '110', 10),
+        98
+      );
+      currentRoom?.patient?.sitForward?.();
+    } else if (procKey === 'ecg_12_lead') {
+      const text = '12-lead precordial and limb electrodes are correctly applied. Clean diagnostic baseline trace acquired on the telemetry monitor.';
+      patch({ caption: `Staff Nurse Amina: "${text}"` });
+      speakRole(text, 'nurse', {
+        onStart: () => currentRoom?.nurse?.setSpeaking?.(true),
+        onEnd: () => currentRoom?.nurse?.setSpeaking?.(false),
+      });
+      currentRoom?.abcdeStation?.updateSurveyStatus(
+        'disability',
+        'ASSESSED',
+        '12-Lead ECG verified: Sinus Tachycardia 124 bpm with P-pulmonale, no acute ST-elevation.'
+      );
+      setIsEcgOpen(true);
+    }
+  }, [patch]);
+
+  const consultStaff = useCallback(async (role) => {
+    const room = eng.current.room;
+    if (role === 'nurse') {
+      const nurse = room?.nurse;
+      if (eng.current.adapter?.active) {
+        try {
+          const d = await eng.current.adapter.consultAgent('ai_nurse', 'What are the current vital signs, NEWS2 score, and bedside priorities?');
+          patch({ caption: d.reply });
+          if (d.state) syncState(d.state);
+          speakRole(d.reply, 'nurse', {
+            onStart: () => nurse?.setSpeaking(true),
+            onEnd: () => nurse?.setSpeaking(false),
+          });
+        } catch {
+          const text = 'Doctor, 20G IV access is secured in the right hand. NEWS2 is 11. High-flow oxygen mask and emergency medications are ready on the cart.';
+          patch({ caption: `Staff Nurse Amina: "${text}"` });
+          speakRole(text, 'nurse', {
+            onStart: () => nurse?.setSpeaking(true),
+            onEnd: () => nurse?.setSpeaking(false),
+          });
+        }
+      } else {
+        const text = 'Doctor, start the encounter to review live bedside telemetry and NEWS2 score.';
+        patch({ caption: `Staff Nurse Amina: "${text}"` });
+        speakRole(text, 'nurse', {
+          onStart: () => nurse?.setSpeaking(true),
+          onEnd: () => nurse?.setSpeaking(false),
+        });
+      }
+    } else if (role === 'student') {
+      const student = room?.studentPeer;
+      if (eng.current.adapter?.active) {
+        try {
+          const d = await eng.current.adapter.consultAgent('ai_doctor', 'What differential diagnoses and investigations should we prioritize?');
+          patch({ caption: d.reply });
+          speakRole(d.reply, 'student', {
+            onStart: () => student?.setSpeaking(true),
+            onEnd: () => student?.setSpeaking(false),
+          });
+        } catch {
+          const text = 'I have recorded baseline vitals. SpO2 is 88% on room air with severe tachypnoea. We should prioritize ABCDE stabilization.';
+          patch({ caption: `Dr. David (Resident): "${text}"` });
+          speakRole(text, 'student', {
+            onStart: () => student?.setSpeaking(true),
+            onEnd: () => student?.setSpeaking(false),
+          });
+        }
+      } else {
+        const text = 'Start the encounter and we can discuss the differential diagnosis and workup.';
+        patch({ caption: `Dr. David (Resident): "${text}"` });
+        speakRole(text, 'student', {
+          onStart: () => student?.setSpeaking(true),
+          onEnd: () => student?.setSpeaking(false),
+        });
+      }
+    } else if (role === 'consultant') {
+      const consultant = room?.consultant;
+      if (eng.current.adapter?.active) {
+        try {
+          const d = await eng.current.adapter.consultAgent('ai_senior_doctor', 'Senior consultation: What is our escalation plan, critical risks, and definitive management?');
+          patch({ caption: d.reply });
+          speakRole(d.reply, 'consultant', {
+            onStart: () => consultant?.setSpeaking(true),
+            onEnd: () => consultant?.setSpeaking(false),
+          });
+        } catch {
+          const text = 'Doctor, prioritize high-flow oxygen and fluid resuscitation. Obtain blood cultures before administering broad-spectrum IV antibiotics, and check venous lactate.';
+          patch({ caption: `Dr. Eleanor Vance (Senior Consultant): "${text}"` });
+          speakRole(text, 'consultant', {
+            onStart: () => consultant?.setSpeaking(true),
+            onEnd: () => consultant?.setSpeaking(false),
+          });
+        }
+      } else {
+        const text = 'Welcome to Acute Medical Bay 04. I am Dr. Eleanor Vance. Start the clinical encounter to begin your clinical assessment.';
+        patch({ caption: `Dr. Eleanor Vance (Senior Consultant): "${text}"` });
+        speakRole(text, 'consultant', {
+          onStart: () => consultant?.setSpeaking(true),
+          onEnd: () => consultant?.setSpeaking(false),
+        });
+      }
+    }
+  }, [patch, syncState]);
 
   const setPathology = useCallback((type) => {
     eng.current.room?.patient.setTraumaVisual(type);
@@ -428,15 +901,37 @@ export default function VRApp() {
   }, [patch]);
 
   const startEncounter = useCallback(() => act(async () => {
-    const d = await eng.current.adapter.start(DEFAULT_CASE, 'VR Medical Student');
-    eng.current.vitals = d.patient?.vitals || null;
+    const existingSid = new URLSearchParams(location.search).get('session_id') || sessionStorage.getItem('bcsSessionId');
+    let d;
+    if (existingSid) {
+      try {
+        const snap = await eng.current.adapter.resume(existingSid);
+        if (snap && snap.status === 'active') {
+          d = {
+            session_id: snap.session_id,
+            case_id: snap.case_id || DEFAULT_CASE,
+            opening: snap.dialogue?.[snap.dialogue.length - 1]?.content || snap.dialogue?.[0]?.content || 'Encounter resumed.',
+            patient: snap.patient,
+            state: snap.state,
+          };
+        }
+      } catch {
+        sessionStorage.removeItem('bcsSessionId');
+      }
+    }
+    if (!d) {
+      d = await eng.current.adapter.start(DEFAULT_CASE, vrAccountRef.current?.display_name || 'Clinician');
+    }
+    const curVitals = d.state?.vitals || d.patient?.vitals || null;
+    const oxyOn = d.state?.done_interventions?.includes('oxygen') || false;
+    eng.current.vitals = curVitals;
     patch({
       page: 'talk',
-      vitals: d.patient?.vitals || null,
-      statusLabel: 'UNSTABLE',
-      clockMin: 0.0,
-      oxygenActive: false,
-      pulseOxAttached: false,
+      vitals: curVitals,
+      statusLabel: (d.state?.status || 'UNSTABLE').toUpperCase(),
+      clockMin: d.state?.clock || 0.0,
+      oxygenActive: oxyOn,
+      pulseOxAttached: oxyOn,
       lastResult: null,
       lastFinding: null,
       report: null,
@@ -450,8 +945,9 @@ export default function VRApp() {
     // Step learner right to bedside (OSCE right examination stance)
     setCameraStance('bedside-right');
 
-    eng.current.room?.patient.setOxygen(false);
-    eng.current.room?.patient.setPulseOx(false);
+    eng.current.room?.patient.setOxygen(oxyOn);
+    eng.current.room?.patient.setPulseOx(oxyOn);
+    await eng.current.room?.patient.controller?.loadPatientAppearance(d.case_id || DEFAULT_CASE);
     if (d.patient?.phenotype && PATIENT_PHENOTYPES[d.patient.phenotype]) {
       changePhenotype(d.patient.phenotype);
     }
@@ -466,9 +962,15 @@ export default function VRApp() {
     } else {
       eng.current.room?.patient.setTraumaVisual('respiratory');
     }
-    eng.current.room?.patient.setBreathing(32);
-    eng.current.room?.monitor.draw(d.patient?.vitals || null, 'UNSTABLE', 0.0, false);
-    
+    eng.current.room?.patient.setBreathing(parseInt(curVitals?.rr || '32', 10));
+    eng.current.room?.patient.controller?.syncFromPhysiologyState({
+      ...(d.state || {}),
+      case_id: d.case_id || DEFAULT_CASE,
+      vitals: curVitals,
+      oxygenActive: oxyOn,
+    });
+    eng.current.room?.monitor.draw(curVitals, (d.state?.status || 'UNSTABLE').toUpperCase(), d.state?.clock || 0.0, oxyOn);
+
     // Start authentic hospital ward soundscape & telemetry pulse monitor
     eng.current.stethAudio?.startWardAmbience(uiRef.current.department);
     if (uiRef.current.telemetrySound) {
@@ -588,6 +1090,11 @@ export default function VRApp() {
     if (id === 'tool:abg') { setIsAbgOpen(true); return; }
     if (id === 'tool:ecg') { setIsEcgOpen(true); return; }
     if (id === 'tool:sbar') { setIsSbarOpen(true); return; }
+    if (id === 'open:procedure' || id === 'tool:mayo_stand') {
+      setActiveProcedureKey('iv_cannulation');
+      setIsProcedureOpen(true);
+      return;
+    }
     if (NAV.some(([n]) => n === id)) {
       patch({ page: id });
       if (id === 'obs' || id === 'exam') eng.current.room?.monitor.draw(eng.current.vitals, u.statusLabel, u.clockMin, u.oxygenActive);
@@ -599,6 +1106,9 @@ export default function VRApp() {
     if (id.startsWith('cmd:')) return commandPatient(id.slice(4));
     if (id.startsWith('stance:')) return setCameraStance(id.slice(7));
     if (id.startsWith('treat:')) return intervenePatient(id.slice(6));
+    if (id.startsWith('abcde:')) return performAbcdeAssessment(id.slice(6));
+    if (id.startsWith('med:')) return administerMedication(id.slice(4));
+    if (id.startsWith('staff:')) return consultStaff(id.slice(6));
     if (id.startsWith('pheno:')) return changePhenotype(id.slice(6));
     if (id.startsWith('t:')) return order(id.slice(2));
     if (id === 'ind') return patch({ indication: (u.indication + 1) % INDICATIONS.length });
@@ -626,10 +1136,28 @@ export default function VRApp() {
       eng.current.room?.patient.setPulseOx(false);
       eng.current.room?.patient.setBreathing(32);
     }
-  }, [startEncounter, exitVR, voiceToggle, askPatient, examinePatient, commandPatient, setCameraStance, intervenePatient, changePhenotype, order, finish, patch]);
+  }, [startEncounter, exitVR, voiceToggle, askPatient, examinePatient, commandPatient, setCameraStance, intervenePatient, performAbcdeAssessment, administerMedication, consultStaff, changePhenotype, order, finish, patch]);
+
+  // Auth & Role Verification for 3D / WebXR Hospital Bay
+  useEffect(() => {
+    sessionStorage.removeItem('bcsPilotToken');
+    sessionStorage.removeItem('bcsEducatorToken');
+    sessionStorage.removeItem('bcsAdminToken');
+    const adapter = new ClinicalAdapter();
+    adapter.getCurrentUser().then((user) => {
+      if (user) {
+        sessionStorage.setItem('bcsAccount', JSON.stringify(user));
+        setVrAccount(user);
+      } else {
+        setVrAccount(null);
+      }
+      setVrAuthChecking(false);
+    });
+  }, []);
 
   // One-time WebXR and Three.js initialization
   useEffect(() => {
+    if (!vrAccount || !canLaunchVr(vrAccount) || !mountRef.current) return;
     eng.current.adapter = new ClinicalAdapter();
     eng.current.stethAudio = new StethoscopeAudio();
     eng.current.voice = new VoiceController({
@@ -697,13 +1225,11 @@ export default function VRApp() {
     panel.mesh.rotation.y = -0.75;
     scene.add(panel.mesh);
 
-    if (new URLSearchParams(location.search).has('benchmark')) {
-      import('./scene/profiler.js').then(({ VrProfiler }) => {
-        const profiler = new VrProfiler(renderer);
-        scene.add(profiler.mesh);
-        eng.current.profiler = profiler;
-      }).catch(() => {});
-    }
+    const hasBenchmarkParam = new URLSearchParams(location.search).has('benchmark');
+    const profiler = new VrProfiler(renderer);
+    profiler.toggleVisibility(hasBenchmarkParam);
+    scene.add(profiler.mesh);
+    eng.current.profiler = profiler;
 
     Object.assign(eng.current, { renderer, room, panel, scene, camera, rig, controls });
 
@@ -739,10 +1265,16 @@ export default function VRApp() {
             eng.current.stethAudio?.startOxygenFlow();
           } else if (actKey.startsWith('auscultate:') || actKey.startsWith('inspect:') || actKey.startsWith('measure:') || actKey.startsWith('palpate:') || actKey.startsWith('test:')) {
             examineRef.current(actKey);
+          } else if (actKey.startsWith('abcde:')) {
+            performAbcdeRef.current(actKey.slice(6));
+          } else if (actKey.startsWith('med:')) {
+            administerMedRef.current(actKey.slice(4));
           } else if (actKey === 'staff:nurse') {
-            patch({ caption: 'Staff Nurse Amina: "Doctor, 20G IV access is secured in the right hand. NEWS2 is 11. High-flow oxygen mask and emergency medications are ready on the cart."' });
+            consultStaffRef.current('nurse');
           } else if (actKey === 'staff:student') {
-            patch({ caption: 'Dr. David (Student Peer): "I have recorded baseline vitals. SpO2 is 88% on room air with severe tachypnoea. We should prioritize ABCDE stabilization."' });
+            consultStaffRef.current('student');
+          } else if (actKey === 'staff:consultant') {
+            consultStaffRef.current('consultant');
           } else if (actKey === 'tool:defib') {
             patch({ caption: 'Crash Cart: Biphasic defibrillator active. Defibrillator & ALS console opened.' });
             setIsDefibOpen(true);
@@ -757,7 +1289,21 @@ export default function VRApp() {
           } else if (actKey === 'tool:wall_diagnostic') {
             patch({ caption: 'Wall Diagnostic Center: Welch Allyn coaxial ophthalmoscope and macroview otoscope charged and ready for fundoscopy and otoscopy.' });
           } else if (actKey === 'tool:mayo_stand') {
-            patch({ caption: 'Mayo Surgical Stand: Sterile field prepared with 14G emergency decompression cannula, sterile scalpels, hemostats, and Atrium chest drainage canister.' });
+            patch({ caption: 'Mayo Surgical Stand: Access sterile vascular, airway, and diagnostic procedure kits.' });
+            setActiveProcedureKey('iv_cannulation');
+            setIsProcedureOpen(true);
+          } else if (actKey === 'procedure:iv_cannulation') {
+            patch({ caption: 'Procedural Kit: 20G IV Cannulation selected.' });
+            setActiveProcedureKey('iv_cannulation');
+            setIsProcedureOpen(true);
+          } else if (actKey === 'procedure:bvm_ventilation') {
+            patch({ caption: 'Procedural Kit: Bag-Valve-Mask (BVM) Resuscitator selected.' });
+            setActiveProcedureKey('bvm_ventilation');
+            setIsProcedureOpen(true);
+          } else if (actKey === 'procedure:ecg_12_lead') {
+            patch({ caption: 'Procedural Kit: 12-Lead Diagnostic ECG Electrode Placement selected.' });
+            setActiveProcedureKey('ecg_12_lead');
+            setIsProcedureOpen(true);
           } else if (actKey === 'tool:infant_warmer') {
             patch({ caption: 'Neonatal Radiant Warmer: Overhead quartz heating unit set to 36.5°C servo-control. Resuscitation neopuff T-piece and suction primed.' });
           } else if (actKey === 'dial:oxygen') {
@@ -780,7 +1326,7 @@ export default function VRApp() {
             patch({ caption: 'Patient Safety: Hospital bed safety side rails verified and locked.' });
           } else if (actKey === 'treat:fluids') {
             patch({ caption: 'Fluid Resuscitation: IV 500 mL 0.9% Normal Saline fluid bolus initiated via 20G cannula.' });
-            try { interveneRef.current('fluids'); } catch {}
+            try { interveneRef.current('fluids'); } catch { }
           }
         }
       }
@@ -829,6 +1375,50 @@ export default function VRApp() {
       c.addEventListener('squeezeend', async () => {
         const t = await eng.current.voice.end();
         if (t) handleSpeechRef.current('ask', t);
+      });
+    }
+
+    // WebXR Bare-Hand Tracking (Meta Quest Controller-Free Interaction)
+    const handFactory = new XRHandModelFactory();
+    const xrHands = [];
+    for (let i = 0; i < 2; i++) {
+      const hand = renderer.xr.getHand(i);
+      rig.add(hand);
+      const handModel = handFactory.createHandModel(hand, 'boxes');
+      hand.add(handModel);
+
+      // Tactile luminous fingertip marker for bare-hand touch & palpation
+      const tipGeo = new THREE.SphereGeometry(0.009, 12, 12);
+      const tipMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.7,
+        roughness: 0.2,
+        metalness: 0.5,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const tipMesh = new THREE.Mesh(tipGeo, tipMat);
+      tipMesh.visible = false;
+      rig.add(tipMesh);
+
+      hand.addEventListener('pinchstart', () => {
+        const origin = new THREE.Vector3();
+        tipMesh.getWorldPosition(origin);
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        handlePointerAction(origin, dir);
+        triggerHapticPulse(0.6, 35);
+      });
+
+      xrHands.push({
+        hand,
+        handModel,
+        tipMesh,
+        index: i,
+        isPinching: false,
+        lastPinchTime: 0,
+        lastTouchTime: 0,
       });
     }
 
@@ -936,8 +1526,10 @@ export default function VRApp() {
         // Right Controller: Snap Turning
         if (handedness === 'right') {
           if (Math.abs(stickX) > 0.65 && now - lastSnapTurnTime > SNAP_TURN_COOLDOWN) {
+            const turnAngleDeg = accessibilitySettingsRef.current?.snapTurnAngle || 45;
+            const turnAngleRad = (turnAngleDeg * Math.PI) / 180;
             const turnDirection = stickX > 0 ? -1 : 1;
-            rig.rotation.y += turnDirection * SNAP_TURN_ANGLE;
+            rig.rotation.y += turnDirection * turnAngleRad;
             lastSnapTurnTime = now;
             triggerHapticPulse(0.35, 20);
           }
@@ -970,9 +1562,86 @@ export default function VRApp() {
       } else {
         updateXRLocomotion(delta);
       }
+
+      // Continuous HRTF Spatial Audio Listener updates (tracks head position & rotation in real time)
+      eng.current.stethAudio?.updateListener(camera);
+
+      // WebXR Bare-Hand Tracking & Tactile Touch Loop
+      if (renderer.xr.isPresenting) {
+        for (const h of xrHands) {
+          const indexTip = h.hand.joints ? h.hand.joints['index-finger-tip'] : null;
+          const thumbTip = h.hand.joints ? h.hand.joints['thumb-tip'] : null;
+
+          if (indexTip && indexTip.position) {
+            const tipWorldPos = new THREE.Vector3();
+            indexTip.getWorldPosition(tipWorldPos);
+            h.tipMesh.position.copy(tipWorldPos);
+            h.tipMesh.visible = true;
+
+            // Direct Tactile Pinch Selection (< 2.2 cm)
+            if (thumbTip && thumbTip.position) {
+              const thumbWorldPos = new THREE.Vector3();
+              thumbTip.getWorldPosition(thumbWorldPos);
+              const pinchDist = tipWorldPos.distanceTo(thumbWorldPos);
+              const now = performance.now();
+
+              if (pinchDist < 0.022) {
+                if (!h.isPinching && now - h.lastPinchTime > 300) {
+                  h.isPinching = true;
+                  h.lastPinchTime = now;
+                  h.tipMesh.material.emissive.setHex(0x22c55e);
+                  triggerHapticPulse(0.6, 35);
+
+                  const indexKnuckle = h.hand.joints['index-finger-phalanx-proximal'] || h.hand.joints['wrist'];
+                  const rayDir = new THREE.Vector3();
+                  if (indexKnuckle) {
+                    const knucklePos = new THREE.Vector3();
+                    indexKnuckle.getWorldPosition(knucklePos);
+                    rayDir.subVectors(tipWorldPos, knucklePos).normalize();
+                  } else {
+                    camera.getWorldDirection(rayDir);
+                  }
+                  handlePointerAction(tipWorldPos, rayDir);
+                }
+              } else if (pinchDist > 0.035) {
+                if (h.isPinching) {
+                  h.isPinching = false;
+                  h.tipMesh.material.emissive.setHex(0x0284c7);
+                }
+              }
+            }
+
+            // Direct Tactile Proximity Touch with 3D Clinical Equipment (< 6.5 cm)
+            const now = performance.now();
+            if (now - h.lastTouchTime > 400) {
+              const currentRoom = eng.current.room || room;
+              const candidates = currentRoom.interactables || [];
+              for (const target of candidates) {
+                if (!target || !target.position) continue;
+                const targetWorldPos = new THREE.Vector3();
+                target.getWorldPosition(targetWorldPos);
+                if (tipWorldPos.distanceTo(targetWorldPos) < 0.065) {
+                  h.lastTouchTime = now;
+                  triggerHapticPulse(0.5, 25);
+                  h.tipMesh.material.emissive.setHex(0xeab308);
+                  setTimeout(() => {
+                    if (h.tipMesh) h.tipMesh.material.emissive.setHex(0x0284c7);
+                  }, 200);
+                  const dummyDir = new THREE.Vector3(0, -1, 0);
+                  handlePointerAction(tipWorldPos, dummyDir);
+                  break;
+                }
+              }
+            }
+          } else {
+            h.tipMesh.visible = false;
+          }
+        }
+      }
+
       const activeRoom = eng.current.room || room;
       activeRoom.patient.update(t);
-      if (activeRoom.update) activeRoom.update(delta);
+      if (activeRoom.update) activeRoom.update(delta, camera.position);
       if (eng.current.profiler) eng.current.profiler.update();
       renderer.render(scene, camera);
     });
@@ -992,12 +1661,123 @@ export default function VRApp() {
         el.removeChild(renderer.domElement);
       }
     };
-  }, []); // eslint-disable-line
+  }, [vrAccount?.user_id]); // eslint-disable-line
 
   const onRef = useRef(onButton); onRef.current = onButton;
   const examineRef = useRef(examinePatient); examineRef.current = examinePatient;
   const interveneRef = useRef(intervenePatient); interveneRef.current = intervenePatient;
+  const performAbcdeRef = useRef(performAbcdeAssessment); performAbcdeRef.current = performAbcdeAssessment;
+  const administerMedRef = useRef(administerMedication); administerMedRef.current = administerMedication;
+  const consultStaffRef = useRef(consultStaff); consultStaffRef.current = consultStaff;
   const handleSpeechRef = useRef(handleSpeech); handleSpeechRef.current = handleSpeech;
+
+  // Desktop Keyboard Accessibility & Navigation Listener (Phase 8 / WCAG 2.1 AA)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      handleKeyboardNavigation(e, {
+        onMoveForward: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            dir.y = 0;
+            dir.normalize();
+            camera.position.addScaledVector(dir, 0.35);
+            controls.target.addScaledVector(dir, 0.35);
+            controls.update();
+          }
+        },
+        onMoveBackward: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            dir.y = 0;
+            dir.normalize();
+            camera.position.addScaledVector(dir, -0.35);
+            controls.target.addScaledVector(dir, -0.35);
+            controls.update();
+          }
+        },
+        onStrafeLeft: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0;
+            forward.normalize();
+            const right = new THREE.Vector3().crossVectors(camera.up, forward).negate();
+            right.y = 0;
+            right.normalize();
+            camera.position.addScaledVector(right, -0.35);
+            controls.target.addScaledVector(right, -0.35);
+            controls.update();
+          }
+        },
+        onStrafeRight: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0;
+            forward.normalize();
+            const right = new THREE.Vector3().crossVectors(camera.up, forward).negate();
+            right.y = 0;
+            right.normalize();
+            camera.position.addScaledVector(right, 0.35);
+            controls.target.addScaledVector(right, 0.35);
+            controls.update();
+          }
+        },
+        onSnapTurnLeft: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const angle = ((accessibilitySettingsRef.current?.snapTurnAngle || 45) * Math.PI) / 180;
+            const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+            offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+            camera.position.copy(controls.target).add(offset);
+            controls.update();
+          }
+        },
+        onSnapTurnRight: () => {
+          const { camera, controls } = eng.current;
+          if (camera && controls) {
+            const angle = ((accessibilitySettingsRef.current?.snapTurnAngle || 45) * Math.PI) / 180;
+            const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+            offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), -angle);
+            camera.position.copy(controls.target).add(offset);
+            controls.update();
+          }
+        },
+        onSetStance: (s) => setCameraStance(s),
+        onToggleProfiler: () => {
+          if (eng.current.profiler) {
+            eng.current.profiler.toggleVisibility();
+          }
+        },
+        onToggleSubtitles: () => {
+          setAccessibilitySettings((prev) => {
+            const next = { ...prev, subtitlesEnabled: !prev.subtitlesEnabled };
+            try { localStorage.setItem('bestie_accessibility_settings', JSON.stringify(next)); } catch { }
+            return next;
+          });
+        },
+        onToggleAccessibility: () => {
+          setIsAccessibilityOpen((open) => !open);
+        },
+        onEscape: () => {
+          setIsAccessibilityOpen(false);
+          setIsDefibOpen(false);
+          setIsAbgOpen(false);
+          setIsEcgOpen(false);
+          setIsSbarOpen(false);
+          setIsProcedureOpen(false);
+        },
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setCameraStance]);
 
   // Redraw in-world HUD panel whenever UI state changes
   useEffect(() => {
@@ -1105,10 +1885,10 @@ export default function VRApp() {
             id: 'treat:' + id,
             label: (id === 'oxygen' && u.oxygenActive ? '✓ ' : '') + label,
             x: 20,
-            y: 220 + i * 90,
+            y: 205 + i * 68,
             w: 984,
-            h: 76,
-            size: 26,
+            h: 58,
+            size: 22,
             active: id === 'oxygen' ? u.oxygenActive : false,
             disabled: u.busy,
           })),
@@ -1227,7 +2007,7 @@ export default function VRApp() {
         title: 'Formative Clinical Debrief & Performance',
         lines: [
           ...base.lines,
-          { text: `Formative Score: ${r.score}/100 · Unvalidated Educational Demonstration`, color: '#ffd54f', size: 26 },
+          { text: `Formative Score: ${r.score}/100 · Clinical Competency Debrief`, color: '#ffd54f', size: 26 },
           { text: `Case Diagnosis: ${r.hidden_case_diagnosis || '—'}`, size: 22 },
           { text: `Patient Status at End: ${simEv.final_status ? simEv.final_status.toUpperCase() : 'Reviewed'}`, size: 20, color: '#80cbc4' },
           ...(r.critical_flags || []).map((f) => ({ text: `⚑ Safety Check: ${f}`, color: '#ff8a80', size: 20 })),
@@ -1263,53 +2043,91 @@ export default function VRApp() {
     }
   };
 
+  if (vrAuthChecking) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#07111a', color: '#e2e8f0', fontFamily: 'system-ui, sans-serif' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '28px', marginBottom: '10px' }}>🥽</div>
+          <b style={{ display: 'block', marginBottom: '4px' }}>BESTIE CLINICAL SIM · 3D CLINICAL BAY</b>
+          <small style={{ color: '#94a3b8' }}>Verifying institutional authorization…</small>
+        </div>
+      </div>
+    );
+  }
+
+  if (!vrAccount) {
+    return (
+      <AnimatedAuthModal
+        isOpen={true}
+        canClose={false}
+        onAuthenticated={(u) => setVrAccount(u)}
+      />
+    );
+  }
+
+  if (!canLaunchVr(vrAccount)) {
+    const roleLabel = getRoleMeta(vrAccount.role).label;
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#090d16', color: '#f8fafc', fontFamily: 'system-ui, sans-serif', padding: 24 }}>
+        <div style={{ maxWidth: 480, background: '#0f172a', border: '1px solid #334155', borderRadius: 16, padding: 28, textAlign: 'center', boxShadow: '0 24px 60px rgba(0,0,0,0.45)' }}>
+          <div style={{ fontSize: 36, marginBottom: 10 }}>🔒</div>
+          <h2 style={{ margin: '0 0 8px' }}>Role Access Restricted</h2>
+          <p style={{ margin: '0 0 18px', color: '#94a3b8', lineHeight: 1.5, fontSize: 14 }}>
+            Your active institutional role (<b>{roleLabel}</b>) is scoped to your specialist/administrative web portal rather than the 3D bedside clinical ward.
+          </p>
+          <a
+            href="/"
+            style={{ display: 'inline-block', padding: '10px 20px', background: '#0284c7', color: '#ffffff', textDecoration: 'none', borderRadius: 8, fontWeight: 700, fontSize: 14 }}
+          >
+            ← Return to Your Role Portal
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  const vrRoleMeta = getRoleMeta(vrAccount.role);
+  const isEducatorObserver = EDUCATOR_ROLES.has(vrAccount.role);
+  const canOrderDiagnosticsVr = hasPermission(vrAccount, 'investigation:order') && !isEducatorObserver;
+  const canPrescribeVr = (hasPermission(vrAccount, 'prescription:draft') || hasPermission(vrAccount, 'prescription:create') || hasPermission(vrAccount, 'prescription:approve')) && !isEducatorObserver;
+  const canAdministerVr = (hasPermission(vrAccount, 'medication:administer') || ['medical_student', 'nursing_student', 'learner'].includes(vrAccount.role)) && !isEducatorObserver;
+
   return (
     <div style={{ font: '15px system-ui', color: '#eceff1', background: '#0a1017', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* High-Visibility Meta Quest VR Mode Banner */}
-      {!ui.inVR && (
+      {/* Meta Quest Headset Entry Banner (shown only when WebXR VR session is detected) */}
+      {xr.vr && !ui.inVR && (
         <div style={{
           background: 'linear-gradient(90deg, #1e3a8a, #0369a1)',
           color: '#ffffff',
-          padding: '12px 18px',
+          padding: '10px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: 12,
           borderBottom: '2px solid #38bdf8',
-          boxShadow: '0 4px 16px rgba(2, 132, 199, 0.4)',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: '28px' }}>🥽</span>
+            <span style={{ fontSize: '24px' }}>🥽</span>
             <div>
-              <div style={{ fontWeight: 800, fontSize: '15px', letterSpacing: '0.04em' }}>
-                META QUEST VR HEADSET DETECTED
-              </div>
-              <div style={{ fontSize: '13px', color: '#bae6fd' }}>
-                You are currently in 2D browser preview. Click the button to step inside the stereoscopic 3D Emergency Room!
-              </div>
+              <div style={{ fontWeight: 800, fontSize: '14px', letterSpacing: '0.04em' }}>META QUEST WEBXR READY</div>
+              <div style={{ fontSize: '12px', color: '#bae6fd' }}>Click to step inside the stereoscopic 3D Emergency Room.</div>
             </div>
           </div>
           <button
             onClick={enterVR}
-            disabled={!xr.vr}
             style={{
               background: '#22c55e',
               color: '#ffffff',
               border: 'none',
               borderRadius: 6,
-              padding: '10px 24px',
-              fontSize: '15px',
+              padding: '8px 18px',
+              fontSize: '14px',
               fontWeight: 800,
               cursor: 'pointer',
-              boxShadow: '0 0 20px rgba(34, 197, 94, 0.85)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              transition: 'all 0.2s ease',
             }}
           >
-            <span>➔ ENTER IMMERSIVE 3D VR</span>
+            ➔ Enter Immersive VR
           </button>
         </div>
       )}
@@ -1319,37 +2137,19 @@ export default function VRApp() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: '18px' }}>🏥</span>
             <span style={{ fontWeight: 800, fontSize: '14px', letterSpacing: '0.05em', color: '#f8fafc' }}>
-              BESTIE CLINICAL SIM <span style={{ color: '#38bdf8', fontWeight: 600 }}>· VIRTUAL TEACHING HOSPITAL</span>
+              BESTIE CLINICAL SIM <span style={{ color: '#38bdf8', fontWeight: 600 }}>· 3D CLINICAL BAY</span>
             </span>
           </div>
-          {/* Multi-Department Switcher */}
-          <div style={{ display: 'flex', gap: 4, background: '#0f172a', padding: '3px', borderRadius: 6, border: '1px solid #334155' }}>
-            {Object.values(DEPARTMENTS).map((d) => (
-              <button
-                key={d.id}
-                onClick={() => switchDepartment(d.id)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 4,
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  background: ui.department === d.id ? d.badgeColor : 'transparent',
-                  color: ui.department === d.id ? '#ffffff' : '#94a3b8',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <span>{d.icon}</span>
-                <span>{d.name}</span>
-              </button>
-            ))}
-          </div>
+          <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: vrRoleMeta.badgeBg, color: vrRoleMeta.badgeColor }}>
+            {vrRoleMeta.label} · {vrAccount.display_name}
+          </span>
+          {isEducatorObserver && (
+            <span style={{ padding: '3px 8px', borderRadius: 4, fontSize: 11, fontWeight: 700, background: '#5b21b6', color: '#ede9fe' }}>
+              👁️ FACULTY OBSERVER MODE
+            </span>
+          )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px' }}>
           <span style={{ background: DEPARTMENTS[ui.department]?.badgeColor || '#dc2626', color: '#fff', padding: '3px 8px', borderRadius: 4, fontWeight: 700, letterSpacing: '0.03em' }}>
             {DEPARTMENTS[ui.department]?.badge || 'RESUS · HIGH ACUITY'}
           </span>
@@ -1377,14 +2177,57 @@ export default function VRApp() {
             }}
             title="Toggle bedside monitor ECG pulse tone"
           >
-            {ui.telemetrySound ? '🔊 Telemetry Pulse Tone: ON' : '🔈 Telemetry Pulse Tone: MUTE'}
+            {ui.telemetrySound ? '🔊 Pulse Tone: ON' : '🔈 Pulse Tone: MUTE'}
           </button>
-          <span style={{ background: '#1e293b', color: '#94a3b8', padding: '3px 8px', borderRadius: 4, border: '1px solid #334155' }}>
-            🖱️ Drag to rotate · Scroll to zoom
-          </span>
+          <button
+            type="button"
+            onClick={() => setIsAccessibilityOpen(true)}
+            data-testid="accessibility-btn"
+            style={{
+              background: '#1e293b',
+              color: '#38bdf8',
+              border: '1px solid #38bdf8',
+              padding: '3px 8px',
+              borderRadius: 4,
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+            title="Open Accessibility & Comfort Settings (Key: A)"
+          >
+            ♿ Accessibility (A)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (eng.current.profiler) {
+                eng.current.profiler.toggleVisibility();
+              }
+            }}
+            data-testid="profiler-btn"
+            style={{
+              background: '#1e293b',
+              color: '#a78bfa',
+              border: '1px solid #a78bfa',
+              padding: '3px 8px',
+              borderRadius: 4,
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+            title="Toggle Quest Performance Profiler HUD (Key: P)"
+          >
+            ⚡ Profiler (P)
+          </button>
           <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '3px 8px', borderRadius: 4, border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-            {xr.checked ? (xr.vr ? 'Meta Quest WebXR Ready' : 'Desktop Browser 3D') : 'Checking WebXR…'}
+            {xr.checked ? (xr.vr ? 'WebXR Ready' : 'Desktop 3D') : 'Checking XR…'}
           </span>
+          <a
+            href="/"
+            style={{ background: '#1e293b', color: '#e2e8f0', textDecoration: 'none', padding: '4px 10px', borderRadius: 4, border: '1px solid #334155', fontWeight: 600 }}
+          >
+            ← Web Chart
+          </a>
         </div>
       </header>
 
@@ -1396,9 +2239,17 @@ export default function VRApp() {
           <div>
             <b>Sim Status:</b> <span data-testid="vr-status" style={{ color: '#67e8f9' }}>{STATE_LABEL[ui.voice]}</span> · <b>Time:</b> T+{Math.floor(ui.clockMin)}m · <b>Patient:</b> <span style={{ color: ui.statusLabel.toLowerCase().includes('improv') ? '#4ade80' : '#f87171', fontWeight: 700 }}>{ui.statusLabel.toUpperCase()}</span>
           </div>
-          <div style={{ color: '#cbd5e1' }} data-testid="vr-caption">
-            {ui.caption}
-          </div>
+          {accessibilitySettings.subtitlesEnabled && (
+            <div
+              style={{
+                color: '#cbd5e1',
+                ...resolveSubtitleStyle(accessibilitySettings),
+              }}
+              data-testid="vr-caption"
+            >
+              {ui.caption}
+            </div>
+          )}
         </div>
 
         {/* Sensory, Touch & Vital Assessment Telemetry Bar */}
@@ -1416,230 +2267,207 @@ export default function VRApp() {
           </div>
         )}
 
-        {/* Clinical Examination Stance Control Row */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700, color: '#94a3b8' }}>📍 Examination Stance:</span>
-          <button
-            onClick={() => setCameraStance('bedside-right')}
-            style={{ padding: '4px 10px', background: ui.currentStance === 'bedside-right' ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            Bedside (Right) — OSCE Standard
-          </button>
-          <button
-            onClick={() => setCameraStance('bedside-left')}
-            style={{ padding: '4px 10px', background: ui.currentStance === 'bedside-left' ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            Bedside (Left)
-          </button>
-          <button
-            onClick={() => setCameraStance('face-airway')}
-            style={{ padding: '4px 10px', background: ui.currentStance === 'face-airway' ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            Airway & Face Up-Close
-          </button>
-          <button
-            onClick={() => setCameraStance('foot-of-bed')}
-            style={{ padding: '4px 10px', background: ui.currentStance === 'foot-of-bed' ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            Foot of Bed (Inspection)
-          </button>
-          <button
-            onClick={() => setCameraStance('back-exam')}
-            style={{ padding: '4px 10px', background: ui.currentStance === 'back-exam' ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            Back Auscultation Stance
-          </button>
+        {isEducatorObserver && (
+          <div style={{ background: 'rgba(91, 33, 182, 0.25)', border: '1px solid #7c3aed', borderRadius: 6, padding: '6px 10px', fontSize: 12, color: '#ddd6fe' }}>
+            <b>👁️ Faculty Observer Mode:</b> You have live telemetry inspection, camera positioning, and diagnostic review access. Bedside prescribing & medication delivery remain restricted to clinical/learner roles.
+          </div>
+        )}
+
+        {/* Compact 4-Tab Docked Clinical Workstation */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', borderBottom: '1px solid #334155', paddingBottom: 6 }}>
+          {[
+            ['examine', '🩺 Examine & ABCDE'],
+            ...(!isEducatorObserver ? [['procedures', '💉 Procedures & Meds']] : []),
+            ['orders', '🔬 Diagnostics & Team'],
+            ['room', '🏥 Ward & Scenario'],
+          ].map(([tKey, tLabel]) => (
+            <button
+              key={tKey}
+              type="button"
+              onClick={() => setHudTab(tKey)}
+              style={{
+                padding: '5px 12px',
+                borderRadius: 6,
+                border: hudTab === tKey ? '1px solid #38bdf8' : '1px solid #334155',
+                background: hudTab === tKey ? '#0284c7' : '#1e293b',
+                color: '#ffffff',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {tLabel}
+            </button>
+          ))}
         </div>
 
-        {/* Pathology Realism Switcher */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4, paddingBottom: 6, borderBottom: '1px solid #334155' }}>
-          <span style={{ fontSize: '13px', color: '#38bdf8', fontWeight: 700 }}>🚨 Clinical Presentation:</span>
-          <button onClick={() => setPathology('respiratory')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }}>
-            🫁 Severe Pneumonia / Sepsis
-          </button>
-          <button onClick={() => setPathology('trauma')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }}>
-            💥 Road Trauma / Hemorrhage
-          </button>
-          <button onClick={() => setPathology('burn')} style={{ padding: '3px 8px', background: '#ea580c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }}>
-            🔥 Thermal Burns / Inhalation
-          </button>
-          <button onClick={() => setPathology('malaria')} style={{ padding: '3px 8px', background: '#d97706', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }}>
-            🦟 Malaria Febrile Rigors
-          </button>
-          <button onClick={() => setPathology('vomit')} style={{ padding: '3px 8px', background: '#65a30d', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }}>
-            🤮 Bilious Emesis
-          </button>
-        </div>
+        {/* TAB 1: EXAMINE & ABCDE */}
+        {hudTab === 'examine' && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 700 }}>ABCDE Survey:</span>
+              <button onClick={() => performAbcdeAssessment('airway')} style={{ padding: '4px 9px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>[A] Airway</button>
+              <button onClick={() => performAbcdeAssessment('breathing')} style={{ padding: '4px 9px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>[B] Breathing</button>
+              <button onClick={() => performAbcdeAssessment('circulation')} style={{ padding: '4px 9px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>[C] Circulation</button>
+              <button onClick={() => performAbcdeAssessment('disability')} style={{ padding: '4px 9px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>[D] Disability</button>
+              <button onClick={() => performAbcdeAssessment('exposure')} style={{ padding: '4px 9px', background: '#d97706', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>[E] Exposure</button>
+            </div>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#4ade80', fontWeight: 700 }}>Exam & Auscultation:</span>
+              <button onClick={() => examinePatient('palpate:radial')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>💓 Radial Pulse</button>
+              <button onClick={() => examinePatient('palpate:temperature')} style={{ padding: '3px 8px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🌡️ Temp</button>
+              <button onClick={() => examinePatient('palpate:pupils')} style={{ padding: '3px 8px', background: '#eab308', color: '#0f172a', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>🔦 Pupils</button>
+              <button onClick={() => examinePatient('test:crt')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🖐️ CRT</button>
+              <button onClick={() => examinePatient('palpate:edema')} style={{ padding: '3px 8px', background: '#64748b', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🦵 Edema</button>
+              <button onClick={() => examinePatient('palpate:trachea')} style={{ padding: '3px 8px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>📍 Trachea</button>
+              <button onClick={() => examinePatient('auscultate:aortic')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>❤️ Aortic</button>
+              <button onClick={() => examinePatient('auscultate:mitral')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>❤️ Mitral</button>
+              <button onClick={() => examinePatient('auscultate:right_lower')} style={{ padding: '3px 8px', background: '#0d9488', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🫁 RLL Base</button>
+              <button onClick={() => examinePatient('auscultate:left_lower')} style={{ padding: '3px 8px', background: '#0d9488', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🫁 LLL Base</button>
+            </div>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 700 }}>Patient Commands:</span>
+              <button onClick={() => commandPatient('breathe')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🫁 Deep Breath</button>
+              <button onClick={() => commandPatient('ah')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>👄 Say "Ah"</button>
+              <button onClick={() => commandPatient('turn_head')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🔄 Turn Head (JVP)</button>
+              <button onClick={() => commandPatient('sit_forward')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🪑 Sit Forward</button>
+              <button onClick={() => commandPatient('lie_back')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🛏️ Lie Back</button>
+              <button onClick={() => commandPatient('squeeze')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🤝 Grip Strength</button>
+              <button onClick={() => commandPatient('crt')} disabled={ui.busy || ui.page === 'start'} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🖐️ Fingernail CRT</button>
+            </div>
+          </div>
+        )}
 
-        {/* Priority Emergency Resuscitation & Diagnostic Workstation */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4, paddingBottom: 6, borderBottom: '1px solid #334155' }}>
-          <span style={{ fontSize: '13px', color: '#f43f5e', fontWeight: 800 }}>⚡ Resuscitation & Diagnostic Station:</span>
-          <button
-            onClick={() => setIsDefibOpen(true)}
-            style={{ padding: '4px 10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
-            title="Interactive Biphasic Defibrillator, Rhythm Recognition (VF/pVT/PEA/Asystole) & 2-Min CPR Cycle"
-          >
-            ⚡ Biphasic Defibrillator & ALS Console
-          </button>
-          <button
-            onClick={() => setIsAbgOpen(true)}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
-            title="Point-of-Care Arterial Blood Gas Analyzer (ABL90 Flex) & Acid-Base Simulator"
-          >
-            🩸 Arterial Blood Gas (ABG / VBG)
-          </button>
-          <button
-            onClick={() => setIsEcgOpen(true)}
-            style={{ padding: '4px 10px', background: '#991b1b', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
-            title="Schiller Cardiovit 12-Lead Diagnostic ECG Viewer (STEMI / PE / Rhythm)"
-          >
-            📈 12-Lead Diagnostic ECG
-          </button>
-          <button
-            onClick={() => setIsSbarOpen(true)}
-            style={{ padding: '4px 10px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}
-            title="Structured SBAR Clinical Handover with Senior Registrar Voice Feedback"
-          >
-            📋 Structured SBAR Handover (EHR)
-          </button>
-        </div>
+        {/* TAB 2: PROCEDURES & MEDICATIONS */}
+        {hudTab === 'procedures' && !isEducatorObserver && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#f43f5e', fontWeight: 700 }}>Bedside Interventions:</span>
+              <button onClick={() => { setActiveProcedureKey('iv_cannulation'); setIsProcedureOpen(true); }} style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>💉 Bedside Procedures (IV / BVM / ECG)</button>
+              <button onClick={() => setIsDefibOpen(true)} style={{ padding: '4px 10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>⚡ Biphasic Defibrillator & ALS</button>
+              <button onClick={() => setIsSbarOpen(true)} style={{ padding: '4px 10px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>📋 SBAR Handover (EHR)</button>
+            </div>
+            {(canPrescribeVr || canAdministerVr) && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: '#a7f3d0', fontWeight: 700 }}>{canPrescribeVr ? 'Medication & eMAR Tray:' : 'Nursing eMAR / Fluids:'}</span>
+                {canPrescribeVr && (
+                  <>
+                    <button onClick={() => administerMedication('ceftriaxone')} style={{ padding: '4px 8px', background: '#0369a1', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>💉 IV Ceftriaxone 2g</button>
+                    <button onClick={() => administerMedication('artesunate')} style={{ padding: '4px 8px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>💉 Antimalarial Protocol</button>
+                    <button onClick={() => administerMedication('morphine')} style={{ padding: '4px 8px', background: '#d97706', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>💉 IV Morphine 5mg</button>
+                    <button onClick={() => administerMedication('epinephrine')} style={{ padding: '4px 8px', background: '#be123c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>⚡ IV Resus Fluid / Epi</button>
+                  </>
+                )}
+                {canAdministerVr && (
+                  <>
+                    <button onClick={() => administerMedication('salbutamol')} style={{ padding: '4px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>💨 High-Flow O₂ / Neb</button>
+                    <button onClick={() => administerMedication('fluids')} style={{ padding: '4px 8px', background: '#0d9488', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>💧 0.9% Saline 500mL</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
-        {/* Advanced Clinical Equipment & Diagnostic Tools (Phases 3 & 4) */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4, paddingBottom: 6, borderBottom: '1px solid #334155' }}>
-          <span style={{ fontSize: '13px', color: '#f59e0b', fontWeight: 700 }}>🔬 Diagnostic Instruments:</span>
-          <button onClick={() => examinePatient('tool:pacs')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Barco 5MP Dual-Screen PACS Workstation">
-            🩻 PACS X-Ray & CT
-          </button>
-          <button onClick={() => examinePatient('tool:ultrasound')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Bedside Mobile eFAST Ultrasound Scanner">
-            📡 eFAST Ultrasound
-          </button>
-          <button onClick={() => examinePatient('tool:ctg')} style={{ padding: '3px 8px', background: '#db2777', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Cardiotocography Maternal-Fetal Telemetry">
-            🤰 CTG Fetal Monitor
-          </button>
-          <button onClick={() => examinePatient('tool:wall_diagnostic')} style={{ padding: '3px 8px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Welch Allyn Otoscope & Ophthalmoscope">
-            👁️ Wall Diagnostic Set
-          </button>
-          <button onClick={() => examinePatient('tool:mayo_stand')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Emergency Needle Decompression & Chest Drainage">
-            💉 Mayo Thoracostomy Kit
-          </button>
-          <button onClick={() => examinePatient('tool:infant_warmer')} style={{ padding: '3px 8px', background: '#0891b2', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Infant Radiant Resuscitation Warmer">
-            👶 Neonatal Warmer
-          </button>
-        </div>
+        {/* TAB 3: DIAGNOSTICS & TEAM */}
+        {hudTab === 'orders' && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#f59e0b', fontWeight: 700 }}>Diagnostics:</span>
+              <button onClick={() => setIsAbgOpen(true)} style={{ padding: '4px 9px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>🩸 Arterial Blood Gas (ABG)</button>
+              <button onClick={() => setIsEcgOpen(true)} style={{ padding: '4px 9px', background: '#991b1b', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>📈 12-Lead ECG</button>
+              {(canOrderDiagnosticsVr || isEducatorObserver) && (
+                <>
+                  <button onClick={() => examinePatient('tool:pacs')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🩻 PACS X-Ray & CT</button>
+                  <button onClick={() => examinePatient('tool:ultrasound')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>📡 eFAST Ultrasound</button>
+                  <button onClick={() => examinePatient('tool:ctg')} style={{ padding: '3px 8px', background: '#db2777', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🤰 CTG Fetal Monitor</button>
+                </>
+              )}
+              <button onClick={() => examinePatient('tool:wall_diagnostic')} style={{ padding: '3px 8px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>👁️ Wall Diagnostic Set</button>
+              {!isEducatorObserver && (
+                <>
+                  <button onClick={() => examinePatient('tool:mayo_stand')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>💉 Mayo Thoracostomy</button>
+                  <button onClick={() => examinePatient('tool:infant_warmer')} style={{ padding: '3px 8px', background: '#0891b2', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>👶 Neonatal Warmer</button>
+                </>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#c084fc', fontWeight: 700 }}>Clinical Team Consult:</span>
+              <button onClick={() => consultStaff('nurse')} style={{ padding: '4px 9px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>👩‍⚕️ Nurse Amina</button>
+              <button onClick={() => consultStaff('student')} style={{ padding: '4px 9px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>👨‍⚕️ Dr. David (Resident)</button>
+              <button onClick={() => consultStaff('consultant')} style={{ padding: '4px 9px', background: '#7e22ce', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>👩‍⚕️ Dr. Vance (Consultant)</button>
+            </div>
+          </div>
+        )}
 
-        {/* Quick Bedside Physical Examination Hotspots */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4, paddingBottom: 6, borderBottom: '1px solid #334155' }}>
-          <span style={{ fontSize: '13px', color: '#4ade80', fontWeight: 700 }}>🩺 Physical Exam Hotspots:</span>
-          <button onClick={() => examinePatient('palpate:radial')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Radial Artery (Wrist) Pulse">
-            💓 Radial Pulse (Wrist)
-          </button>
-          <button onClick={() => examinePatient('palpate:temperature')} style={{ padding: '3px 8px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Tactile Core Temperature & Diaphoresis">
-            🌡️ Forehead Temp (39.1°C)
-          </button>
-          <button onClick={() => examinePatient('palpate:pupils')} style={{ padding: '3px 8px', background: '#eab308', color: '#0f172a', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px', fontWeight: 600 }} title="Penlight Pupillary Light Reflex">
-            🔦 Penlight Pupils
-          </button>
-          <button onClick={() => examinePatient('test:crt')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Capillary Refill Test">
-            🖐️ Capillary Refill
-          </button>
-          <button onClick={() => examinePatient('palpate:edema')} style={{ padding: '3px 8px', background: '#64748b', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Pre-tibial pitting edema">
-            🦵 Ankle Edema (2+)
-          </button>
-          <button onClick={() => examinePatient('palpate:trachea')} style={{ padding: '3px 8px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Suprasternal Notch Tracheal Palpation">
-            📍 Trachea (Midline)
-          </button>
-          <button onClick={() => examinePatient('auscultate:aortic')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="2nd Right Intercostal Space">
-            ❤️ Aortic (2nd R ICS)
-          </button>
-          <button onClick={() => examinePatient('auscultate:mitral')} style={{ padding: '3px 8px', background: '#059669', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="5th Left Intercostal Space MCL">
-            ❤️ Mitral Apex (5th L ICS)
-          </button>
-          <button onClick={() => examinePatient('auscultate:right_lower')} style={{ padding: '3px 8px', background: '#0d9488', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Coarse Inspiratory Crackles in Pneumonia">
-            🫁 RLL Base (Crackles)
-          </button>
-          <button onClick={() => examinePatient('auscultate:left_lower')} style={{ padding: '3px 8px', background: '#0d9488', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '12px' }} title="Vesicular Breath Sounds">
-            🫁 LLL Base (Normal)
-          </button>
-        </div>
+        {/* TAB 4: WARD, STANCES & SCENARIO */}
+        {hudTab === 'room' && (
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 700 }}>Camera Stance:</span>
+              {[
+                ['bedside-right', 'Bedside (Right)'],
+                ['bedside-left', 'Bedside (Left)'],
+                ['face-airway', 'Airway & Face'],
+                ['foot-of-bed', 'Foot of Bed'],
+                ['back-exam', 'Back Auscultation'],
+              ].map(([sKey, sLabel]) => (
+                <button
+                  key={sKey}
+                  onClick={() => setCameraStance(sKey)}
+                  style={{ padding: '4px 9px', background: ui.currentStance === sKey ? '#0891b2' : '#334155', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                >
+                  {sLabel}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 700 }}>Department:</span>
+              {Object.values(DEPARTMENTS).map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => switchDepartment(d.id)}
+                  style={{ padding: '3px 9px', borderRadius: 4, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, background: ui.department === d.id ? d.badgeColor : '#334155', color: '#ffffff' }}
+                >
+                  {d.icon} {d.name}
+                </button>
+              ))}
+            </div>
+            {!isEducatorObserver && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 700 }}>Clinical Presentation:</span>
+                <button onClick={() => setPathology('respiratory')} style={{ padding: '3px 8px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🫁 Severe Pneumonia / Sepsis</button>
+                <button onClick={() => setPathology('trauma')} style={{ padding: '3px 8px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>💥 Road Trauma</button>
+                <button onClick={() => setPathology('burn')} style={{ padding: '3px 8px', background: '#ea580c', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🔥 Thermal Burns</button>
+                <button onClick={() => setPathology('malaria')} style={{ padding: '3px 8px', background: '#d97706', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🦟 Malaria Rigors</button>
+                <button onClick={() => setPathology('vomit')} style={{ padding: '3px 8px', background: '#65a30d', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>🤮 Emesis</button>
+              </div>
+            )}
+          </div>
+        )}
 
-        {/* Patient Physical Compliance Command Row */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span style={{ fontSize: '13px', fontWeight: 700, color: '#94a3b8' }}>🗣️ Patient Commands:</span>
-          <button
-            onClick={() => commandPatient('breathe')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Chest visibly expands, deep inhalation audio plays"
-          >
-            🫁 Take a Deep Breath
-          </button>
-          <button
-            onClick={() => commandPatient('ah')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Jaw articulates open, tongue depresses, mouth interior visible"
-          >
-            👄 Say "Ah" (Inspect Pharynx)
-          </button>
-          <button
-            onClick={() => commandPatient('turn_head')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Head turns 45° left to inspect right Jugular Venous Pressure"
-          >
-            🔄 Turn Head Left (JVP)
-          </button>
-          <button
-            onClick={() => commandPatient('sit_forward')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Patient leans forward to expose posterior lung fields for auscultation"
-          >
-            🪑 Sit Forward (Back Exam)
-          </button>
-          <button
-            onClick={() => commandPatient('lie_back')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#475569', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-          >
-            🛏️ Lie Back (Rest)
-          </button>
-          <button
-            onClick={() => commandPatient('squeeze')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Neurological bilateral grip strength assessment"
-          >
-            🤝 Squeeze My Fingers
-          </button>
-          <button
-            onClick={() => commandPatient('crt')}
-            disabled={ui.busy || ui.page === 'start'}
-            style={{ padding: '4px 10px', background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: '13px' }}
-            title="Fingernail blanches white and refills pink"
-          >
-            🖐️ Capillary Refill Test
-          </button>
-        </div>
-
-        {/* Main Controls Row */}
+        {/* Compact Action & Dialogue Bar */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
-          <button
-            onClick={enterVR}
-            disabled={!xr.vr || ui.inVR}
-            style={{ padding: '6px 12px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
-          >
-            {xr.checked ? (xr.vr ? 'Enter Immersive VR' : 'VR Not Detected on Device') : 'Checking WebXR…'}
-          </button>
-          <button
-            onClick={startEncounter}
-            disabled={ui.busy || ui.page !== 'start'}
-            style={{ padding: '6px 14px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 700 }}
-          >
-            Enter Room / Start Encounter
-          </button>
-          <label style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span>Appearance:</span>
+          {xr.vr && (
+            <button
+              onClick={enterVR}
+              disabled={ui.inVR}
+              style={{ padding: '6px 12px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
+            >
+              {ui.inVR ? 'VR Active' : 'Enter Immersive VR'}
+            </button>
+          )}
+          {!isEducatorObserver && (
+            <button
+              onClick={startEncounter}
+              disabled={ui.busy || ui.page !== 'start'}
+              style={{ padding: '6px 14px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 700 }}
+            >
+              Enter Room / Start Encounter
+            </button>
+          )}
+          <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span>Patient:</span>
             <select
               aria-label="Patient Appearance"
               value={ui.phenotype}
@@ -1657,7 +2485,7 @@ export default function VRApp() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && submitText()}
-            style={{ flex: 1, minWidth: 260, padding: '6px 10px', borderRadius: 4, border: '1px solid #475569', background: '#1e293b', color: '#f8fafc' }}
+            style={{ flex: 1, minWidth: 240, padding: '6px 10px', borderRadius: 4, border: '1px solid #475569', background: '#1e293b', color: '#f8fafc' }}
           />
           <button
             onClick={submitText}
@@ -1666,8 +2494,8 @@ export default function VRApp() {
           >
             Send
           </button>
-          <a href="/" style={{ color: '#80deea', alignSelf: 'center', fontSize: '13px' }}>
-            Desktop Version
+          <a href="/" style={{ color: '#80deea', alignSelf: 'center', fontSize: '13px', fontWeight: 600, textDecoration: 'none' }}>
+            Exit to Web Portal
           </a>
         </div>
       </section>
@@ -1677,6 +2505,20 @@ export default function VRApp() {
         isOpen={isDefibOpen}
         onClose={() => setIsDefibOpen(false)}
         initialRhythm="sinus_tachy"
+        onCharge={(energy, sync) => {
+          if (eng.current.adapter?.active) {
+            eng.current.adapter.useDefibrillator('charge', energy, sync).catch(() => {});
+          }
+        }}
+        onDeliverShock={(energy, sync) => {
+          if (eng.current.adapter?.active) {
+            eng.current.adapter.useDefibrillator('shock', energy, sync).then((res) => {
+              if (res?.state) syncState(res.state);
+            }).catch((err) => {
+              patch({ error: err.message || 'Defibrillator shock rejected by ALS safety rule.' });
+            });
+          }
+        }}
         onShockDelivered={(info) => {
           if (info.success) {
             patch({ caption: `ROSC ACHIEVED! ${info.energy}J biphasic shock converted rhythm to Sinus Tachycardia. Resuming 2-min CPR.` });
@@ -1691,12 +2533,38 @@ export default function VRApp() {
         isOpen={isAbgOpen}
         onClose={() => setIsAbgOpen(false)}
         oxygenActive={ui.oxygenActive}
+        onAnalyzeAbg={async (sampleType) => {
+          if (eng.current.adapter?.active) {
+            try {
+              const res = await eng.current.adapter.analyzeAbg(sampleType);
+              if (res?.state) syncState(res.state);
+              return res;
+            } catch (err) {
+              patch({ error: err.message || 'ABG analysis failed.' });
+              return null;
+            }
+          }
+          return null;
+        }}
         onLogEvent={(msg) => patch({ caption: msg })}
       />
 
       <Ecg12LeadModal
         isOpen={isEcgOpen}
         onClose={() => setIsEcgOpen(false)}
+        onAcquireEcg={async (leadMode) => {
+          if (eng.current.adapter?.active) {
+            try {
+              const res = await eng.current.adapter.acquireEcg(leadMode);
+              if (res?.state) syncState(res.state);
+              return res;
+            } catch (err) {
+              patch({ error: err.message || 'ECG acquisition failed.' });
+              return null;
+            }
+          }
+          return null;
+        }}
         onLogEvent={(msg) => patch({ caption: msg })}
       />
 
@@ -1707,7 +2575,42 @@ export default function VRApp() {
         vitals={ui.vitals || {}}
         oxygenActive={ui.oxygenActive}
         voiceController={eng.current.voice}
-        onLogEvent={(msg) => patch({ caption: msg })}
+        onLogEvent={(msg) => {
+          patch({ caption: msg });
+          if (eng.current.adapter?.active) {
+            eng.current.adapter.submitHandover({
+              from_department: ui.department || 'resus',
+              to_department: 'icu',
+              recipient_role: 'ai_senior_doctor',
+              situation: ui.sbar?.situation || 'Acutely unwell patient in Resus Bay requiring senior review.',
+              background: ui.sbar?.background || 'Presented with acute cardiorespiratory instability.',
+              assessment: ui.sbar?.assessment || `HR ${ui.vitals?.hr || 124}, SpO2 ${ui.vitals?.spo2 || 88}%, RR ${ui.vitals?.rr || 32}.`,
+              recommendation: ui.sbar?.recommendation || 'Urgent senior review and HDU/ICU admission.',
+              disposition_action: 'transfer',
+            }).then((d) => {
+              if (d.state) syncState(d.state);
+            }).catch(() => { });
+          }
+        }}
+      />
+
+      {/* Bedside Procedural Skills (IV / BVM / 12-Lead ECG) */}
+      <BedsideProcedureModal
+        isOpen={isProcedureOpen}
+        onClose={() => setIsProcedureOpen(false)}
+        initialProcedure={activeProcedureKey}
+        stethAudio={eng.current.stethAudio}
+        onProcedureComplete={(procKey, title) => handleProcedureComplete(procKey, title)}
+      />
+
+      {/* WCAG 2.1 AA Accessibility & Seated Mode Configuration Modal */}
+      <AccessibilityModal
+        isOpen={isAccessibilityOpen}
+        onClose={() => setIsAccessibilityOpen(false)}
+        settings={accessibilitySettings}
+        onUpdateSettings={handleUpdateAccessibilitySettings}
+        onSetCameraStance={setCameraStance}
+        currentStance={ui.currentStance}
       />
     </div>
   );

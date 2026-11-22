@@ -9,7 +9,7 @@ from fastapi import HTTPException
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 sys.path.insert(0, str(BACKEND))
 import auth_routes
-from auth_routes import LoginRequest
+from auth_routes import LoginRequest, RegisterRequest
 from identity import create_user
 
 
@@ -99,3 +99,57 @@ def test_malformed_or_missing_bearer_token_is_rejected():
         with pytest.raises(HTTPException) as exc:
             auth_routes.current_user(header)
         assert exc.value.status_code == 401
+
+
+def test_register_new_learner_success(tmp_path, monkeypatch):
+    setup_auth_db(tmp_path, monkeypatch)
+    result = auth_routes.register(RegisterRequest(
+        email="new.student@hospital.edu",
+        password="secure-student-password-123",
+        display_name="Dr. Jane Doe",
+        role="medical_student",
+    ))
+    assert result["token_type"] == "bearer"
+    assert result["user"]["email"] == "new.student@hospital.edu"
+    assert result["user"]["role"] == "medical_student"
+    assert result["user"]["display_name"] == "Dr. Jane Doe"
+    assert "access_token" in result
+
+    # Verify user can access /me with the issued access token
+    current = auth_routes.current_user("Bearer " + result["access_token"])
+    assert current["user"]["email"] == "new.student@hospital.edu"
+
+
+def test_register_duplicate_email_conflict(tmp_path, monkeypatch):
+    setup_auth_db(tmp_path, monkeypatch)
+    with pytest.raises(HTTPException) as exc:
+        auth_routes.register(RegisterRequest(
+            email="learner@example.org",
+            password="another-long-password-321",
+            display_name="Duplicate User",
+            role="learner",
+        ))
+    assert exc.value.status_code == 409
+    assert "already exists" in exc.value.detail
+
+
+def test_register_invalid_or_escalated_role_rejected(tmp_path, monkeypatch):
+    setup_auth_db(tmp_path, monkeypatch)
+    with pytest.raises(HTTPException) as exc:
+        auth_routes.register(RegisterRequest(
+            email="hacker@hospital.edu",
+            password="some-long-password-123",
+            display_name="Admin Want-To-Be",
+            role="platform_admin",
+        ))
+    assert exc.value.status_code == 400
+    assert "not eligible" in exc.value.detail
+
+
+def test_list_registration_institutions(tmp_path, monkeypatch):
+    setup_auth_db(tmp_path, monkeypatch)
+    insts = auth_routes.list_registration_institutions()
+    assert "institutions" in insts
+    assert len(insts["institutions"]) >= 1
+    ids = [i["institution_id"] for i in insts["institutions"]]
+    assert "inst-1" in ids or "inst-teaching-hospital" in ids

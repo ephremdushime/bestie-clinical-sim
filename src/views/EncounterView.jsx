@@ -1,0 +1,488 @@
+import React, { useState } from 'react';
+import { hasPermission } from '../config/roles';
+
+export default function EncounterView({
+    account,
+    session,
+    currentCase,
+    vitals,
+    appearance,
+    simState,
+    timeLeft,
+    osceTimeLeft,
+    osceWarningBell,
+    activeOsceStation,
+    concludeAndEvaluateOsce,
+    workflowState,
+    examManoeuvres,
+    bedsideInterventions,
+    examFindings,
+    performExam,
+    performIntervention,
+    messages,
+    draft,
+    setDraft,
+    send,
+    voice,
+    speak,
+    hintVisible,
+    setHintVisible,
+    tests,
+    investigation,
+    setInvestigation,
+    indication,
+    setIndication,
+    orderTest,
+    results,
+    acknowledgeResult,
+    ImagingPreview,
+    defaultMedications,
+    medId,
+    setMedId,
+    medIndication,
+    setMedIndication,
+    prescribeMedication,
+    prescriptions,
+    administerRxOnEmar,
+    aiTeamMembers,
+    selectedAgent,
+    setSelectedAgent,
+    agentInput,
+    setAgentInput,
+    consultTeamAgent,
+    agentLogs,
+    noteType,
+    setNoteType,
+    noteSubj,
+    setNoteSubj,
+    noteObj,
+    setNoteObj,
+    noteAss,
+    setNoteAss,
+    notePlan,
+    setNotePlan,
+    submitClinicalNote,
+    clinicalNotes,
+    sbarAction,
+    setSbarAction,
+    sbarTargetDept,
+    setSbarTargetDept,
+    sbarSit,
+    setSbarSit,
+    sbarBg,
+    setSbarBg,
+    sbarAss,
+    setSbarAss,
+    sbarRec,
+    setSbarRec,
+    submitHandover,
+    handoverHistory,
+    differential,
+    setDifferential,
+    diagnosis,
+    setDiagnosis,
+    managementOptions,
+    management,
+    toggleManagement,
+    reflection,
+    setReflection,
+    finish,
+    busy,
+}) {
+    const [chartTab, setChartTab] = useState('interview');
+
+    const canOrderTests = hasPermission(account, 'investigation:order');
+    const canPrescribe = hasPermission(account, 'prescription:draft') || hasPermission(account, 'prescription:create') || hasPermission(account, 'prescription:approve');
+    const canAdminister = hasPermission(account, 'medication:administer') || ['medical_student', 'nursing_student', 'learner'].includes(account?.role);
+    const canIntervene = hasPermission(account, 'patient:assess') || hasPermission(account, 'patient:triage');
+    const examExpired = session.mode === 'exam' && (timeLeft === 0 || osceTimeLeft === 0);
+
+    const tabs = [
+        ['interview', '🩺 History & Bedside Exam'],
+        ...(canOrderTests ? [['diagnostics', '🔬 Diagnostics & Labs']] : []),
+        ['medications', canPrescribe ? '💊 Pharmacy & eMAR' : '💉 eMAR Administration'],
+        ['team_notes', '📝 Clinical Team & Notes'],
+        ['handover_submit', '📋 SBAR & Plan Submission'],
+    ];
+
+    return (
+        <>
+            {osceTimeLeft !== null && (
+                <div className={`osce-timer-bar ${osceTimeLeft <= 30 ? 'critical' : (osceTimeLeft <= 120 ? 'warning' : '')}`}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <span style={{ fontSize: '20px' }}>⏱</span>
+                        <div>
+                            <b style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                {activeOsceStation?.title || 'TIMED OSCE CLINICAL STATION'}
+                            </b>
+                            <small style={{ display: 'block', opacity: 0.85 }}>Standardized 8-minute station assessment</small>
+                        </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                        <div className="osce-timer-display">
+                            {String(Math.floor(osceTimeLeft / 60)).padStart(2, '0')}:{String(osceTimeLeft % 60).padStart(2, '0')}
+                        </div>
+                        <button className="primary small-btn" disabled={busy} onClick={concludeAndEvaluateOsce} style={{ background: '#ffffff', color: '#1e293b' }}>
+                            Conclude Station & Evaluate →
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {osceWarningBell && (
+                <div className="alert" style={{ background: '#fffbeb', border: '1px solid #f59e0b', color: '#92400e', margin: '8px 0' }}>
+                    <b>🔔 2-MINUTE WARNING:</b> Conclude focused exam, confirm immediate stabilization, and record SBAR handover.
+                </div>
+            )}
+
+            <div className="encounter-header">
+                <div>
+                    <div className="eyebrow">{session.mode === 'exam' ? (activeOsceStation ? 'OSCE CLINICAL ASSESSMENT' : 'CONTROLLED EXAMINATION') : 'CLINICAL ENCOUNTER CHART'}</div>
+                    <h1>{activeOsceStation ? activeOsceStation.title : currentCase.title}</h1>
+                    <p>{currentCase.specialty} · Session #{session.session_id} · {session.mode === 'exam' ? 'Diagnosis locked' : 'Active patient chart'}</p>
+                </div>
+                <div className="header-status" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <span className={`mode-chip ${session.mode === 'exam' ? 'exam-chip' : ''}`}>
+                        {session.mode === 'exam' ? 'EXAMINATION' : 'CLINICAL CHART'}
+                    </span>
+                    {session.mode === 'exam' && timeLeft !== null && osceTimeLeft === null && (
+                        <span className={`timer-chip ${timeLeft === 0 ? 'expired' : ''}`}>
+                            ◷ {`${String(Math.floor(timeLeft / 60)).padStart(2, '0')}:${String(timeLeft % 60).padStart(2, '0')}`}
+                        </span>
+                    )}
+                    <button
+                        type="button"
+                        className="vr-launch-btn"
+                        onClick={() => {
+                            sessionStorage.setItem('bcsSessionId', String(session.session_id));
+                            window.location.href = `/?vr=1&case=${encodeURIComponent(session.case_id || '')}&session_id=${session.session_id}`;
+                        }}
+                    >
+                        🥽 Enter 3D / VR Bedside
+                    </button>
+                </div>
+            </div>
+
+            {activeOsceStation && (
+                <details style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '12px' }}>
+                    <summary style={{ fontWeight: 600, color: '#1e40af', cursor: 'pointer' }}>
+                        📖 Candidate Door Instructions ({activeOsceStation.station_id})
+                    </summary>
+                    <p style={{ margin: '8px 0 0', fontSize: '13px', lineHeight: 1.5 }}>{activeOsceStation.candidate_instructions}</p>
+                </details>
+            )}
+
+            <div className="sub-nav-tabs" role="tablist">
+                {tabs.map(([id, label]) => (
+                    <button
+                        key={id}
+                        role="tab"
+                        aria-selected={chartTab === id}
+                        className={`sub-tab-btn ${chartTab === id ? 'active' : ''}`}
+                        onClick={() => setChartTab(id)}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+
+            <div className="encounter-layout">
+                <section className="panel patient-panel">
+                    {chartTab === 'interview' && (
+                        <>
+                            <div className="patient-stage" style={{ marginBottom: '14px' }}>
+                                <div className="patient-body">{session.case_id === 'pregnancy-001' ? '🤰🏽' : session.case_id === 'pediatric-001' ? '🧒🏽' : session.case_id === 'burn-001' ? '🩹' : session.case_id === 'trauma-001' ? '🚑' : session.case_id === 'respiratory-severe-001' ? '🫁' : '🧑🏽'}</div>
+                                <div>
+                                    <b>{session.patient?.age ? `${session.patient.age}-year-old ` : ''}{session.patient?.sex || currentCase.patient || 'Simulated patient'}</b>
+                                    <p>{appearance || 'Ask focused history questions and inspect beside the patient.'}</p>
+                                </div>
+                            </div>
+
+                            <div className="subhead">Patient Dialogue</div>
+                            <div className="chat-window">
+                                {messages.map((m, i) => (
+                                    <div className={`chat-message ${m.role === 'student' ? 'from-student' : ''}`} key={i}>
+                                        <small>{m.role === 'student' ? 'YOU · CLINICIAN' : 'PATIENT'}</small>
+                                        <p>{m.content}</p>
+                                        {m.role === 'patient' && <button className="listen" onClick={() => speak(m.content)}>▶ Listen</button>}
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="composer" style={{ marginBottom: '16px' }}>
+                                <textarea
+                                    value={draft}
+                                    onChange={e => setDraft(e.target.value)}
+                                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+                                    placeholder="Ask a history question, explain an examination, or address symptoms…"
+                                    rows={3}
+                                />
+                                <div className="composer-bottom">
+                                    <span>{voice ? 'Voice playback active' : 'Text mode'}</span>
+                                    <div className="composer-buttons">
+                                        {session.mode === 'practice' && (
+                                            <button className="secondary" onClick={() => setHintVisible(v => !v)}>{hintVisible ? 'Hide hint' : 'Clinical guide'}</button>
+                                        )}
+                                        <button className="primary" disabled={busy || !draft.trim() || examExpired} onClick={send}>
+                                            {busy ? 'Sending…' : 'Send ↗'}
+                                        </button>
+                                    </div>
+                                </div>
+                                {hintVisible && session.mode === 'practice' && (
+                                    <div className="hint-box">
+                                        <b>Focused Assessment Guide</b>
+                                        <p>Establish onset, severity, red flags, medical history, and allergies; verify observations before requesting diagnostics or escalation.</p>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="subhead">Bedside Physical Examination</div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                                {examManoeuvres.map(([k, label]) => (
+                                    <button key={k} type="button" className="secondary small-btn" disabled={busy} onClick={() => performExam(k)}>🩺 {label}</button>
+                                ))}
+                            </div>
+                            {canIntervene && (
+                                <>
+                                    <div className="subhead">Immediate Stabilization</div>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                                        {bedsideInterventions.map(([k, label]) => (
+                                            <button key={k} type="button" className="secondary small-btn" disabled={busy} onClick={() => performIntervention(k)}>⚡ {label}</button>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
+                            {examFindings.length > 0 && (
+                                <div className="result-list">
+                                    {examFindings.map((f, i) => <article className="result-card" key={i}><b>{f.action}</b><p>{f.finding}</p></article>)}
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {chartTab === 'diagnostics' && canOrderTests && (
+                        <>
+                            <div className="panel-heading compact"><div><small>DIAGNOSTIC WORKUP</small><h3>Order Investigation</h3></div><span>🔬</span></div>
+                            <p className="helper">Every investigation order requires a clinical indication answering a diagnostic question.</p>
+                            <label className="field-label">Investigation</label>
+                            <select value={investigation} onChange={e => setInvestigation(e.target.value)}>
+                                {tests.map(([id, t]) => <option value={id} key={id}>{t}</option>)}
+                            </select>
+                            <label className="field-label">Clinical indication <span className="required">Required</span></label>
+                            <textarea value={indication} onChange={e => setIndication(e.target.value)} placeholder="State why this investigation is clinically indicated…" rows={3} />
+                            <button className="primary full" style={{ marginTop: '8px' }} disabled={busy || examExpired} onClick={orderTest}>Request Investigation →</button>
+                            {results.length > 0 && (
+                                <div className="result-list" style={{ marginTop: '14px' }}>
+                                    <div className="subhead">Returned Results</div>
+                                    {results.map((r, i) => (
+                                        <article className="result-card" key={i}>
+                                            <div className="result-title">
+                                                <b>{r.name}</b>
+                                                <span className={r.appropriate ? 'good-tag' : 'warn-tag'}>{r.appropriate ? 'Indicated' : 'Review indication'}</span>
+                                            </div>
+                                            <small>Indication: {r.indication}{r.specimen ? ` · Specimen: ${r.specimen}` : ''}</small>
+                                            {r.critical_alert && <p style={{ color: '#b91c1c', fontWeight: 600 }}>{r.critical_alert}</p>}
+                                            <p>{r.result}</p>
+                                            {r.image_available && <ImagingPreview testId={r.test_id} />}
+                                            <div className="interpretation"><b>Clinical Context</b><p>{r.interpretation}</p></div>
+                                            {r.order_id && r.status !== 'clinically_reviewed' && (
+                                                <button type="button" className="secondary small-btn" style={{ marginTop: '6px' }} disabled={busy} onClick={() => acknowledgeResult(r.order_id)}>✓ Acknowledge & Review</button>
+                                            )}
+                                            {r.status === 'clinically_reviewed' && <small className="good-tag" style={{ display: 'inline-block', marginTop: '6px' }}>Reviewed by {r.acknowledged_by}</small>}
+                                        </article>
+                                    ))}
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {chartTab === 'medications' && (
+                        <>
+                            <div className="panel-heading compact"><div><small>PHARMACY & eMAR</small><h3>{canPrescribe ? 'Prescribe & Administer Medications' : 'Bedside Medication Administration (eMAR)'}</h3></div><span>💊</span></div>
+                            {canPrescribe ? (
+                                <>
+                                    <p className="helper">Orders undergo clinical pharmacist screening for allergies, pregnancy, and renal contraindications before bedside eMAR release.</p>
+                                    <label className="field-label">Medication</label>
+                                    <select value={medId} onChange={e => setMedId(e.target.value)}>
+                                        {defaultMedications.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                                    </select>
+                                    <label className="field-label">Clinical indication</label>
+                                    <input value={medIndication} onChange={e => setMedIndication(e.target.value)} placeholder="e.g. Severe community-acquired pneumonia / sepsis" />
+                                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                                        {canAdminister && (
+                                            <button type="button" className="primary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(true)}>
+                                                Prescribe & Administer STAT →
+                                            </button>
+                                        )}
+                                        <button type="button" className="secondary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(false)}>
+                                            Submit for Pharmacist Verification →
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="notice" style={{ marginBottom: '12px' }}>
+                                    <b>Role Scope:</b> Medication ordering is reserved for prescribers. Review verified pharmacist orders below to document bedside eMAR administration.
+                                </div>
+                            )}
+                            {prescriptions.length > 0 ? (
+                                <div className="result-list" style={{ marginTop: '14px' }}>
+                                    <div className="subhead">Active eMAR Orders</div>
+                                    {prescriptions.map((rx, i) => (
+                                        <article className="result-card" key={rx.prescription_id || i}>
+                                            <div className="result-title">
+                                                <b>{rx.medication_name} ({rx.dose})</b>
+                                                <span className={rx.status === 'blocked_contraindicated' ? 'warn-tag' : 'good-tag'}>{rx.status}</span>
+                                            </div>
+                                            <p>{rx.pharmacist_note}</p>
+                                            {rx.status === 'verified_and_dispensed' && canAdminister && (
+                                                <button type="button" className="primary small-btn" disabled={busy} onClick={() => administerRxOnEmar(rx.prescription_id)}>
+                                                    💉 Administer Now on eMAR
+                                                </button>
+                                            )}
+                                        </article>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="empty-state" style={{ marginTop: '12px' }}>No medications prescribed or dispensed on this chart yet.</div>
+                            )}
+                        </>
+                    )}
+
+                    {chartTab === 'team_notes' && (
+                        <>
+                            <div className="subhead">Consult Interprofessional Hospital Team</div>
+                            <div style={{ display: 'grid', gap: '8px', background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '18px' }}>
+                                <select value={selectedAgent} onChange={e => setSelectedAgent(e.target.value)}>
+                                    {aiTeamMembers.map(a => <option key={a.id} value={a.id}>{a.name} — {a.role}</option>)}
+                                </select>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                    <button type="button" className="secondary small-btn" disabled={busy} onClick={() => consultTeamAgent('What are the current vital signs and NEWS2 score?', 'ai_nurse')}>Nurse: Vitals & NEWS2</button>
+                                    <button type="button" className="secondary small-btn" disabled={busy} onClick={() => consultTeamAgent('Please start high-flow oxygen at 15L/min now.', 'ai_nurse')}>Nurse: Start O₂</button>
+                                    <button type="button" className="secondary small-btn" disabled={busy} onClick={() => consultTeamAgent('What differential diagnoses and workup should we prioritize?', 'ai_doctor')}>Resident Consult</button>
+                                    <button type="button" className="secondary small-btn" disabled={busy} onClick={() => consultTeamAgent('I am escalating this unstable patient for senior review.', 'ai_senior_doctor')}>Senior Escalation</button>
+                                </div>
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                    <input value={agentInput} onChange={e => setAgentInput(e.target.value)} placeholder="Message selected clinician…" style={{ flex: 1 }} />
+                                    <button type="button" className="primary small-btn" disabled={busy || !agentInput.trim()} onClick={() => consultTeamAgent()}>Send</button>
+                                </div>
+                                {agentLogs.length > 0 && (
+                                    <div className="result-list">
+                                        {agentLogs.map((al, i) => (
+                                            <article className="result-card" key={i}>
+                                                <div className="result-title"><b>{al.agent?.name} ({al.agent?.title})</b>{al.tool_called && <span className="good-tag">Tool: {al.tool_called}</span>}</div>
+                                                <p>{al.reply}</p>
+                                            </article>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="subhead">Structured SOAP Clinical Note</div>
+                            <label className="field-label">Note type</label>
+                            <select value={noteType} onChange={e => setNoteType(e.target.value)}>
+                                <option value="doctor_soap_note">Clinician SOAP Note</option>
+                                <option value="nursing_assessment">Nursing Assessment Note</option>
+                                <option value="triage_note">Emergency Triage Note</option>
+                                <option value="senior_review_note">Senior Review Note</option>
+                            </select>
+                            <label className="field-label">S — Subjective</label><input value={noteSubj} onChange={e => setNoteSubj(e.target.value)} placeholder="Presenting symptoms, onset, allergies" />
+                            <label className="field-label">O — Objective</label><input value={noteObj} onChange={e => setNoteObj(e.target.value)} placeholder="Vitals, NEWS2, physical exam & lab findings" />
+                            <label className="field-label">A — Assessment</label><input value={noteAss} onChange={e => setNoteAss(e.target.value)} placeholder="Working diagnosis & severity assessment" />
+                            <label className="field-label">P — Plan</label><input value={notePlan} onChange={e => setNotePlan(e.target.value)} placeholder="Stabilization, medications, escalation & monitoring" />
+                            <button type="button" className="primary full" style={{ marginTop: '8px' }} disabled={busy} onClick={submitClinicalNote}>Save Clinical Note →</button>
+                            {clinicalNotes.length > 0 && (
+                                <div className="result-list" style={{ marginTop: '10px' }}>
+                                    {clinicalNotes.map((cn, i) => (
+                                        <article className="result-card" key={cn.note_id || i}>
+                                            <b>{cn.note_type} · {cn.author_name}</b>
+                                            <p><b>S:</b> {cn.subjective} | <b>O:</b> {cn.objective} | <b>A:</b> {cn.assessment} | <b>P:</b> {cn.plan}</p>
+                                        </article>
+                                    ))}
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {chartTab === 'handover_submit' && (
+                        <>
+                            <div className="subhead">SBAR Handover & Disposition</div>
+                            <div className="two-fields">
+                                <div><label className="field-label">Disposition action</label><select value={sbarAction} onChange={e => setSbarAction(e.target.value)}><option value="transfer">Transfer department</option><option value="admit">Admit to ward bed</option><option value="discharge">Discharge with safety-net</option></select></div>
+                                <div><label className="field-label">Target department</label><select value={sbarTargetDept} onChange={e => setSbarTargetDept(e.target.value)}><option value="icu">Intensive Care (ICU)</option><option value="medical">Acute Medical Ward</option><option value="obs">Maternity & Obstetrics</option><option value="peds">Pediatric Unit</option><option value="resus">Emergency Resus</option></select></div>
+                            </div>
+                            <label className="field-label">S — Situation</label><input value={sbarSit} onChange={e => setSbarSit(e.target.value)} placeholder="Patient identity, NEWS2 & escalation reason" />
+                            <label className="field-label">B — Background</label><input value={sbarBg} onChange={e => setSbarBg(e.target.value)} placeholder="Presenting history & allergies" />
+                            <label className="field-label">A — Assessment</label><input value={noteAss || sbarAss} onChange={e => setSbarAss(e.target.value)} placeholder="ABCDE, vitals & diagnostic findings" />
+                            <label className="field-label">R — Recommendation</label><input value={sbarRec} onChange={e => setSbarRec(e.target.value)} placeholder="Urgent senior review & bed request" />
+                            <button type="button" className="secondary full" style={{ marginTop: '8px', marginBottom: '16px' }} disabled={busy} onClick={submitHandover}>Record SBAR Handover →</button>
+                            {handoverHistory.length > 0 && (
+                                <div className="result-list" style={{ marginBottom: '16px' }}>
+                                    {handoverHistory.map((h, i) => <article className="result-card" key={i}><b>{h.disposition_action.toUpperCase()} → {h.to_department.toUpperCase()} {h.allocated_bed ? `(Bed ${h.allocated_bed})` : ''}</b><p>{h.senior_response}</p></article>)}
+                                </div>
+                            )}
+
+                            <div className="subhead">Final Clinical Plan & Encounter Submission</div>
+                            <label className="field-label">Differential diagnoses <small>(comma-separated)</small></label>
+                            <textarea value={differential} onChange={e => setDifferential(e.target.value)} rows={2} placeholder="Diagnosis A, diagnosis B, diagnosis C" />
+                            <label className="field-label">Final diagnosis</label>
+                            <input value={diagnosis} onChange={e => setDiagnosis(e.target.value)} placeholder="Your best-supported working diagnosis" />
+                            <label className="field-label">Management plan checklist</label>
+                            <div className="checklist">{managementOptions.map(m => <label key={m}><input type="checkbox" checked={management.includes(m)} onChange={() => toggleManagement(m)} /><span>{m}</span></label>)}</div>
+                            <label className="field-label">Clinical reasoning summary</label>
+                            <textarea value={reflection} onChange={e => setReflection(e.target.value)} rows={3} placeholder="Summarize how history, bedside findings, and investigations support your plan…" />
+                            <button className="primary full" style={{ marginTop: '10px' }} disabled={busy} onClick={finish}>
+                                {busy ? 'Submitting…' : session.mode === 'exam' ? 'Submit Controlled Examination →' : 'Complete Encounter & View Feedback →'}
+                            </button>
+                        </>
+                    )}
+                </section>
+
+                <aside className="workbench">
+                    <section className="panel">
+                        <div className="panel-heading compact">
+                            <div><small>LIVE TELEMETRY</small><h3>Bedside Observations</h3></div>
+                            {simState && (
+                                <span className={String(simState.status).includes('improv') || String(simState.status).includes('stable') ? 'good-tag' : 'warn-tag'}>
+                                    {String(simState.status).toUpperCase()}
+                                </span>
+                            )}
+                        </div>
+                        {vitals ? (
+                            <div className="vitals-grid">
+                                {Object.entries(vitals).map(([k, v]) => <div key={k}><small>{k}</small><b>{v}</b></div>)}
+                            </div>
+                        ) : (
+                            <div className="locked-box">🔒 Exam rule: request bedside vitals from examination or Nurse Amina.</div>
+                        )}
+                        {simState && (
+                            <div style={{ marginTop: '10px', fontSize: '13px', color: 'var(--color-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                                <span>Clock: <b>T+{simState.clock}m</b></span>
+                                {simState.news2 && <span>NEWS2: <b>{simState.news2.total}</b> ({simState.news2.risk_level})</span>}
+                            </div>
+                        )}
+                    </section>
+
+                    {workflowState && (
+                        <section className="panel" style={{ marginTop: '12px' }}>
+                            <div className="panel-heading compact">
+                                <div><small>CLINICAL JOURNEY</small><h3>Stage {workflowState.completed_stages_count}/{workflowState.total_stages_count}</h3></div>
+                                <span className="good-tag">{workflowState.current_stage_id}</span>
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                {(workflowState.stages || []).map(st => (
+                                    <span key={st.stage_id} className={st.status === 'completed' ? 'good-tag' : st.status === 'in_progress' ? 'warn-tag' : 'case-status'} style={{ fontSize: '10px' }}>
+                                        {st.stage_number}. {st.stage_id}
+                                    </span>
+                                ))}
+                            </div>
+                            {workflowState.safety_gates?.discharge_block_reason && (
+                                <small className="result-feedback" style={{ display: 'block', color: '#b91c1c', marginTop: '8px' }}>
+                                    ⚠️ Safety Gate: {workflowState.safety_gates.discharge_block_reason}
+                                </small>
+                            )}
+                        </section>
+                    )}
+                </aside>
+            </div>
+        </>
+    );
+}

@@ -1,4 +1,34 @@
 import * as THREE from 'three';
+import { DigitalHumanController } from '../digitalHuman/DigitalHumanController.js';
+
+function createCanvasElement(width = 1024, height = 1024) {
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+  const noopGrad = { addColorStop: () => {} };
+  const noopCtx = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+          return () => noopGrad;
+        }
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  return {
+    width,
+    height,
+    getContext: () => noopCtx,
+  };
+}
 
 // ============================================================================
 // BESTIE CLINICAL SIM — REALISTIC ANATOMICAL VIRTUAL PATIENT
@@ -68,9 +98,7 @@ export const PATIENT_PHENOTYPES = {
 
 // Procedural Organic Hospital Gown PBR Texture
 function createHospitalGownTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  const canvas = createCanvasElement(1024, 1024);
   const ctx = canvas.getContext('2d');
 
   // Hospital sanitised pale seafoam / slate cyan
@@ -122,9 +150,7 @@ function createHospitalGownTexture() {
 
 // Procedural Sanitized Hospital Bed Linens Texture
 function createHospitalBeddingTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  const canvas = createCanvasElement(1024, 1024);
   const ctx = canvas.getContext('2d');
 
   // Sanitary crisp off-white hospital cotton
@@ -174,9 +200,7 @@ export function createPatientHeadTexture(phenotypeKey = 'black-male', {
   pallorLevel = 0.0,
 } = {}) {
   const p = PATIENT_PHENOTYPES[phenotypeKey] || PATIENT_PHENOTYPES['black-male'];
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  const canvas = createCanvasElement(1024, 1024);
   const ctx = canvas.getContext('2d');
 
   // 1. Photographic skin tone gradient with anatomical shading
@@ -937,8 +961,7 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
   g.add(nailMesh);
 
   // Barcoded Hospital ID Wristband (Left Wrist)
-  const wristBandTex = document.createElement('canvas');
-  wristBandTex.width = 256; wristBandTex.height = 64;
+  const wristBandTex = createCanvasElement(256, 64);
   const wCtx = wristBandTex.getContext('2d');
   wCtx.fillStyle = '#ffffff'; wCtx.fillRect(0, 0, 256, 64);
   wCtx.fillStyle = '#ef4444'; wCtx.fillRect(0, 0, 32, 64);
@@ -1006,8 +1029,7 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
   const burnGroup = new THREE.Group();
   burnGroup.position.set(-0.31, 0.21, 0.65);
 
-  const burnTex = document.createElement('canvas');
-  burnTex.width = 512; burnTex.height = 512;
+  const burnTex = createCanvasElement(512, 512);
   const bCtx = burnTex.getContext('2d');
   // Raw denuded dermis
   bCtx.fillStyle = '#b91c1c'; bCtx.fillRect(0, 0, 512, 512);
@@ -1073,8 +1095,7 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
   const traumaGroup = new THREE.Group();
 
   // Severe Left Thoracic Contusion (Purplish-Maroon Ecchymosis over Lower Ribs)
-  const contusionTex = document.createElement('canvas');
-  contusionTex.width = 256; contusionTex.height = 256;
+  const contusionTex = createCanvasElement(256, 256);
   const cCtx = contusionTex.getContext('2d');
   const cGrad = cCtx.createRadialGradient(128, 128, 20, 128, 128, 120);
   cGrad.addColorStop(0, '#3b0764');
@@ -1221,11 +1242,93 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     updateTexture();
   }
 
-  return {
+  const patientRig = {
     group: g,
     getPhenotype: () => currentPhenotypeKey,
+    getInternalState: () => ({
+      ...state,
+      cyanosis: currentCyanosis,
+      diaphoresis: currentDiaphoresis,
+      mouthOpen,
+      sootLevel,
+      woundLevel,
+    }),
     setPhenotype,
     setTalking(v) { state.talking = !!v; },
+    setVisemeJawDrop(drop = 0.0) {
+      state.targetJawDrop = Math.max(0.0, Math.min(0.06, Number(drop) || 0.0));
+      mouthOpen = state.targetJawDrop > 0.012;
+      updateTexture();
+    },
+    setExpressionState({ lidSquint = 0.0, jawDrop = 0.0, browFurrow = 0.0 } = {}) {
+      state.targetJawDrop = jawDrop;
+      mouthOpen = jawDrop > 0.015;
+      const lidAngle = -Math.PI / 2.3 + Math.min(1.0, Math.max(0.0, lidSquint)) * 0.95;
+      if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = lidAngle;
+      if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = lidAngle;
+      state.browFurrow = browFurrow;
+      updateTexture();
+    },
+    setGazeVector({ yaw = 0.0, pitch = 0.0, eyesClosed = false } = {}) {
+      state.targetHeadRotY = yaw * 0.45;
+      if (eyeLeft?.eyeG) {
+        eyeLeft.eyeG.rotation.y = yaw * 0.35;
+        eyeLeft.eyeG.rotation.x = -pitch * 0.30;
+      }
+      if (eyeRight?.eyeG) {
+        eyeRight.eyeG.rotation.y = yaw * 0.35;
+        eyeRight.eyeG.rotation.x = -pitch * 0.30;
+      }
+      if (eyesClosed) {
+        if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = -0.15;
+        if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = -0.15;
+      }
+    },
+    setRespiratoryPatternState({ pattern = 'normal_vesicular', respiratoryDistress = false, deepFactor = 1.0 } = {}) {
+      state.respiratoryPattern = pattern;
+      state.respiratoryDistress = Boolean(respiratoryDistress);
+      state.deepBreathFactor = Number(deepFactor) || 1.0;
+    },
+    setTorsoTilt(tiltRadians = -0.55) {
+      state.targetTorsoTilt = Number(tiltRadians);
+    },
+    setRigors(active = false) {
+      state.rigorsActive = Boolean(active);
+    },
+    setRestlessness(level = 0.0) {
+      state.restlessnessLevel = Math.min(1.0, Math.max(0.0, Number(level) || 0.0));
+    },
+    triggerCoughBout() {
+      state.targetTorsoTilt = -0.30;
+      state.targetJawDrop = 0.035;
+      state.deepBreathFactor = 1.35;
+      setTimeout(() => {
+        state.targetTorsoTilt = -0.55;
+        state.targetJawDrop = 0.0;
+        state.deepBreathFactor = 1.0;
+      }, 1200);
+    },
+    setPhysiologyAppearance({
+      cyanosis,
+      diaphoresis,
+      pallorLevel,
+      flushLevel,
+      rigorsActive,
+      pulseBpm,
+      respiratoryDistress,
+    } = {}) {
+      if (typeof cyanosis === 'number') currentCyanosis = Math.min(1.0, Math.max(0.0, cyanosis));
+      if (typeof diaphoresis === 'number') {
+        currentDiaphoresis = Math.min(1.0, Math.max(0.0, diaphoresis));
+        skinMat.roughness = 0.65 - currentDiaphoresis * 0.30;
+      }
+      if (typeof pallorLevel === 'number') state.pallorLevel = Math.min(1.0, Math.max(0.0, pallorLevel));
+      if (typeof flushLevel === 'number') state.flushLevel = Math.min(1.0, Math.max(0.0, flushLevel));
+      if (typeof rigorsActive === 'boolean') state.rigorsActive = rigorsActive;
+      if (typeof pulseBpm === 'number' && Number.isFinite(pulseBpm)) state.pulseBpm = pulseBpm;
+      if (typeof respiratoryDistress === 'boolean') state.respiratoryDistress = respiratoryDistress;
+      updateTexture();
+    },
     setBreathing(rr) {
       const val = typeof rr === 'number' ? rr : 32;
       state.breathRate = Math.min(1.0, Math.max(0.2, val / 60));
@@ -1381,6 +1484,17 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
       return { pitting: 'Pre-tibial assessment: Grade 2+ pitting indentation (~3mm depth) on lower shin.' };
     },
 
+    // Acute visceral/somatic pain grimace & wince reflex (Abdominal palpation / wound touch)
+    triggerPainWince() {
+      state.isWincing = true;
+      state.winceTimer = 0;
+      state.targetTorsoTilt = -0.42; // Tense and curl slightly
+      state.targetHeadRotY = -0.35; // Turn head away from palpation
+      state.targetJawDrop = 0.025; // Clench jaw
+      if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = -0.2; // Squeeze eyes
+      if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = -0.2;
+    },
+
     // Frame update loop
     update(t) {
       state.currentTorsoTilt += (state.targetTorsoTilt - state.currentTorsoTilt) * 0.06;
@@ -1391,6 +1505,19 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
 
       state.currentJawDrop += (state.targetJawDrop - state.currentJawDrop) * 0.12;
       jawGroup.position.y = -0.07 - state.currentJawDrop;
+
+      // Pain grimace recovery
+      if (state.isWincing) {
+        state.winceTimer = (state.winceTimer || 0) + 0.016;
+        if (state.winceTimer > 1.8) {
+          state.isWincing = false;
+          state.targetTorsoTilt = -0.55;
+          state.targetHeadRotY = 0;
+          state.targetJawDrop = 0;
+          if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = -Math.PI / 2.3;
+          if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = -Math.PI / 2.3;
+        }
+      }
 
       // Rhythmic Radial Artery Pulse Wave
       if (radialPulseAnimMesh) {
@@ -1440,4 +1567,10 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
       }
     },
   };
+
+  patientRig.controller = new DigitalHumanController(patientRig, {
+    initialAppearanceId: initialPhenotype,
+  });
+
+  return patientRig;
 }

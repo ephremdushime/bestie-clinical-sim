@@ -1,0 +1,61 @@
+{
+  "scenario_id": "sepsis-urosepsis-001-sim",
+  "case_id": "sepsis-urosepsis-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Validated physiological parameters for Severe Urosepsis / Septic Shock.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 92, "rr": 28, "hr": 126, "sbp": 86, "dbp": 50, "temp": 39.4},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 89, "rr": 32, "hr": 136, "sbp": 78, "dbp": 44}},
+    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 85, "rr": 36, "hr": 146, "sbp": 70, "dbp": 40}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start supplemental oxygen to maintain SpO2 >= 94%",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 96, "rr": 24, "hr": 118}},
+        "1": {"label": "improving", "vitals": {"spo2": 95, "rr": 26, "hr": 124}},
+        "2": {"label": "partial response", "vitals": {"spo2": 92, "rr": 30, "hr": 134}}
+      }
+    },
+    "fluids": {
+      "label": "Administer Sepsis Six IV crystalloid bolus (30 mL/kg / 500 mL STAT)",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 16, "dbp_delta": 10, "hr_delta": -14}
+    },
+    "antibiotics": {
+      "label": "Administer empiric IV Ceftriaxone STAT after blood/urine cultures",
+      "response_by_stage": null,
+      "effects": {"temp_delta": -0.6, "hr_delta": -8, "rr_delta": -2}
+    },
+    "escalate": {"label": "Escalate to Senior Consultant / HDU-ICU for septic shock", "response_by_stage": null},
+    "monitoring": {"label": "Hourly urine output catheter monitoring & serial lactate", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Older woman, flushed, shivering with rigors, mildly confused and disoriented to time.",
+    "inspect:respiratory_effort": "Tachypnoeic at 28 breaths/min; using accessory muscles mildly.",
+    "auscultate:right_lower": "Clear vesicular breath sounds.",
+    "auscultate:left_lower": "Clear vesicular breath sounds.",
+    "auscultate:mitral": "Hyperdynamic tachycardic heart sounds at 126/min.",
+    "palpate:radial": "Bounding pulse initially with warm vasodilated peripheries, low blood pressure 86/50 mmHg.",
+    "palpate:carotid": "Rapid central pulse.",
+    "palpate:temperature": "Core temperature 39.4 °C (high fever with rigors).",
+    "palpate:pupils": "Pupils 4 mm equal and reactive to light.",
+    "palpate:trachea": "Trachea central.",
+    "palpate:edema": "No peripheral oedema.",
+    "palpate:abdomen": "Suprapubic tenderness and marked left costovertebral angle (renal angle) tenderness.",
+    "test:crt": "Capillary refill time is 3.5 seconds."
+  },
+  "rules": [
+    {"id": "no-sepsis-fluids", "type": "action_missing", "action": "fluids", "text": "Urgent IV crystalloid resuscitation was not administered for hypotensive urosepsis."},
+    {"id": "no-sepsis-antibiotics", "type": "action_missing", "action": "antibiotics", "text": "Early empiric IV antimicrobials were not administered within the Sepsis Six window."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior HDU/ICU escalation was not requested for septic shock."}
+  ]
+}

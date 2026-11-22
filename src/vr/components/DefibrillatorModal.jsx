@@ -119,6 +119,8 @@ export function DefibrillatorModal({
   initialRhythm = 'sinus_tachy',
   onShockDelivered,
   onLogEvent,
+  onCharge,
+  onDeliverShock,
 }) {
   const canvasRef = useRef(null);
   const audioRef = useRef(null);
@@ -279,9 +281,10 @@ export function DefibrillatorModal({
         type: 'danger',
         message: `🔴 DEFIBRILLATOR CHARGED (${energy}J READY)! Stand clear of patient and oxygen sources!`,
       });
+      onCharge?.(energy, syncCardioversion);
       onLogEvent?.(`Defibrillator charged to ${energy}J`);
     });
-  }, [chargeState, energy, onLogEvent]);
+  }, [chargeState, energy, onCharge, onLogEvent, syncCardioversion]);
 
   // Disarm Capacitor
   const handleDisarm = useCallback(() => {
@@ -302,6 +305,7 @@ export function DefibrillatorModal({
     setChargeState('DISARMED');
     const newCount = shocksDeliveredCount + 1;
     setShocksDeliveredCount(newCount);
+    onDeliverShock?.(energy, syncCardioversion);
 
     const rhythm = ALS_RHYTHMS[currentRhythmKey];
     if (rhythm.shockable) {

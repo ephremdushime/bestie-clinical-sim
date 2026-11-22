@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test:e2e": "playwright test",
-    "test:unit": "node --test src/vr/clinical/adapter.test.js src/vr/audio/voice.test.js"
+    "test:unit": "node --test src/vr/clinical/adapter.test.js src/vr/audio/voice.test.js src/vr/audio/stethoscopeAudio.test.js src/vr/digitalHuman/DigitalHumanController.test.js src/vr/scene/profiler.test.js src/vr/clinical/accessibility.test.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "4.3.4",

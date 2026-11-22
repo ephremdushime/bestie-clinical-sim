@@ -1,0 +1,58 @@
+{
+  "scenario_id": "trauma-001-sim",
+  "case_id": "trauma-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Fictional educational physiology parameters.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 91, "rr": 30, "hr": 122, "sbp": 88, "dbp": 56, "temp": 36.4},
+  "deterioration": [
+    {"stage": 1, "at_minute": 6, "label": "decompensating shock", "vitals": {"spo2": 88, "rr": 34, "hr": 134, "sbp": 80, "dbp": 50}},
+    {"stage": 2, "at_minute": 12, "label": "critical hemorrhagic shock", "vitals": {"spo2": 84, "rr": 38, "hr": 144, "sbp": 72, "dbp": 44}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start high-flow supplemental oxygen",
+      "response_by_stage": {
+        "0": {"label": "improving oxygenation", "vitals": {"spo2": 97, "rr": 24, "hr": 118}},
+        "1": {"label": "partial stabilization", "vitals": {"spo2": 95, "rr": 26, "hr": 126}},
+        "2": {"label": "partial response", "vitals": {"spo2": 91, "rr": 30, "hr": 134}}
+      }
+    },
+    "fluids": {
+      "label": "Initiate trauma volume resuscitation / blood product protocol via two large-bore IV cannulae",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 16, "dbp_delta": 10, "hr_delta": -14}
+    },
+    "escalate": {"label": "Activate senior trauma / surgical team response", "response_by_stage": null},
+    "monitoring": {"label": "Apply continuous trauma monitoring and cervical spine immobilization", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Adult woman on trauma trolley after motorcycle collision; pale, clammy, bruising over left lateral chest wall and swelling over left thigh.",
+    "inspect:respiratory_effort": "Tachypnoeic at 30/min with reduced left hemithorax expansion and splinting due to pain.",
+    "inspect:wound": "Trauma Assessment: Ecchymosis and rib tenderness over left lateral chest (ribs 6-9); swollen deformed left mid-thigh consistent with closed femoral shaft hematoma.",
+    "inspect:wristband": "Patient Identification Band: Confirmed ROSTOVA, ELENA · Age 27 · Unknown allergies.",
+    "auscultate:left_lower": "Reduced breath sounds at the left lung base; suspect left haemopneumothorax.",
+    "auscultate:left_upper": "Slightly diminished air entry over left upper zone.",
+    "auscultate:right_lower": "Clear vesicular breath sounds on the right.",
+    "auscultate:right_upper": "Clear vesicular breath sounds on the right.",
+    "auscultate:mitral": "Rapid S1/S2 at 122/min; heart sounds not muffled.",
+    "palpate:radial": "Radial Pulse: Rapid (122/min), thready peripheral pulse volume indicating Class III hemorrhagic shock.",
+    "palpate:abdomen": "Left upper quadrant tenderness and guarding; suspect splenic injury.",
+    "palpate:trachea": "Trachea currently central in suprasternal notch.",
+    "palpate:pupils": "Pupils 3.5 mm equal and reactive to light bilaterally (GCS 15).",
+    "test:crt": "Capillary Refill Time (CRT): Prolonged at 3.5 seconds (peripheral vasoconstriction in shock).",
+    "tool:ultrasound": "Bedside eFAST Ultrasound: Free anechoic fluid detected in splenorenal recess (LUQ) and left pleural space; pericardium clear.",
+    "tool:pacs": "PACS Portable CXR: Left basal pleural fluid collection and rib fractures; do not transfer to CT until hemodynamically stabilized."
+  },
+  "rules": [
+    {"id": "no-oxygen", "type": "action_missing", "action": "oxygen", "text": "Supplemental oxygen was not started for a hypoxic trauma patient."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior trauma/surgical team was not activated for an unstable patient with positive eFAST."}
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "trauma-001",
+  "version": "1.0.0",
+  "title": "Road traffic trauma",
+  "specialty": "Emergency medicine / Trauma surgery",
+  "level": "Clinical-year student",
+  "age": 27,
+  "sex": "adult woman",
+  "appearance": "Adult woman on a trolley after a road traffic collision; simulated bruising over the left chest and thigh.",
+  "opening": "I was on a motorcycle when a car hit us. My left chest hurts and I feel dizzy.",
+  "diagnosis": "Blunt trauma with possible chest injury and occult internal injury requiring systematic assessment",
+  "vitals": {
+    "Temperature": "36.4 °C",
+    "Pulse": "122/min",
+    "Respiratory rate": "30/min",
+    "Blood pressure": "88/56 mmHg",
+    "SpO₂": "91% room air"
+  },
+  "facts": {
+    "onset": "The crash happened about twenty minutes ago. I was wearing a helmet.",
+    "symptoms": "My left chest and thigh hurt. I feel faint and my breathing hurts.",
+    "history": "I do not know if I take any regular medicines. I do not know of any allergies.",
+    "risk": "I may have blacked out briefly. I have not been able to stand since the crash.",
+    "exam": "I am pale and clammy. There is bruising over the left chest and tenderness over the thigh. The patient is hypotensive."
+  },
+  "investigations": {
+    "fbc": {
+      "name": "Full blood count",
+      "result": "Hb 10.8 g/dL; repeat/serial assessment may be needed.",
+      "interpretation": "An early haemoglobin can be misleading in acute haemorrhage; do not rule out bleeding.",
+      "appropriate": true,
+      "why": "Baseline and trend blood counts if they do not delay resuscitation."
+    },
+    "e-fast": {
+      "name": "eFAST ultrasound",
+      "result": "Fictional eFAST: free fluid suspected in the abdomen; left pleural assessment is concerning.",
+      "interpretation": "In an unstable trauma patient, a positive eFAST needs urgent senior trauma/surgical response.",
+      "appropriate": true,
+      "why": "Rapid bedside assessment for free fluid and thoracic complications."
+    },
+    "chest-xray": {
+      "name": "Portable chest X-ray",
+      "result": "Possible left-sided pleural injury in this fictional report.",
+      "interpretation": "Interpret with clinical findings; do not delay urgent treatment for life-threatening chest injury.",
+      "appropriate": true,
+      "why": "Assess thoracic injury when appropriate without delaying resuscitation."
+    },
+    "ct-trauma": {
+      "name": "CT trauma series",
+      "result": "Not the immediate next step while the patient is haemodynamically unstable.",
+      "interpretation": "Resuscitation and urgent senior trauma decisions take priority; imaging depends on stability and protocol.",
+      "appropriate": false,
+      "why": "CT may be unsafe or delay care in an unstable patient."
+    }
+  },
+  "expected_differentials": [
+    "haemorrhagic shock",
+    "pneumothorax/haemothorax",
+    "intra-abdominal injury",
+    "fracture"
+  ],
+  "expected_actions": [
+    "ABCDE with cervical spine precautions as indicated",
+    "control catastrophic bleeding",
+    "urgent resuscitation and senior trauma team",
+    "eFAST and targeted imaging without delaying treatment",
+    "structured handover and referral"
+  ],
+  "critical_errors": [
+    "sending unstable patient to CT before stabilization",
+    "missing shock or airway compromise",
+    "failing to call for urgent help"
+  ]
+}

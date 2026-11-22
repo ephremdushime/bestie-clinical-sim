@@ -1,0 +1,59 @@
+{
+  "scenario_id": "pregnancy-001-sim",
+  "case_id": "pregnancy-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Fictional educational physiology parameters.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 98, "rr": 22, "hr": 104, "sbp": 168, "dbp": 112, "temp": 36.8},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "worsening hypertensive crisis", "vitals": {"spo2": 97, "rr": 24, "hr": 112, "sbp": 178, "dbp": 118}},
+    {"stage": 2, "at_minute": 14, "label": "imminent eclampsia risk", "vitals": {"spo2": 95, "rr": 26, "hr": 120, "sbp": 186, "dbp": 122}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start supplemental maternal oxygen if needed",
+      "response_by_stage": {
+        "0": {"label": "monitored", "vitals": {"spo2": 99, "rr": 20, "hr": 102}},
+        "1": {"label": "monitored", "vitals": {"spo2": 99, "rr": 22, "hr": 108}},
+        "2": {"label": "monitored", "vitals": {"spo2": 98, "rr": 24, "hr": 114}}
+      }
+    },
+    "labetalol": {
+      "label": "Administer antihypertensive therapy (IV/PO Labetalol or Nifedipine per obstetric protocol)",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": -24, "dbp_delta": -16, "hr_delta": -10}
+    },
+    "magnesium_sulfate": {
+      "label": "Administer Magnesium Sulfate (MgSO4) 4g IV loading dose for eclampsia seizure prophylaxis",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": -6, "dbp_delta": -4}
+    },
+    "escalate": {"label": "Call urgent senior obstetric and anesthetic team", "response_by_stage": null},
+    "monitoring": {"label": "Apply continuous maternal BP, pulse oximetry, and fetal CTG monitoring", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Pregnant woman at 32 weeks gestation, visibly uncomfortable with severe headache, photophobia, and facial/pedal non-dependent edema.",
+    "inspect:respiratory_effort": "Respiratory rate 22/min, unlabored.",
+    "inspect:wristband": "Patient Identification Band: Confirmed MWANGI, GRACE · Age 29 · G2P1 (32 weeks) · NKDA.",
+    "auscultate:right_lower": "Clear vesicular breath sounds; no basal pulmonary edema crackles.",
+    "auscultate:left_lower": "Clear vesicular breath sounds; monitor closely for fluid overload.",
+    "auscultate:mitral": "Hyperdynamic maternal heart sounds at 104/min; S1 and S2 normal.",
+    "palpate:radial": "Radial Pulse: 104/min, regular, bounding arterial pulse.",
+    "palpate:edema": "Pre-Tibial & Facial Edema: Marked 2+ bilateral pitting pre-tibial edema with brisk deep tendon reflexes (hyperreflexia +3, 2 beats of ankle clonus).",
+    "palpate:abdomen": "Gravid uterus consistent with 32 weeks gestation; moderate right upper quadrant / epigastric tenderness (liver capsule stretch); uterus soft between contractions.",
+    "palpate:pupils": "Pupils equal and reactive; fundoscopy shows arteriolar narrowing without frank papilloedema.",
+    "test:crt": "Capillary Refill Time (CRT): 1.6 seconds.",
+    "tool:ctg": "Cardiotocography (CTG): Baseline fetal heart rate 142 bpm, moderate variability, accelerations present, no late decelerations.",
+    "tool:ultrasound": "Obstetric Ultrasound: Single live intrauterine fetus in cephalic presentation, FHR 142 bpm, normal amniotic fluid volume."
+  },
+  "rules": [
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Urgent senior obstetric review was not requested for severe pre-eclampsia."}
+  ]
+}

@@ -9,6 +9,22 @@ from fastapi.testclient import TestClient
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 sys.path.insert(0, str(BACKEND))
 import main
+from identity import create_user, issue_session, init_identity_schema
+
+
+def _auth_headers():
+    with main.conn() as db:
+        init_identity_schema(db)
+        db.execute("INSERT OR IGNORE INTO institutions(institution_id,name,created_at) VALUES(?,?,?)",
+                   ("inst-ver", "Version Test Hospital", main.now()))
+        edu = create_user(db, email="edu-ver@example.test", display_name="Edu Ver",
+                          password="educator-password-long-123", role="educator", institution_id="inst-ver")
+        lrn = create_user(db, email="lrn-ver@example.test", display_name="Lrn Ver",
+                          password="learner-password-long-123", role="learner", institution_id="inst-ver")
+        res = ({"Authorization": f"Bearer {issue_session(db, edu)}"},
+               {"Authorization": f"Bearer {issue_session(db, lrn)}"})
+        db.commit()
+    return res
 
 
 def test_seed_cases_have_immutable_case_and_rubric_snapshots(tmp_path, monkeypatch):
@@ -36,8 +52,9 @@ def test_exam_and_session_pin_case_and_rubric_versions(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "APP_ENV", "development")
     main.init_db()
     main.ensure_version_snapshots()
+    edu_hdr, lrn_hdr = _auth_headers()
     with TestClient(main.app) as client:
-        created = client.post("/api/educator/exams", json={
+        created = client.post("/api/educator/exams", headers=edu_hdr, json={
             "title": "Version pinning test", "case_id": "malaria-001",
             "duration": 10, "pass_mark": 70,
         })
@@ -46,7 +63,7 @@ def test_exam_and_session_pin_case_and_rubric_versions(tmp_path, monkeypatch):
         assert exam["case_version"] == main.CASES["malaria-001"]["version"]
         assert exam["rubric_version"] == main.RUBRIC_VERSION
 
-        joined = client.post("/api/sessions", json={
+        joined = client.post("/api/sessions", headers=lrn_hdr, json={
             "learner": "Version test learner", "case_id": "burn-001",
             "mode": "exam", "exam_code": exam["code"],
         })
@@ -60,7 +77,7 @@ def test_exam_and_session_pin_case_and_rubric_versions(tmp_path, monkeypatch):
         # The learner-facing exam response must not disclose the pinned case identifier.
         assert joined.json()["case_id"] is None
         assert joined.json()["patient"]["vitals"] is None
-        submitted = client.post(f"/api/sessions/{joined.json()['session_id']}/finish", json={
+        submitted = client.post(f"/api/sessions/{joined.json()['session_id']}/finish", headers=lrn_hdr, json={
             "differential": ["malaria", "viral illness"], "final_diagnosis": "malaria",
             "management": ["urgent referral", "follow-up"], "reflection": "test result",
         })
@@ -76,8 +93,9 @@ def test_case_version_history_is_readable_and_does_not_expose_payload(tmp_path, 
     monkeypatch.setattr(main, "APP_ENV", "development")
     main.init_db()
     main.ensure_version_snapshots()
+    edu_hdr, _ = _auth_headers()
     with TestClient(main.app) as client:
-        response = client.get("/api/educator/cases/malaria-001/versions")
+        response = client.get("/api/educator/cases/malaria-001/versions", headers=edu_hdr)
         assert response.status_code == 200, response.text
         data = response.json()
         assert data["versions"]
@@ -90,14 +108,15 @@ def test_invalid_exam_codes_are_rate_limited(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DB_PATH", db_path)
     monkeypatch.setattr(main, "APP_ENV", "development")
     main.init_db()
+    _, lrn_hdr = _auth_headers()
     with TestClient(main.app) as client:
         for _ in range(10):
-            response = client.post("/api/sessions", json={
+            response = client.post("/api/sessions", headers=lrn_hdr, json={
                 "learner": "Test learner", "case_id": "malaria-001",
                 "mode": "exam", "exam_code": "INVALID-CODE",
             })
             assert response.status_code == 404
-        blocked = client.post("/api/sessions", json={
+        blocked = client.post("/api/sessions", headers=lrn_hdr, json={
             "learner": "Test learner", "case_id": "malaria-001",
             "mode": "exam", "exam_code": "ANOTHER-CODE",
         })

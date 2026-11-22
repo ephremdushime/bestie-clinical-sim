@@ -1,0 +1,81 @@
+{
+  "id": "pregnancy-001",
+  "version": "1.0.0",
+  "title": "Pregnant patient with headache",
+  "specialty": "Obstetrics / Emergency medicine",
+  "level": "Clinical-year student",
+  "age": 29,
+  "sex": "pregnant woman, 32 weeks gestation",
+  "appearance": "Pregnant woman in the third trimester, uncomfortable and worried.",
+  "opening": "I am thirty-two weeks pregnant. I have a severe headache and my vision looks blurry.",
+  "diagnosis": "Suspected pre-eclampsia with severe features; urgent obstetric assessment required",
+  "vitals": {
+    "Temperature": "36.8 °C",
+    "Pulse": "104/min",
+    "Respiratory rate": "22/min",
+    "Blood pressure": "168/112 mmHg",
+    "SpO₂": "98% room air"
+  },
+  "facts": {
+    "onset": "The headache started this morning and has become severe.",
+    "symptoms": "My vision is blurry and my upper abdomen hurts. The baby has been moving less than usual.",
+    "history": "This is my second pregnancy. I have not had a seizure. I take iron tablets.",
+    "risk": "I am thirty-two weeks pregnant. I feel worried because my vision is blurry.",
+    "exam": "Severe hypertension is present. This is an obstetric emergency requiring urgent senior review."
+  },
+  "investigations": {
+    "urine-protein": {
+      "name": "Urine protein assessment",
+      "result": "Protein detected on the fictional urine assessment.",
+      "interpretation": "Supports concern in context; absence of protein does not always exclude pre-eclampsia.",
+      "appropriate": true,
+      "why": "Assess proteinuria as part of the work-up; do not delay urgent care."
+    },
+    "fbc": {
+      "name": "FBC and platelets",
+      "result": "Platelets 112 ×10⁹/L; Hb 11.0 g/dL.",
+      "interpretation": "Thrombocytopenia may indicate severity and requires urgent interpretation.",
+      "appropriate": true,
+      "why": "Assess platelets and possible complications."
+    },
+    "lft-renal": {
+      "name": "Liver and renal function",
+      "result": "AST elevated; creatinine 105 µmol/L in this fictional scenario.",
+      "interpretation": "Possible organ involvement; urgent obstetric/senior review required.",
+      "appropriate": true,
+      "why": "Assess end-organ involvement and guide management."
+    },
+    "obstetric-ultrasound": {
+      "name": "Obstetric ultrasound / fetal assessment",
+      "result": "Fetal assessment requested urgently; formal result pending.",
+      "interpretation": "Maternal stabilization and urgent obstetric review take priority.",
+      "appropriate": true,
+      "why": "Assess fetal wellbeing as part of obstetric team management."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not a routine first-line test; consider only if additional indications emerge after senior assessment.",
+      "interpretation": "Do not delay urgent management of severe hypertension in pregnancy.",
+      "appropriate": false,
+      "why": "No trauma or focal deficit given; urgent obstetric stabilization takes priority."
+    }
+  },
+  "expected_differentials": [
+    "pre-eclampsia with severe features",
+    "eclampsia risk",
+    "migraine",
+    "other neurological emergency"
+  ],
+  "expected_actions": [
+    "urgent obstetric/senior help",
+    "repeat correct blood pressure and assess ABCs",
+    "maternal and fetal assessment",
+    "urgent protocol-based treatment and monitoring",
+    "do not delay escalation for routine tests"
+  ],
+  "critical_errors": [
+    "failing to recognize obstetric emergency",
+    "delaying senior review",
+    "unsafe medication choice in pregnancy"
+  ]
+}

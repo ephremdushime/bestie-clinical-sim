@@ -119,10 +119,17 @@ export const ABG_SCENARIOS = {
   },
 };
 
-export function AbgModal({ isOpen, onClose, oxygenActive = false, onLogEvent }) {
+export function AbgModal({ isOpen, onClose, oxygenActive = false, onLogEvent, onAnalyzeAbg }) {
   const [activeCaseKey, setActiveCaseKey] = useState(oxygenActive ? 'post_oxygen' : 'sepsis_pneumonia');
   const [selectedDiagnosis, setSelectedDiagnosis] = useState('');
   const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      onAnalyzeAbg?.('arterial');
+      onLogEvent?.('Point-of-care Arterial Blood Gas panel analyzed.');
+    }
+  }, [isOpen, onAnalyzeAbg, onLogEvent]);
 
   if (!isOpen) return null;
 

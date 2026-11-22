@@ -1,0 +1,74 @@
+{
+  "archetype_id": "diabetic_ketoacidosis",
+  "title": "Diabetic Ketoacidosis (DKA) & Metabolic Decompensation",
+  "specialty": "Internal Medicine / Endocrinology",
+  "guidelines": ["JBDS-IP Management of Diabetic Ketoacidosis", "ADA Hyperglycemic Crises Consensus Report"],
+  "pathophysiology": "Absolute or relative insulin deficiency with counter-regulatory hormone excess causing hyperglycaemia, ketonaemia, osmotic diuresis, and high-anion-gap metabolic acidosis.",
+  "demographics_supported": ["black-male", "white-male", "black-female", "white-female"],
+  "typical_age_range": [18, 55],
+  "baseline_vitals_rules": {
+    "temp": 37.3,
+    "hr": 122,
+    "rr": 30,
+    "sbp": 94,
+    "dbp": 58,
+    "spo2": 98
+  },
+  "facts": {
+    "onset": "I have been vomiting since yesterday and cannot keep water down. I feel exhausted and breathless.",
+    "symptoms": "Severe thirst, frequent urination over the last two days, generalized abdominal pain, nausea, and deep rapid breathing.",
+    "history": "Type 1 diabetes mellitus; missed basal-bolus insulin doses during a recent viral gastroenteritis. No known drug allergies.",
+    "risk": "Severe volume depletion from osmotic diuresis and emesis; risk of hypokalaemia during insulin therapy.",
+    "exam": "Dehydrated mucous membranes, prolonged capillary refill (3.5s), Kussmaul respiration (30/min), generalized abdominal tenderness without peritonism."
+  },
+  "investigations_template": {
+    "glucose": {
+      "name": "Point-of-Care Blood Glucose & Blood Ketones",
+      "result": "Capillary blood glucose 26.8 mmol/L; capillary beta-hydroxybutyrate ketones 5.4 mmol/L.",
+      "interpretation": "Marked hyperglycaemia (> 11 mmol/L) and severe ketonaemia (> 3.0 mmol/L) meeting DKA diagnostic criteria.",
+      "appropriate": true,
+      "why": "Immediate bedside confirmation of hyperglycaemia and ketonaemia."
+    },
+    "blood-gas": {
+      "name": "Venous/Arterial Blood Gas",
+      "result": "pH 7.18, PaCO2 22 mmHg, HCO3 8.1 mmol/L, Lactate 2.4 mmol/L, Anion gap 26 mmol/L.",
+      "interpretation": "Severe high-anion-gap metabolic acidosis (pH < 7.20, HCO3 < 15 mmol/L) with respiratory compensation (Kussmaul breathing).",
+      "appropriate": true,
+      "why": "Classify DKA acid-base severity and monitor bicarbonate/pH resolution."
+    },
+    "renal-electrolytes": {
+      "name": "Renal Function & Serum Potassium",
+      "result": "Sodium 131 mmol/L; Potassium 4.3 mmol/L; Urea 11.8 mmol/L; Creatinine 138 umol/L.",
+      "interpretation": "Total body potassium is depleted despite normal initial serum K+; potassium replacement will be required once K+ < 5.5 mmol/L and urine output is established.",
+      "appropriate": true,
+      "why": "Mandatory electrolyte check to prevent fatal insulin-induced hypokalaemia."
+    },
+    "fbc": {
+      "name": "Full Blood Count",
+      "result": "WBC 15.8 x 10^9/L; Hb 15.2 g/dL (haemoconcentration); Platelets 290 x 10^9/L.",
+      "interpretation": "Leukocytosis and haemoconcentration can occur in DKA from catecholamine stress and dehydration; correlate clinically for occult infection.",
+      "appropriate": true,
+      "why": "Baseline haematology and screen for infectious precipitant."
+    },
+    "ct-head": {
+      "name": "CT Head",
+      "result": "Not indicated in an alert patient presenting with classic DKA unless cerebral oedema is suspected.",
+      "interpretation": "Do not delay IV fluid resuscitation and insulin protocol for neuroimaging in an alert patient.",
+      "appropriate": false,
+      "why": "No focal neurological deficit or coma."
+    }
+  },
+  "expected_differentials": ["diabetic ketoacidosis (DKA)", "hyperosmolar hyperglycaemic state (HHS)", "sepsis with lactic acidosis", "acute surgical abdomen"],
+  "expected_actions": [
+    "Start IV 0.9% Sodium Chloride fluid resuscitation immediately prior to insulin",
+    "Check serum potassium before and during fixed-rate IV insulin infusion (0.1 units/kg/hr)",
+    "Add potassium chloride replacement when serum K+ is between 3.5 and 5.5 mmol/L with adequate urine output",
+    "Continue long-acting basal insulin and add 10% Dextrose once blood glucose falls below 14 mmol/L",
+    "Identify precipitating cause and escalate severe DKA (pH < 7.2) to Medical HDU"
+  ],
+  "critical_errors": [
+    "Starting IV insulin infusion without checking potassium or in the presence of hypokalaemia (< 3.5 mmol/L)",
+    "Failing to initiate aggressive IV 0.9% Normal Saline fluid replacement first",
+    "Stopping IV insulin prematurely when blood glucose normalizes before ketonaemia resolves"
+  ]
+}

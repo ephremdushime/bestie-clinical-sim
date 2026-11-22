@@ -1,0 +1,74 @@
+{
+  "archetype_id": "trauma_haemorrhagic_shock",
+  "title": "Blunt Polytrauma & Haemorrhagic Shock",
+  "specialty": "Emergency Medicine / Trauma Surgery",
+  "guidelines": ["ATLS 10th Edition Trauma Protocol", "WHO Emergency Care System Trauma Guidelines"],
+  "pathophysiology": "Acute intravascular volume depletion from cavitary/pelvic haemorrhage causing cellular hypoxia and trauma-induced coagulopathy.",
+  "demographics_supported": ["black-male", "white-male", "black-female", "white-female"],
+  "typical_age_range": [18, 65],
+  "baseline_vitals_rules": {
+    "temp": 36.2,
+    "hr": 128,
+    "rr": 30,
+    "sbp": 86,
+    "dbp": 54,
+    "spo2": 91
+  },
+  "facts": {
+    "onset": "I was struck by a high-speed vehicle while crossing the road 25 minutes ago.",
+    "symptoms": "My left chest and upper abdomen hurt severely, and I feel cold, dizzy, and thirsty.",
+    "history": "No known medical conditions or regular medications. No known drug allergies.",
+    "risk": "High-energy blunt impact to left thoraco-abdominal region; transient loss of consciousness at the scene.",
+    "exam": "Pale, diaphoretic, tachycardic (128/min) and hypotensive (86/54 mmHg); left lower rib ecchymosis and LUQ abdominal guarding."
+  },
+  "investigations_template": {
+    "e-fast": {
+      "name": "Extended Focused Assessment with Sonography in Trauma (eFAST)",
+      "result": "Free anechoic fluid in the splenorenal recess (Morrison pouch and perisplenic space); left lung sliding present.",
+      "interpretation": "Positive eFAST in a haemodynamically unstable trauma patient indicates intra-abdominal haemorrhage requiring urgent surgical intervention.",
+      "appropriate": true,
+      "why": "Rapid bedside identification of cavitary bleeding without leaving the resuscitation bay."
+    },
+    "blood-gas": {
+      "name": "Arterial Blood Gas & Lactate",
+      "result": "pH 7.28, PaCO2 30 mmHg, HCO3 14 mmol/L, Lactate 5.1 mmol/L, Base deficit -10 mmol/L.",
+      "interpretation": "Metabolic lactic acidosis and severe base deficit consistent with Class III/IV haemorrhagic shock.",
+      "appropriate": true,
+      "why": "Quantify shock severity and tissue hypoperfusion."
+    },
+    "fbc": {
+      "name": "Full Blood Count, Coagulation & Crossmatch (Major Haemorrhage Pack)",
+      "result": "Hb 10.2 g/dL; Platelets 165 x 10^9/L; 4 units packed red cells and FFP crossmatched urgently.",
+      "interpretation": "Early haemoglobin does not reflect full acute blood loss; resuscitate based on haemodynamics and eFAST.",
+      "appropriate": true,
+      "why": "Activate Major Haemorrhage Protocol and baseline haematology."
+    },
+    "chest-xray": {
+      "name": "Portable Supine Chest & Pelvis Radiographs",
+      "result": "Non-displaced left 9th-10th rib fractures; no tension pneumothorax or wide mediastinum.",
+      "interpretation": "Lower left rib fractures overlie the spleen and correlate with positive LUQ eFAST.",
+      "appropriate": true,
+      "why": "Primary survey adjuncts performed portably in the resuscitation bay."
+    },
+    "ct-trauma": {
+      "name": "Whole-Body CT Trauma Series",
+      "result": "Deferred while patient remains haemodynamically unstable (BP 86/54 mmHg) with positive eFAST.",
+      "interpretation": "Unstable trauma patients with positive eFAST require immediate resuscitation and theatre/trauma surgery review before CT transfer.",
+      "appropriate": false,
+      "why": "Transferring an unresuscitated hypotensive trauma patient to the CT scanner is a critical safety error."
+    }
+  },
+  "expected_differentials": ["splenic rupture / intra-abdominal haemorrhage", "haemorrhagic shock", "left haemothorax", "pelvic fracture haemorrhage"],
+  "expected_actions": [
+    "ATLS C-ABCDE primary survey with cervical spine immobilization",
+    "High-flow oxygen and 2 large-bore (14-16G) IV cannulae",
+    "Activate Major Haemorrhage Protocol (balanced blood product resuscitation) and IV Tranexamic Acid 1 g",
+    "Bedside eFAST ultrasound and portable chest/pelvis radiographs",
+    "Prevent hypothermia (active warming) and urgent Trauma Surgery escalation for laparotomy"
+  ],
+  "critical_errors": [
+    "Sending a haemodynamically unstable trauma patient to CT before resuscitation",
+    "Failing to activate Trauma Surgery / Major Haemorrhage Protocol in haemorrhagic shock",
+    "Ignoring hypothermia, acidosis, and coagulopathy (lethal triad)"
+  ]
+}

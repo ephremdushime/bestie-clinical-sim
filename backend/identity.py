@@ -17,12 +17,43 @@ from typing import Iterable
 
 PASSWORD_ITERATIONS = 310_000
 TOKEN_BYTES = 32
-ALLOWED_ROLES = {"learner", "educator", "institution_admin", "platform_admin"}
+ALLOWED_ROLES = {
+    "learner",
+    "medical_student",
+    "nursing_student",
+    "educator",
+    "clinical_supervisor",
+    "nurse",
+    "doctor",
+    "senior_doctor",
+    "lab_scientist",
+    "radiologist",
+    "pharmacist",
+    "hospital_admin",
+    "institution_admin",
+    "platform_admin",
+}
+LEARNER_ROLES = {"learner", "medical_student", "nursing_student"}
+EDUCATOR_ROLES = {"educator", "clinical_supervisor"}
+CLINICAL_STAFF_ROLES = {"nurse", "doctor", "senior_doctor", "lab_scientist", "radiologist", "pharmacist"}
+ADMIN_ROLES = {"hospital_admin", "institution_admin", "platform_admin"}
+INSTITUTION_SCOPED_ROLES = ALLOWED_ROLES - {"platform_admin"}
+
 ROLE_PERMISSIONS = {
-    "learner": {"session:create", "session:read_own", "session:submit_own"},
-    "educator": {"session:read_institution", "case:draft", "case:review", "exam:manage"},
-    "institution_admin": {"user:manage_institution", "audit:read_institution"},
-    "platform_admin": {"institution:manage", "user:manage_all", "audit:read_all"},
+    "learner": {"session:create", "session:read_own", "session:submit_own", "patient:assess", "investigation:order", "prescription:draft", "note:create", "osce:view", "portfolio:read_own", "ai:consult"},
+    "medical_student": {"session:create", "session:read_own", "session:submit_own", "patient:assess", "investigation:order", "prescription:draft", "note:create", "osce:view", "portfolio:read_own", "ai:consult"},
+    "nursing_student": {"session:create", "session:read_own", "session:submit_own", "patient:assess", "patient:observe", "note:create", "osce:view", "portfolio:read_own", "ai:consult"},
+    "nurse": {"session:create", "session:read_own", "session:read_institution", "hospital:read_institution", "patient:register", "patient:triage", "patient:observe", "medication:administer", "note:create", "handover:participate", "ai:consult"},
+    "doctor": {"session:create", "session:read_own", "session:read_institution", "hospital:read_institution", "patient:register", "patient:assess", "investigation:order", "prescription:create", "medication:administer", "note:create", "patient:admit", "patient:transfer", "patient:discharge", "handover:participate", "osce:view", "ai:consult"},
+    "senior_doctor": {"session:create", "session:read_own", "session:read_institution", "hospital:read_institution", "hospital:manage_institution", "patient:register", "patient:assess", "investigation:order", "prescription:create", "prescription:approve", "medication:administer", "note:create", "patient:admit", "patient:transfer", "patient:discharge", "escalation:review", "case:review", "osce:view", "ai:consult"},
+    "lab_scientist": {"hospital:read_institution", "investigation:read_institution", "investigation:process", "specimen:manage", "critical_result:alert"},
+    "radiologist": {"hospital:read_institution", "investigation:read_institution", "imaging:report", "critical_result:alert"},
+    "pharmacist": {"hospital:read_institution", "prescription:read_institution", "prescription:verify", "medication:dispense"},
+    "educator": {"session:read_institution", "case:draft", "case:review", "exam:manage", "exam:close_institution", "assessment:grade", "osce:view", "portfolio:read_institution", "ai:inspect_institution"},
+    "clinical_supervisor": {"session:read_institution", "case:draft", "case:review", "exam:manage", "exam:close_institution", "assessment:grade", "osce:view", "escalation:review", "portfolio:read_institution", "ai:inspect_institution"},
+    "hospital_admin": {"user:manage_institution", "audit:read_institution", "hospital:read_institution", "hospital:manage_institution", "bed:manage_institution", "patient:register", "session:read_institution", "ai:inspect_institution"},
+    "institution_admin": {"user:manage_institution", "audit:read_institution", "hospital:read_institution", "hospital:manage_institution", "bed:manage_institution", "patient:register", "exam:close_institution", "session:read_institution", "ai:inspect_institution"},
+    "platform_admin": {"institution:manage", "user:manage_all", "audit:read_all", "hospital:manage_all", "session:read_all", "ai:inspect_all"},
 }
 
 
@@ -47,11 +78,34 @@ def init_identity_schema(db: sqlite3.Connection) -> None:
       password_salt TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       password_iterations INTEGER NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('learner','educator','institution_admin','platform_admin')),
+      role TEXT NOT NULL CHECK(role IN ('learner','medical_student','nursing_student','educator','clinical_supervisor','nurse','doctor','senior_doctor','lab_scientist','radiologist','pharmacist','hospital_admin','institution_admin','platform_admin')),
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','locked')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
-    );
+    );""")
+    row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+    if row and row[0] and "medical_student" not in row[0]:
+        db.executescript("""
+        PRAGMA foreign_keys=OFF;
+        CREATE TABLE users_new (
+          user_id TEXT PRIMARY KEY,
+          institution_id TEXT REFERENCES institutions(institution_id),
+          email_normalized TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          password_salt TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          password_iterations INTEGER NOT NULL,
+          role TEXT NOT NULL CHECK(role IN ('learner','medical_student','nursing_student','educator','clinical_supervisor','nurse','doctor','senior_doctor','lab_scientist','radiologist','pharmacist','hospital_admin','institution_admin','platform_admin')),
+          status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','locked')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO users_new SELECT * FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_new RENAME TO users;
+        PRAGMA foreign_keys=ON;
+        """)
+    db.executescript("""
     CREATE INDEX IF NOT EXISTS idx_users_institution_role
       ON users(institution_id, role, status);
     CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -104,7 +158,7 @@ def create_user(
         raise ValueError("Display name is required.")
     if role not in ALLOWED_ROLES:
         raise ValueError("Unsupported role.")
-    if role in {"learner", "educator", "institution_admin"} and not institution_id:
+    if role in INSTITUTION_SCOPED_ROLES and not institution_id:
         raise ValueError("Institution-scoped roles require an institution.")
     if role == "platform_admin" and institution_id:
         raise ValueError("Platform administrators must not be institution-scoped.")
@@ -131,7 +185,7 @@ def verify_password(db: sqlite3.Connection, email: str, password: str) -> sqlite
         # Spend a hash operation for unknown/disabled accounts to reduce timing leakage.
         _password_record(password if len(password) >= 12 else "invalid-password-placeholder", b"\0" * 16)
         return None
-    if row["role"] in {"learner", "educator", "institution_admin"} and not row["institution_id"]:
+    if row["role"] in INSTITUTION_SCOPED_ROLES and not row["institution_id"]:
         _password_record(password if len(password) >= 12 else "invalid-password-placeholder", b"\0" * 16)
         return None
     if row["institution_id"]:
@@ -175,14 +229,15 @@ def resolve_session(db: sqlite3.Connection, token: str) -> sqlite3.Row | None:
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     row = db.execute(
         """SELECT u.user_id,u.institution_id,u.email_normalized,u.display_name,u.role,
-                  u.status,s.expires_at,s.revoked_at,i.status AS institution_status
+                  u.status,s.expires_at,s.revoked_at,i.status AS institution_status,
+                  i.name AS institution_name
            FROM auth_sessions s JOIN users u ON u.user_id=s.user_id
            LEFT JOIN institutions i ON i.institution_id=u.institution_id
            WHERE s.token_hash=?""", (digest,)
     ).fetchone()
     if not row or row["status"] != "active" or row["revoked_at"]:
         return None
-    if row["role"] in {"learner", "educator", "institution_admin"} and not row["institution_id"]:
+    if row["role"] in INSTITUTION_SCOPED_ROLES and not row["institution_id"]:
         return None
     if row["institution_id"] and row["institution_status"] != "active":
         return None
@@ -204,7 +259,7 @@ def revoke_session(db: sqlite3.Connection, token: str) -> bool:
     return cur.rowcount == 1
 
 
-def has_permission(user: sqlite3.Row, permission: str, *, institution_id: str | None = None) -> bool:
+def has_permission(user: sqlite3.Row | dict, permission: str, *, institution_id: str | None = None) -> bool:
     """Role + tenant guard. Platform admin permissions are intentionally explicit."""
     role = user["role"]
     if permission not in ROLE_PERMISSIONS.get(role, set()):
@@ -212,6 +267,121 @@ def has_permission(user: sqlite3.Row, permission: str, *, institution_id: str | 
     if role != "platform_admin" and institution_id is not None:
         return user["institution_id"] == institution_id
     return True
+
+
+def has_any_permission(user: sqlite3.Row | dict, permissions: Iterable[str], *, institution_id: str | None = None) -> bool:
+    """True when the user holds at least one listed permission within institution scope."""
+    return any(has_permission(user, perm, institution_id=institution_id) for perm in permissions)
+
+
+def list_users_for_admin(
+    db: sqlite3.Connection,
+    *,
+    institution_id: str | None = None,
+    role: str | None = None,
+    limit: int = 200,
+) -> list[dict]:
+    """List user accounts (without password secrets) scoped by institution when specified."""
+    clauses: list[str] = []
+    params: list = []
+    if institution_id is not None:
+        clauses.append("u.institution_id = ?")
+        params.append(institution_id)
+    if role:
+        clauses.append("u.role = ?")
+        params.append(role)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    rows = db.execute(
+        f"""SELECT u.user_id, u.institution_id, i.name AS institution_name,
+                   u.email_normalized AS email, u.display_name, u.role, u.status,
+                   u.created_at, u.updated_at
+            FROM users u
+            LEFT JOIN institutions i ON i.institution_id = u.institution_id
+            {where}
+            ORDER BY u.created_at DESC
+            LIMIT ?""",
+        params + [limit],
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_user_by_admin(
+    db: sqlite3.Connection,
+    *,
+    target_user_id: str,
+    actor: sqlite3.Row | dict,
+    role: str | None = None,
+    status: str | None = None,
+    display_name: str | None = None,
+) -> dict:
+    """Update role, status, or display_name for an existing user while enforcing tenant & escalation limits."""
+    row = db.execute("SELECT * FROM users WHERE user_id=?", (target_user_id,)).fetchone()
+    if not row:
+        raise LookupError("User account not found.")
+
+    actor_role = actor["role"]
+    if actor_role != "platform_admin":
+        if not has_permission(actor, "user:manage_institution", institution_id=row["institution_id"]):
+            raise PermissionError("You cannot manage user accounts outside your institution.")
+        if row["role"] == "platform_admin":
+            raise PermissionError("Institution administrators cannot modify platform administrator accounts.")
+
+    if target_user_id == actor["user_id"] and status and status != "active":
+        raise ValueError("Administrators cannot disable their own active account.")
+
+    new_role = row["role"]
+    if role is not None:
+        new_role = role.strip().casefold()
+        if new_role not in ALLOWED_ROLES:
+            raise ValueError("Unsupported role.")
+        if new_role == "platform_admin" and actor_role != "platform_admin":
+            raise PermissionError("Only platform administrators can assign the platform_admin role.")
+        if new_role in INSTITUTION_SCOPED_ROLES and not row["institution_id"]:
+            raise ValueError("Institution-scoped roles require an institution assignment.")
+        if new_role == "platform_admin" and row["institution_id"]:
+            raise ValueError("Platform administrators must not be bound to a single institution.")
+
+    new_status = row["status"]
+    if status is not None:
+        new_status = status.strip().casefold()
+        if new_status not in ("active", "disabled", "locked"):
+            raise ValueError("Invalid account status.")
+
+    new_name = row["display_name"]
+    if display_name is not None:
+        if not display_name.strip():
+            raise ValueError("Display name cannot be empty.")
+        new_name = display_name.strip()
+
+    now = utc_now()
+    db.execute(
+        "UPDATE users SET role=?, status=?, display_name=?, updated_at=? WHERE user_id=?",
+        (new_role, new_status, new_name, now, target_user_id),
+    )
+    if new_status != "active":
+        db.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+            (now, target_user_id),
+        )
+
+    write_audit_event(
+        db,
+        actor_user_id=actor["user_id"],
+        institution_id=row["institution_id"],
+        action="admin.user_updated",
+        resource_type="user",
+        resource_id=target_user_id,
+        outcome="success",
+    )
+    updated = db.execute(
+        """SELECT u.user_id, u.institution_id, i.name AS institution_name,
+                  u.email_normalized AS email, u.display_name, u.role, u.status,
+                  u.created_at, u.updated_at
+           FROM users u LEFT JOIN institutions i ON i.institution_id = u.institution_id
+           WHERE u.user_id=?""",
+        (target_user_id,),
+    ).fetchone()
+    return dict(updated)
 
 
 def write_audit_event(

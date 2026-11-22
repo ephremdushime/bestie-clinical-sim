@@ -36,3 +36,16 @@ test('double begin while listening is ignored; end when idle is a no-op', async 
   const { v: v2 } = mk(); assert.equal(await v2.end(), null);
 });
 
+test('speakStaffMember triggers role speech and lifecycle callbacks', async () => {
+  const { v, states } = mk();
+  let started = false;
+  let ended = false;
+  await v.speakStaffMember('Doctor, oxygen is fitted.', 'nurse', {
+    onStart: () => { started = true; },
+    onEnd: () => { ended = true; },
+  });
+  assert.equal(started, true);
+  assert.equal(ended, true);
+  assert.deepEqual(states.map((s) => s[0]), ['responding', 'idle']);
+});
+

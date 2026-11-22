@@ -1,0 +1,70 @@
+{
+  "scenario_id": "pph-001-sim",
+  "case_id": "pph-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Validated physiological parameters for Primary Postpartum Haemorrhage (PPH) simulation.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 93, "rr": 26, "hr": 128, "sbp": 84, "dbp": 52, "temp": 36.5},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 90, "rr": 30, "hr": 140, "sbp": 74, "dbp": 44}},
+    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 86, "rr": 34, "hr": 152, "sbp": 64, "dbp": 38}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start high-flow oxygen 15 L/min via non-rebreather mask",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 98, "rr": 22, "hr": 120}},
+        "1": {"label": "improving", "vitals": {"spo2": 96, "rr": 24, "hr": 128}},
+        "2": {"label": "partial response", "vitals": {"spo2": 92, "rr": 28, "hr": 138}}
+      }
+    },
+    "uterine_massage_oxytocin": {
+      "label": "Bimanual uterine massage + IV Oxytocin uterotonic infusion",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 12, "dbp_delta": 8, "hr_delta": -14}
+    },
+    "tranexamic_acid": {
+      "label": "Administer IV Tranexamic Acid 1 g over 10 minutes",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 6, "dbp_delta": 4, "hr_delta": -6}
+    },
+    "fluids": {
+      "label": "2 large-bore IV cannulae + warmed crystalloid & blood resuscitation",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 16, "dbp_delta": 10, "hr_delta": -14}
+    },
+    "antibiotics": {
+      "label": "Administer broad-spectrum IV antibiotics if manual removal/instrumentation required",
+      "response_by_stage": null,
+      "effects": {}
+    },
+    "escalate": {"label": "Activate Major Obstetric Haemorrhage Protocol & Senior Obstetrician", "response_by_stage": null},
+    "monitoring": {"label": "Continuous maternal monitoring & Foley catheter urine output", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Postpartum woman pale, diaphoretic, and dizzy; soaked perineal pad with active bright red vaginal bleeding (~1,200 mL EBL).",
+    "inspect:respiratory_effort": "Tachypnoeic at 26/min; pale conjunctivae.",
+    "auscultate:right_lower": "Clear vesicular breath sounds.",
+    "auscultate:left_lower": "Clear vesicular breath sounds.",
+    "auscultate:mitral": "Marked sinus tachycardia at 128/min; hyperdynamic precordium.",
+    "palpate:radial": "Rapid, weak radial pulse at 128/min; cold extremities.",
+    "palpate:carotid": "Rapid central carotid pulse.",
+    "palpate:temperature": "Core temperature 36.5 °C; cool clammy skin.",
+    "palpate:pupils": "Pupils 4 mm equal and reactive to light.",
+    "palpate:trachea": "Trachea central.",
+    "palpate:edema": "Mild physiological postpartum ankle oedema.",
+    "palpate:abdomen": "Uterine fundus is soft, boggy, and displaced above the umbilicus (uterine atony).",
+    "test:crt": "Capillary refill time is 4 seconds."
+  },
+  "rules": [
+    {"id": "no-pph-fluids", "type": "action_missing", "action": "fluids", "text": "Urgent IV fluid / blood resuscitation was not initiated for PPH with haemorrhagic shock."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Major Obstetric Haemorrhage Protocol / Senior Obstetrician was not activated."}
+  ]
+}

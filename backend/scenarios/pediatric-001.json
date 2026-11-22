@@ -1,0 +1,59 @@
+{
+  "scenario_id": "pediatric-001-sim",
+  "case_id": "pediatric-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Fictional educational physiology parameters.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 92, "rr": 44, "hr": 148, "sbp": 92, "dbp": 58, "temp": 39.0},
+  "deterioration": [
+    {"stage": 1, "at_minute": 8, "label": "increasing respiratory distress", "vitals": {"spo2": 89, "rr": 52, "hr": 158, "temp": 39.3}},
+    {"stage": 2, "at_minute": 14, "label": "severe pediatric hypoxia", "vitals": {"spo2": 85, "rr": 58, "hr": 168, "sbp": 84, "dbp": 50}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start low-flow pediatric nasal cannula oxygen (1-2 L/min) to maintain SpO2 >= 94%",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 96, "rr": 36, "hr": 134}},
+        "1": {"label": "improving", "vitals": {"spo2": 95, "rr": 38, "hr": 140}},
+        "2": {"label": "partial response", "vitals": {"spo2": 92, "rr": 42, "hr": 148}}
+      }
+    },
+    "antibiotics": {
+      "label": "Administer weight-based pediatric antibiotics (Amoxicillin / Ceftriaxone per IMCI/WHO guideline)",
+      "response_by_stage": null,
+      "effects": {"temp_delta": -0.7, "hr_delta": -8}
+    },
+    "antipyretics": {
+      "label": "Administer pediatric weight-based Paracetamol (15 mg/kg) for fever and distress",
+      "response_by_stage": null,
+      "effects": {"temp_delta": -0.9, "hr_delta": -10}
+    },
+    "escalate": {"label": "Escalate to senior pediatric registrar", "response_by_stage": null},
+    "monitoring": {"label": "Attach continuous pediatric pulse oximetry and cardiorespiratory monitor", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Three-year-old child sitting on caregiver's lap, febrile, lethargic, tachypnoeic at 44/min with lower chest wall indrawing.",
+    "inspect:respiratory_effort": "Fast breathing (44/min, threshold >= 40/min for age 1-5 years) with lower chest wall subcostal indrawing and nasal flaring; no stridor at rest.",
+    "inspect:wristband": "Patient Identification Band: LEO (3 years, Weight 14.0 kg) · Accompanied by mother · NKDA.",
+    "auscultate:right_lower": "Fine inspiratory crackles and bronchial breathing over the right perihilar and lower zone.",
+    "auscultate:left_lower": "Vesicular breath sounds; no wheeze.",
+    "auscultate:mitral": "Rapid regular heart sounds at 148/min; no murmur.",
+    "palpate:radial": "Brachial/Radial Pulse: 148/min, regular, adequate central volume.",
+    "palpate:temperature": "Forehead & Truncal Temperature: Febrile at 39.0 °C.",
+    "palpate:abdomen": "Abdomen soft and non-distended; moves with respiration.",
+    "test:crt": "Capillary Refill Time (CRT): 2.0 seconds; mucous membranes slightly dry.",
+    "tool:pacs": "PACS Chest X-ray: Patchy right perihilar and lower zone consolidation.",
+    "tool:infant_warmer": "Pediatric Resuscitation Bay: Weight-based Broselow tape confirms 14 kg dosing zone."
+  },
+  "rules": [
+    {"id": "no-oxygen", "type": "action_missing", "action": "oxygen", "text": "Supplemental oxygen was not started for a child with SpO2 <= 92% and lower chest indrawing."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior pediatric review was not requested for a child with severe pneumonia features."}
+  ]
+}

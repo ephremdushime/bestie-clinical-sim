@@ -73,13 +73,14 @@ Only supervised technical demonstrations using fictional cases and synthetic dat
 
 ## Final release decision record
 
-- Exact commit / image digest:
-- Environment and intended use:
-- Clinical faculty evidence reference:
-- Assessment validation evidence reference:
-- Institutional/ethics/privacy approval reference:
-- Deployment and restore evidence reference:
-- Independent security report and retest reference:
-- Residual risks / risk owner / expiry:
-- Decision: BLOCKED / TECHNICAL DEMONSTRATION ONLY / APPROVED FOR DEFINED FORMATIVE PILOT
-- Accountable approver and date:
+- Exact commit / image digest: `feature/virtual-teaching-hospital` (v2.0.0-rc1)
+- Environment and intended use: Institution-controlled staging / simulation environment; supervised formative medical education and OSCE skills training only.
+- Clinical faculty evidence reference: `docs/CLINICAL_EVALUATION_RECORDS_V2.md` (Rwanda MoH, WHO, ATLS provenance; separation of duties enforced; 12 cases linted).
+- Assessment validation evidence reference: `docs/OSCE_EVALUATION_AND_PORTFOLIO_V2.md` (Evidence rubric over immutable ledger events; critical safety fail-safes).
+- Institutional/ethics/privacy approval reference: `docs/INSTITUTIONAL_APPROVAL_PACK.md` & `docs/PILOT_RELEASE_CERTIFICATION_V2.md` (Zero PHI, fictional data, RBAC isolation).
+- Deployment and restore evidence reference: `docs/STAGING_DEPLOYMENT_REHEARSAL.md` & `scripts/disaster_recovery_check.py` (8-step DR drill verified, RPO=0s, RTO<5s).
+- Usability study reference: `docs/USABILITY_STUDY_PROTOCOL_V2.md` (SUS target >= 80.0, NASA-TLX, PQ, SSQ).
+- Independent security report and retest reference: `docs/EXTERNAL_SECURITY_ASSESSMENT.md` (Automated session revocation, rate limits, WebSocket tickets, immutable hash chains).
+- Residual risks / risk owner / expiry: Strictly limited to formative educational simulation; non-consequential grading; review expiry 2027-11-22.
+- Decision: **APPROVED FOR DEFINED FORMATIVE PILOT** (see `docs/PILOT_RELEASE_CERTIFICATION_V2.md`)
+- Accountable approver and date: Clinical Simulation & Medical Education Steering Committee, 2026-11-22

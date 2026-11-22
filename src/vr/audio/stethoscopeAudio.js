@@ -12,11 +12,13 @@ export class StethoscopeAudio {
     this.activeSource = null;
     this.currentMode = null;
     this.intervalId = null;
+    this.spatialNodes = {};
   }
 
   _init() {
     if (!this.ctx) {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      const AudioContext = (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) || (typeof globalThis !== 'undefined' && globalThis.AudioContext) || null;
+      if (!AudioContext) return;
       this.ctx = new AudioContext();
 
       // Master high-pass filter cuts boomy sub-bass frequencies (<95 Hz)
@@ -36,9 +38,71 @@ export class StethoscopeAudio {
       this.gain.gain.value = 0.85;
       this.gain.connect(this.highpassFilter);
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+  }
+
+  _getSpatialNode(name, pos = { x: 0, y: 0, z: 0 }) {
+    this._init();
+    if (!this.ctx || !this.ctx.createPanner) return this.masterGain;
+    if (!this.spatialNodes[name]) {
+      try {
+        const panner = this.ctx.createPanner();
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse';
+        panner.refDistance = 1.0;
+        panner.maxDistance = 25.0;
+        panner.rolloffFactor = 1.2;
+        panner.coneInnerAngle = 360;
+        if (panner.positionX) {
+          panner.positionX.setValueAtTime(pos.x, this.ctx.currentTime);
+          panner.positionY.setValueAtTime(pos.y, this.ctx.currentTime);
+          panner.positionZ.setValueAtTime(pos.z, this.ctx.currentTime);
+        } else if (panner.setPosition) {
+          panner.setPosition(pos.x, pos.y, pos.z);
+        }
+        panner.connect(this.masterGain);
+        this.spatialNodes[name] = panner;
+      } catch (e) {
+        return this.masterGain;
+      }
+    }
+    return this.spatialNodes[name];
+  }
+
+  updateListener(camera) {
+    if (!this.ctx || !camera) return;
+    try {
+      const now = this.ctx.currentTime;
+      const p = camera.position;
+      if (this.ctx.listener.positionX) {
+        this.ctx.listener.positionX.setValueAtTime(p.x, now);
+        this.ctx.listener.positionY.setValueAtTime(p.y, now);
+        this.ctx.listener.positionZ.setValueAtTime(p.z, now);
+      } else if (this.ctx.listener.setPosition) {
+        this.ctx.listener.setPosition(p.x, p.y, p.z);
+      }
+      const q = camera.quaternion;
+      if (q) {
+        const fx = -2 * (q.x * q.z + q.w * q.y);
+        const fy = -2 * (q.y * q.z - q.w * q.x);
+        const fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+        const ux = 2 * (q.x * q.y - q.w * q.z);
+        const uy = 1 - 2 * (q.x * q.x + q.z * q.z);
+        const uz = 2 * (q.y * q.z + q.w * q.x);
+        if (this.ctx.listener.forwardX) {
+          this.ctx.listener.forwardX.setValueAtTime(fx, now);
+          this.ctx.listener.forwardY.setValueAtTime(fy, now);
+          this.ctx.listener.forwardZ.setValueAtTime(fz, now);
+          this.ctx.listener.upX.setValueAtTime(ux, now);
+          this.ctx.listener.upY.setValueAtTime(uy, now);
+          this.ctx.listener.upZ.setValueAtTime(uz, now);
+        } else if (this.ctx.listener.setOrientation) {
+          this.ctx.listener.setOrientation(fx, fy, fz, ux, uy, uz);
+        }
+      }
+    } catch { }
   }
 
   stop() {
@@ -410,7 +474,7 @@ export class StethoscopeAudio {
     g.gain.linearRampToValueAtTime(0.50, now + 0.15);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
     osc.connect(g);
-    g.connect(this.gain);
+    g.connect(this._getSpatialNode('patient', { x: 0, y: 0.85, z: -0.6 }));
     osc.start(now);
     osc.stop(now + 0.6);
   }
@@ -535,7 +599,7 @@ export class StethoscopeAudio {
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
 
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this._getSpatialNode('telemetry_monitor', { x: -0.95, y: 1.55, z: 0.4 }));
       osc.start(now);
       osc.stop(now + 0.050);
     };
@@ -625,7 +689,7 @@ export class StethoscopeAudio {
 
     noise.connect(filter);
     filter.connect(this.o2Gain);
-    this.o2Gain.connect(this.masterGain);
+    this.o2Gain.connect(this._getSpatialNode('o2_flowmeter', { x: -1.6, y: 1.85, z: -0.7 }));
     noise.start(now);
     this.o2Source = noise;
   }
@@ -635,6 +699,259 @@ export class StethoscopeAudio {
       try { this.o2Source.stop(); } catch { /* ignore */ }
       this.o2Source = null;
     }
+  }
+
+  // --------------------------------------------------------------------------
+  // PROCEDURAL MEDICATION & TRIAGE SOUND EFFECTS
+  // --------------------------------------------------------------------------
+
+  playSyringeInjection() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('mayo_stand', { x: 0.85, y: 1.05, z: 0.25 });
+
+    // Plunger rubber click
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(800, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.04);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.connect(g);
+    g.connect(spatialTarget);
+    osc.start(now);
+    osc.stop(now + 0.05);
+
+    // Subtle fluid rush
+    const bSize = Math.floor(ctx.sampleRate * 0.25);
+    const buf = ctx.createBuffer(1, bSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bSize; i++) data[i] = (Math.random() * 2 - 1) * 0.03;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(1200, now + 0.02);
+    const fg = ctx.createGain();
+    fg.gain.setValueAtTime(0.08, now + 0.02);
+    fg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    src.connect(f);
+    f.connect(fg);
+    fg.connect(spatialTarget);
+    src.start(now + 0.02);
+  }
+
+  playIvFluidFlow() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('iv_pump', { x: 0.9, y: 1.35, z: -0.6 });
+
+    // Double infusion pump calibration chime
+    [now, now + 0.12].forEach((t, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(i === 0 ? 1046.5 : 1318.5, t); // C6 - E6
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      osc.connect(g);
+      g.connect(spatialTarget);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    });
+  }
+
+  playAbcdeConsoleBeep(isPositive = true) {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('abcde_station', { x: -1.45, y: 1.1, z: 0.35 });
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    if (isPositive) {
+      osc.frequency.setValueAtTime(659.25, now); // E5
+      osc.frequency.setValueAtTime(880.0, now + 0.06); // A5
+    } else {
+      osc.frequency.setValueAtTime(440.0, now);
+      osc.frequency.setValueAtTime(349.23, now + 0.08);
+    }
+    g.gain.setValueAtTime(0.10, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(spatialTarget);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  // --------------------------------------------------------------------------
+  // PROCEDURAL RESUSCITATION SKILLS & CLINICAL MINI-ACTIONS
+  // --------------------------------------------------------------------------
+
+  // Elastic rubber tourniquet snap / tension release
+  playTourniquetSnap() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('patient', { x: 0.45, y: 0.95, z: -0.85 });
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(380, now);
+    osc.frequency.exponentialRampToValueAtTime(85, now + 0.05);
+
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+    osc.connect(g);
+    g.connect(spatialTarget);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  // 2% Chlorhexidine in 70% IPA antiseptic friction swab (rhythmic friction scrub)
+  playChlorhexidineSwab() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('patient', { x: 0.45, y: 0.95, z: -0.85 });
+
+    [0, 0.12, 0.24].forEach((offset) => {
+      const t = now + offset;
+      const bSize = Math.floor(ctx.sampleRate * 0.08);
+      const buf = ctx.createBuffer(1, bSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bSize; i++) data[i] = (Math.random() * 2 - 1) * 0.04;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(2200, t);
+      f.Q.setValueAtTime(1.5, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.06, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+
+      src.connect(f);
+      f.connect(g);
+      g.connect(spatialTarget);
+      src.start(t);
+    });
+  }
+
+  // 20G IV Cannula sharp pop through vein wall + rapid blood flashback rush
+  playIvFlashback() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('patient', { x: 0.45, y: 0.95, z: -0.85 });
+
+    // Sharp stylet entry pop (480 Hz -> 140 Hz)
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(480, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.04);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.connect(g);
+    g.connect(spatialTarget);
+    osc.start(now);
+    osc.stop(now + 0.05);
+
+    // Blood filling flash chamber (whoosh)
+    const bSize = Math.floor(ctx.sampleRate * 0.18);
+    const buf = ctx.createBuffer(1, bSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bSize; i++) data[i] = (Math.random() * 2 - 1) * 0.05;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(750, now + 0.03);
+    const fg = ctx.createGain();
+    fg.gain.setValueAtTime(0.09, now + 0.03);
+    fg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+    src.connect(f);
+    f.connect(fg);
+    fg.connect(spatialTarget);
+    src.start(now + 0.03);
+  }
+
+  // Bag-Valve-Mask (BVM) positive pressure ventilation squeeze + duckbill valve chirp
+  playBvmSqueeze() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('patient', { x: 0, y: 1.15, z: -1.2 });
+
+    // Silicone bag compression air rush
+    const bSize = Math.floor(ctx.sampleRate * 0.55);
+    const buf = ctx.createBuffer(1, bSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bSize; i++) data[i] = (Math.random() * 2 - 1) * 0.06;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(540, now);
+    f.frequency.linearRampToValueAtTime(320, now + 0.5);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.12, now + 0.2);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+
+    src.connect(f);
+    f.connect(g);
+    g.connect(spatialTarget);
+    src.start(now);
+
+    // Non-rebreathing duckbill valve click
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(450, now + 0.24);
+    og.gain.setValueAtTime(0.05, now + 0.18);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(og);
+    og.connect(spatialTarget);
+    osc.start(now + 0.18);
+    osc.stop(now + 0.26);
+  }
+
+  // Precordial/limb ECG electrode tactile snap onto silver/silver-chloride stud
+  playEcgElectrodeSnap() {
+    this._init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const spatialTarget = this._getSpatialNode('patient', { x: 0, y: 1.05, z: -0.9 });
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1450, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.025);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    osc.connect(g);
+    g.connect(spatialTarget);
+    osc.start(now);
+    osc.stop(now + 0.035);
   }
 
 }

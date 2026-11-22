@@ -2,6 +2,17 @@
   "scenario_id": "respiratory-severe-001-sim",
   "case_id": "respiratory-severe-001",
   "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Physiology parameters below are placeholders for faculty to confirm or replace. Do not use for assessment until approved.",
+  "patient": {
+    "allergies": [
+      {
+        "substance": "penicillin",
+        "classes": ["penicillin"],
+        "reaction": "itchy red skin rash after amoxicillin in adolescence",
+        "source": "wristband and patient history",
+        "review_status": "DRAFT - allergy entry authored by engineering for rule-mechanism testing; requires clinical review"
+      }
+    ]
+  },
   "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
   "baseline": {"spo2": 88, "rr": 32, "hr": 124, "sbp": 92, "dbp": 58, "temp": 39.1},
   "deterioration": [
@@ -18,22 +29,70 @@
       }
     },
     "escalate": {"label": "Call senior help / escalate", "response_by_stage": null},
-    "monitoring": {"label": "Apply continuous monitoring", "response_by_stage": null}
+    "monitoring": {"label": "Apply continuous monitoring", "response_by_stage": null},
+    "fluids": {
+      "label": "Administer IV 0.9% Sodium Chloride 500 mL crystalloid bolus",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 12, "dbp_delta": 8, "hr_delta": -8}
+    },
+    "antibiotics": {
+      "label": "Administer empiric IV antibiotics per sepsis/CAP guideline",
+      "allergy_sensitive_classes": ["penicillin"],
+      "unspecified_agent_policy": "block_if_allergic",
+      "response_by_stage": null,
+      "effects": {"temp_delta": -0.6, "hr_delta": -4}
+    },
+    "antipyretics": {
+      "label": "Administer IV/PO Paracetamol 1g for pyrexia and pleuritic pain",
+      "response_by_stage": null,
+      "effects": {"temp_delta": -0.8}
+    }
   },
   "measures": {
     "spo2": "Oxygen saturation",
     "rr": "Respiratory rate",
     "hr": "Pulse",
     "bp": "Blood pressure",
-    "temp": "Temperature"
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
   },
   "findings": {
     "inspect:general": "Adult man sitting upright, visibly breathless, speaking in short phrases. Looks very unwell and exhausted; alert.",
-    "inspect:respiratory_effort": "Visibly breathless, able to say only a few words before needing to breathe.",
-    "auscultate:right_lower": "Crackles over the right lower chest.",
+    "inspect:respiratory_effort": "Visibly breathless, able to say only a few words before needing to breathe. Accessory muscle use (sternocleidomastoid tensing) with reduced right lower chest expansion.",
+    "inspect:jvp": "Neck & JVP: Jugular venous pressure ~3 cm above sternal angle at 45°. Carotid pulse rapid and bounding.",
+    "inspect:hands": "Hands & Periphery: Warm and diaphoretic, mild peripheral duskiness prior to oxygen, no clubbing or splinter hemorrhages.",
+    "inspect:wristband": "Patient Identification Band: Confirmed SMITH, JOHN · Age 48 · Allergy Alert: PENICILLIN (rash).",
+    "inspect:iv": "Intravenous Access: 20G pink cannula in right hand dorsum is patent, clean transparent dressing in situ.",
+    "inspect:burn": "Skin Inspection: No thermal burns or airway soot present in this respiratory scenario.",
+    "inspect:wound": "Trauma Inspection: No external traumatic lacerations or contusions.",
+    "inspect:emesis": "Bedside Basin: Small amount of mucopurulent sputum; no frank haemoptysis or bilious vomitus.",
+    "auscultate:right_lower": "Crackles over the right lower chest (coarse inspiratory crepitations and bronchial breath sounds consistent with consolidation).",
     "auscultate:right_upper": "No additional abnormal finding is configured for this region in this draft case.",
+    "auscultate:right_middle": "Vesicular breath sounds; no wheezing or pleural rub.",
     "auscultate:left_upper": "No additional abnormal finding is configured for this region in this draft case.",
-    "auscultate:left_lower": "No additional abnormal finding is configured for this region in this draft case."
+    "auscultate:left_lower": "No additional abnormal finding is configured for this region in this draft case.",
+    "auscultate:post_right_base": "Posterior Right Base: Marked coarse late-inspiratory crepitations and increased vocal resonance (bronchophony).",
+    "auscultate:post_left_base": "Posterior Left Base: Normal vesicular breath sounds.",
+    "auscultate:post_interscapular": "Interscapular Region: Bronchovesicular breath sounds without stridor or wheeze.",
+    "auscultate:aortic": "Aortic Area (2nd R ICS, Sternal Edge): Crisp S1, normal S2, tachycardic rhythm. No ejection systolic murmur.",
+    "auscultate:pulmonic": "Pulmonic Area (2nd L ICS, Sternal Edge): Normal S1 and physiological splitting of S2.",
+    "auscultate:erbs": "Erb's Point (3rd L ICS, Sternal Edge): Dual heart sounds; no diastolic murmur.",
+    "auscultate:tricuspid": "Tricuspid Area (4th L Lower Sternal Border): Normal S1 and S2; no gallop rhythm.",
+    "auscultate:mitral": "Mitral Apex (5th L ICS, Mid-Clavicular Line): Tachycardic S1/S2 at 124 bpm; no pansystolic murmur.",
+    "palpate:radial": "Right Radial Pulse: Tachycardic at 124/min, bounding pulse volume, regular rhythm.",
+    "palpate:carotid": "Carotid Pulse: Rapid, regular central arterial upstroke without bruits.",
+    "palpate:temperature": "Tactile Core Temperature (Forehead): Marked pyrexia (39.1 °C); skin is hot to touch with diaphoresis.",
+    "palpate:pupils": "Pupillary Light Reflex: Bilateral 4 mm equal and reactive pupils constricting briskly to 2 mm under penlight stimulus.",
+    "palpate:trachea": "Tracheal Palpation: Trachea is central in the suprasternal notch; no tracheal deviation.",
+    "palpate:edema": "Pre-Tibial Palpation: Minimal dependent trace edema; calves soft and non-tender.",
+    "palpate:abdomen": "Abdominal Palpation: Soft abdomen with mild right upper quadrant tenderness referred from right lower lobe pleurisy; no peritonism.",
+    "test:crt": "Capillary Refill Time (CRT): Blanched nailbed refills in 2.2 seconds (borderline peripheral perfusion).",
+    "tool:ultrasound": "Bedside eFAST / Thoracic Ultrasound: Right lower zone B-lines and shred sign consistent with consolidation; no large pleural effusion or pericardial fluid.",
+    "tool:ctg": "Cardiotocography (CTG): Not indicated for an adult male patient.",
+    "tool:pacs": "PACS Diagnostic Station: Chest X-ray demonstrates right lower-zone air-space opacity with air bronchograms; no pneumothorax.",
+    "tool:wall_diagnostic": "Wall Diagnostic Set: Pharynx mildly erythematous; tympanic membranes intact bilaterally.",
+    "tool:mayo_stand": "Mayo Procedure Stand: Sterile thoracentesis and airway rescue tray on standby.",
+    "tool:infant_warmer": "Neonatal Radiant Warmer: Standby mode (not applicable to adult patient)."
   },
   "rules": [
     {"id": "late-oxygen", "type": "action_after_minutes", "action": "oxygen", "minutes": 6, "text": "Oxygen was not started within 6 simulated minutes for a hypoxaemic patient."},
@@ -41,4 +100,3 @@
     {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior help was never called for an unstable patient."}
   ]
 }
-

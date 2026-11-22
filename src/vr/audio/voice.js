@@ -49,9 +49,14 @@ export class VoiceController {
     });
   }
 
-  async respond(text, phenotype = 'black-male') {
+  async respond(text, phenotype = 'black-male', { onStart, onEnd } = {}) {
     this._set('responding');
-    try { await this.speak(text, phenotype); } catch { /* captions remain visible */ }
+    try { await this.speak(text, phenotype, { onStart, onEnd }); } catch { /* captions remain visible */ }
+    if (this.state === 'responding') this._set('idle');
+  }
+  async speakStaffMember(text, role = 'nurse', { onStart, onEnd } = {}) {
+    this._set('responding');
+    try { await speakRole(text, role, { onStart, onEnd }); } catch { /* captions remain visible */ }
     if (this.state === 'responding') this._set('idle');
   }
   idle() { this._set('idle'); }
@@ -59,9 +64,14 @@ export class VoiceController {
 }
 
 function defaultStream() { return navigator.mediaDevices.getUserMedia({ audio: true }); }
-export function defaultSpeak(text, phenotype = 'black-male') {
+
+export function defaultSpeak(text, phenotype = 'black-male', { onStart, onEnd } = {}) {
   return new Promise((resolve) => {
-    if (!globalThis.speechSynthesis) return resolve();
+    if (!globalThis.speechSynthesis) {
+      onStart?.();
+      setTimeout(() => { onEnd?.(); resolve(); }, 1200);
+      return;
+    }
 
     // Clean text of non-spoken stage directions like *Takes deep breath*
     const spokenText = text.replace(/\*[^\*]+\*/g, '').trim() || text;
@@ -92,7 +102,58 @@ export function defaultSpeak(text, phenotype = 'black-male') {
       u.voice = selectedVoice;
     }
 
-    u.onend = u.onerror = () => resolve();
+    u.onstart = () => { onStart?.(); };
+    u.onend = u.onerror = () => { onEnd?.(); resolve(); };
+    globalThis.speechSynthesis.cancel();
+    globalThis.speechSynthesis.speak(u);
+  });
+}
+
+/**
+ * Spoken communication for clinical staff members (Nurse Amina, Dr. David, Dr. Eleanor Vance)
+ */
+export function speakRole(text, role = 'nurse', { onStart, onEnd } = {}) {
+  return new Promise((resolve) => {
+    if (!globalThis.speechSynthesis) {
+      onStart?.();
+      setTimeout(() => { onEnd?.(); resolve(); }, 1200);
+      return;
+    }
+
+    const spokenText = text.replace(/\*[^\*]+\*/g, '').replace(/[\(\)]/g, '').trim() || text;
+    const u = new SpeechSynthesisUtterance(spokenText);
+    u.lang = 'en-US';
+
+    const voices = globalThis.speechSynthesis.getVoices() || [];
+    let selectedVoice = null;
+
+    if (role === 'nurse') {
+      // Staff Nurse Amina: Crisp, supportive, clear female voice
+      selectedVoice = voices.find(v => v.lang.startsWith('en') && /jenny|zira|susan|hazel|female|samantha/i.test(v.name))
+        || voices.find(v => v.lang.startsWith('en') && !/david|mark|male/i.test(v.name));
+      u.pitch = 1.16;
+      u.rate = 0.98;
+    } else if (role === 'consultant') {
+      // Senior Consultant Dr. Eleanor Vance: Authoritative, steady, experienced tone
+      selectedVoice = voices.find(v => v.lang.startsWith('en') && /susan|hazel|victoria|samantha|female/i.test(v.name))
+        || voices.find(v => v.lang.startsWith('en') && !/david|junior/i.test(v.name));
+      u.pitch = 0.96;
+      u.rate = 0.92;
+    } else {
+      // Dr. David (Resident / Student Doctor): Focused, energetic medical tone
+      selectedVoice = voices.find(v => v.lang.startsWith('en') && /george|mark|ryan|natural|google uk english male/i.test(v.name))
+        || voices.find(v => v.lang.startsWith('en') && !/david/i.test(v.name))
+        || voices.find(v => v.lang.startsWith('en'));
+      u.pitch = 1.05;
+      u.rate = 0.95;
+    }
+
+    if (selectedVoice) {
+      u.voice = selectedVoice;
+    }
+
+    u.onstart = () => { onStart?.(); };
+    u.onend = u.onerror = () => { onEnd?.(); resolve(); };
     globalThis.speechSynthesis.cancel();
     globalThis.speechSynthesis.speak(u);
   });

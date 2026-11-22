@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { seedAuthenticatedSession } from './helpers';
 
 const cases = [
   { id: 'malaria-001', title: 'Fever and chills', specialty: 'Internal medicine', sex: 'adult woman', appearance: 'Fictional patient' },
@@ -10,7 +11,8 @@ const cases = [
 ];
 
 test('case library presents a deliberate mix of patient skin tones and patient groups', async ({ page }) => {
-  await page.route('**/api/cases', route => route.fulfill({
+  await seedAuthenticatedSession(page, 'medical_student');
+  await page.route('**/api/cases', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ cases }),
@@ -19,8 +21,8 @@ test('case library presents a deliberate mix of patient skin tones and patient g
   await page.goto('/');
   const portraits = page.locator('.case-card .case-emoji');
   await expect(portraits).toHaveCount(6);
-  const renderedPortraits = await portraits.evaluateAll(nodes =>
-    nodes.map(node => getComputedStyle(node, '::before').content)
+  const renderedPortraits = await portraits.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node, '::before').content)
   );
   expect(renderedPortraits).toEqual([
     '"👩🏻"', '"👨🏿"', '"👨🏽"', '"👩🏾"', '"🤰🏼"', '"🧒🏿"',

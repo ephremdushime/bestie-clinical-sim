@@ -1,0 +1,74 @@
+{
+  "archetype_id": "obstetric_emergency",
+  "title": "Severe Pre-Eclampsia & Eclampsia Risk",
+  "specialty": "Obstetrics / Maternal-Fetal Medicine",
+  "guidelines": ["WHO Recommendations on Pre-Eclampsia & Eclampsia", "ACOG Practice Bulletin No. 222"],
+  "pathophysiology": "Endothelial dysfunction, severe vasospasm, maternal end-organ ischaemia, and uteroplacental insufficiency.",
+  "demographics_supported": ["black-female", "white-female"],
+  "typical_age_range": [19, 41],
+  "baseline_vitals_rules": {
+    "temp": 36.8,
+    "hr": 106,
+    "rr": 22,
+    "sbp": 172,
+    "dbp": 114,
+    "spo2": 97
+  },
+  "facts": {
+    "onset": "I am 33 weeks pregnant and woke up with a blinding frontal headache and flashing lights in my vision.",
+    "symptoms": "My head is pounding, my vision is blurred, and I have sharp pain under my right ribs.",
+    "history": "This is my first pregnancy. I have no known drug allergies.",
+    "risk": "My face and hands swelled up rapidly over the last two days and fetal movements feel reduced today.",
+    "exam": "Severe maternal hypertension (172/114 mmHg), brisk patellar reflexes with 3 beats of ankle clonus, RUQ tenderness."
+  },
+  "investigations_template": {
+    "urine-protein": {
+      "name": "Spot Urine Protein-Creatinine Ratio & Dipstick",
+      "result": "3+ proteinuria on dipstick; urine protein:creatinine ratio 68 mg/mmol.",
+      "interpretation": "Significant proteinuria confirming pre-eclampsia in the context of severe gestational hypertension.",
+      "appropriate": true,
+      "why": "Quantify proteinuria as part of pre-eclampsia diagnostic workup without delaying antihypertensive therapy."
+    },
+    "fbc": {
+      "name": "Full Blood Count & Platelets",
+      "result": "Hb 10.6 g/dL; Platelets 94 x 10^9/L; WBC 10.8 x 10^9/L.",
+      "interpretation": "Maternal thrombocytopenia (< 100 x 10^9/L) indicating severe pre-eclampsia / evolving HELLP syndrome.",
+      "appropriate": true,
+      "why": "Screen for thrombocytopenia and microangiopathic haemolysis."
+    },
+    "lft-renal": {
+      "name": "Liver & Renal Function Panel",
+      "result": "AST 164 U/L; ALT 148 U/L; Creatinine 112 umol/L; Urate elevated.",
+      "interpretation": "Hepatic transaminitis and renal impairment indicating maternal end-organ involvement.",
+      "appropriate": true,
+      "why": "Assess hepatic and renal end-organ severity in severe pre-eclampsia."
+    },
+    "obstetric-ultrasound": {
+      "name": "Obstetric Ultrasound & Cardiotocography (CTG)",
+      "result": "Singleton fetus at 33 weeks; baseline FHR 145 bpm with normal variability; umbilical artery Doppler resistance mildly elevated.",
+      "interpretation": "Fetus currently compensated; continuous CTG monitoring and maternal stabilization required.",
+      "appropriate": true,
+      "why": "Simultaneous fetal wellbeing surveillance alongside maternal resuscitation."
+    },
+    "ct-head": {
+      "name": "CT Head",
+      "result": "Not indicated prior to maternal BP stabilization and Magnesium Sulfate loading unless focal neurological deficit persists.",
+      "interpretation": "Do not delay eclampsia prophylaxis and antihypertensive therapy for routine neuroimaging.",
+      "appropriate": false,
+      "why": "Immediate obstetric stabilization takes priority."
+    }
+  },
+  "expected_differentials": ["pre-eclampsia with severe features", "HELLP syndrome", "impending eclampsia", "acute fatty liver of pregnancy"],
+  "expected_actions": [
+    "Urgent Senior Obstetrician & Anaesthetic escalation",
+    "Administer IV Labetalol or Hydralazine / oral Nifedipine to lower BP safely below 160/110 mmHg",
+    "Administer IV Magnesium Sulfate 4 g loading dose then 1 g/hr infusion for seizure prophylaxis",
+    "Strict fluid restriction (80 mL/hr) to prevent pulmonary oedema",
+    "Continuous maternal vitals, patellar reflexes, urine output, and fetal CTG monitoring"
+  ],
+  "critical_errors": [
+    "Prescribing fetotoxic ACE inhibitors (e.g. Enalapril) in pregnancy",
+    "Administering rapid large-volume IV fluid boluses in severe pre-eclampsia (risk of pulmonary oedema)",
+    "Failing to administer Magnesium Sulfate eclampsia prophylaxis or escalate to Obstetrics"
+  ]
+}

@@ -20,15 +20,49 @@ export function createClinicalStaffMember({
   // 1. Realistic Procedural Anatomical Head
   const headGeo = new THREE.SphereGeometry(0.11, 24, 24);
   headGeo.scale(0.85, 1.15, 0.95);
-  const headTex = createPatientHeadTexture(phenotypeKey, { cyanosis: 0.0, diaphoresis: 0.0, eyesClosed: false });
+  const headTexData = createPatientHeadTexture(phenotypeKey, { cyanosis: 0.0, diaphoresis: 0.0, eyesClosed: false });
   const headMat = new THREE.MeshStandardMaterial({
-    map: headTex,
+    map: headTexData.tex,
     roughness: 0.55,
     metalness: 0.05,
   });
   const head = new THREE.Mesh(headGeo, headMat);
   head.position.y = 1.55;
   group.add(head);
+
+  // Articulated Lower Jaw for Speech Lip-Sync
+  const jawGeo = new THREE.BoxGeometry(0.08, 0.032, 0.065);
+  const jaw = new THREE.Mesh(jawGeo, headMat);
+  jaw.position.set(0, -0.07, 0.038);
+  head.add(jaw);
+
+  // Consultant Spectacles (Gold Wire Frames)
+  if (role === 'consultant') {
+    const glassesGroup = new THREE.Group();
+    const frameMat = mat(0xd4af37, 0.3, 0.9); // Brushed gold
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.1,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.45,
+    });
+    // Left & Right Lenses
+    [-0.035, 0.035].forEach((gx) => {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.002, 8, 16), frameMat);
+      rim.position.set(gx, 0.01, 0.095);
+      glassesGroup.add(rim);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.017, 16), lensMat);
+      lens.position.set(gx, 0.01, 0.095);
+      glassesGroup.add(lens);
+    });
+    // Bridge & Temples
+    const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0015, 0.018, 8), frameMat);
+    bridge.rotation.z = Math.PI / 2;
+    bridge.position.set(0, 0.014, 0.095);
+    glassesGroup.add(bridge);
+    head.add(glassesGroup);
+  }
 
   // Hair style geometry
   const hairM = mat(parseInt(pheno.hairColor.replace('#', '0x'), 16), 0.9, 0.05);
@@ -133,6 +167,29 @@ export function createClinicalStaffMember({
     group.add(fobWatch);
   }
 
+  // Clinical Stethoscope draped around neck (Consultant)
+  if (role === 'consultant') {
+    const stethCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.07, 1.40, -0.01),
+      new THREE.Vector3(-0.09, 1.35, 0.08),
+      new THREE.Vector3(-0.06, 1.20, 0.12),
+      new THREE.Vector3(0.00, 1.15, 0.13), // chest piece hangs
+      new THREE.Vector3(0.06, 1.20, 0.12),
+      new THREE.Vector3(0.09, 1.35, 0.08),
+      new THREE.Vector3(0.07, 1.40, -0.01),
+    ]);
+    const stethTube = new THREE.Mesh(
+      new THREE.TubeGeometry(stethCurve, 20, 0.005, 8, false),
+      mat(0x0f172a, 0.4, 0.2)
+    );
+    group.add(stethTube);
+
+    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.008, 16), mat(0xe2e8f0, 0.1, 0.95));
+    bell.rotation.x = Math.PI / 2;
+    bell.position.set(0, 1.14, 0.135);
+    group.add(bell);
+  }
+
   // 4. Arms & Hands
   [-0.23, 0.23].forEach((ax) => {
     // Upper arm in scrub sleeve
@@ -200,15 +257,62 @@ export function createClinicalStaffMember({
   };
   interactables.push(torso);
 
-  // Subtle natural idle breathing animation
+  // Subtle natural idle breathing animation & Active Head Gaze Tracking
   let breathPhase = Math.random() * Math.PI * 2;
-  const update = (delta = 0.016) => {
+  let isSpeaking = false;
+  let talkPhase = 0;
+  let currentHeadYaw = 0;
+  let targetHeadYaw = 0;
+  let currentHeadPitch = 0;
+  let targetHeadPitch = 0;
+
+  const setSpeaking = (speaking) => {
+    isSpeaking = !!speaking;
+    if (!isSpeaking) talkPhase = 0;
+  };
+
+  const tempVec = new THREE.Vector3();
+  const update = (delta = 0.016, playerPos = null) => {
     breathPhase += delta * 1.5;
     const dy = Math.sin(breathPhase) * 0.003;
     torso.scale.set(1 + dy * 2, 1 + dy, 1 + dy * 3);
     head.position.y = 1.55 + dy;
+
+    // Head orientation tracking: smoothly turn towards learner in the room
+    if (playerPos) {
+      group.worldToLocal(tempVec.copy(playerPos));
+      const dist = tempVec.length();
+      if (dist < 4.0) {
+        // Human cervical spine rotation limits (approx +/- 55 degrees)
+        const desiredYaw = Math.atan2(tempVec.x, tempVec.z);
+        targetHeadYaw = Math.max(-0.95, Math.min(0.95, desiredYaw));
+        const desiredPitch = -Math.atan2(tempVec.y - 1.55, Math.sqrt(tempVec.x * tempVec.x + tempVec.z * tempVec.z));
+        targetHeadPitch = Math.max(-0.4, Math.min(0.4, desiredPitch));
+      } else {
+        targetHeadYaw = 0;
+        targetHeadPitch = 0;
+      }
+    }
+
+    const lerpSpeed = isSpeaking ? 0.12 : 0.06;
+    currentHeadYaw += (targetHeadYaw - currentHeadYaw) * lerpSpeed;
+    currentHeadPitch += (targetHeadPitch - currentHeadPitch) * lerpSpeed;
+    head.rotation.y = currentHeadYaw;
+    head.rotation.x = currentHeadPitch;
+
+    // Speech Lip & Lower Jaw Articulation
+    if (isSpeaking) {
+      talkPhase += delta * 14;
+      const jawMotion = Math.abs(Math.sin(talkPhase)) * 0.022;
+      jaw.position.y = -0.07 - jawMotion;
+      jaw.rotation.x = jawMotion * 3.0;
+      head.rotation.x += Math.sin(talkPhase * 0.6) * 0.025; // Subtle speech head nod
+    } else {
+      jaw.position.y += (-0.07 - jaw.position.y) * 0.2;
+      jaw.rotation.x += (0 - jaw.rotation.x) * 0.2;
+    }
   };
 
-  return { group, head, update, name, role };
+  return { group, head, jaw, update, setSpeaking, name, role };
 }
 

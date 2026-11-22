@@ -1,0 +1,66 @@
+{
+  "scenario_id": "burn-001-sim",
+  "case_id": "burn-001",
+  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Fictional educational physiology parameters.",
+  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
+  "baseline": {"spo2": 95, "rr": 28, "hr": 118, "sbp": 104, "dbp": 66, "temp": 36.7},
+  "deterioration": [
+    {"stage": 1, "at_minute": 6, "label": "airway edema progressing", "vitals": {"spo2": 90, "rr": 32, "hr": 128, "sbp": 96, "dbp": 60}},
+    {"stage": 2, "at_minute": 12, "label": "critical inhalation compromise", "vitals": {"spo2": 82, "rr": 36, "hr": 138, "sbp": 88, "dbp": 54}}
+  ],
+  "interventions": {
+    "oxygen": {
+      "label": "Start high-flow 15L/min humidified 100% oxygen via non-rebreather mask",
+      "response_by_stage": {
+        "0": {"label": "improving", "vitals": {"spo2": 99, "rr": 22, "hr": 108}},
+        "1": {"label": "improving", "vitals": {"spo2": 97, "rr": 24, "hr": 114}},
+        "2": {"label": "partial response", "vitals": {"spo2": 92, "rr": 28, "hr": 122}}
+      }
+    },
+    "fluids": {
+      "label": "Initiate Parkland formula IV Hartmann's / Lactated Ringer's crystalloid resuscitation",
+      "response_by_stage": null,
+      "effects": {"sbp_delta": 10, "dbp_delta": 6, "hr_delta": -10}
+    },
+    "analgesia": {
+      "label": "Administer titrated IV Morphine analgesia for severe thermal burn pain",
+      "response_by_stage": null,
+      "effects": {"hr_delta": -8}
+    },
+    "escalate": {"label": "Call urgent anesthetic / senior airway and burn team help", "response_by_stage": null},
+    "monitoring": {"label": "Apply continuous monitoring and co-oximetry", "response_by_stage": null}
+  },
+  "measures": {
+    "spo2": "Oxygen saturation",
+    "rr": "Respiratory rate",
+    "hr": "Pulse",
+    "bp": "Blood pressure",
+    "temp": "Temperature",
+    "all": "Complete bedside vital signs"
+  },
+  "findings": {
+    "inspect:general": "Adult man with simulated partial-thickness burns to the right forearm and upper chest (~14% TBSA); soot is visible around the mouth and nares; hoarse voice.",
+    "inspect:respiratory_effort": "Tachypnoeic at 28/min with audible harsh upper airway sounds and brassy cough; carbonaceous sputum.",
+    "inspect:burn": "Burn Assessment: Erythematous blistering partial-thickness dermal burns over anterior chest and right forearm (~14% TBSA). Singed nasal vibrissae and perioral carbon soot.",
+    "inspect:jvp": "Neck Inspection: No neck circumferential eschar, but suprasternal indrawing noted.",
+    "inspect:hands": "Right forearm and dorsum of hand show tense fluid-filled blisters; radial pulse intact distally.",
+    "inspect:wristband": "Patient Identification Band: Confirmed VANCE, MICHAEL · Age 31 · NKDA.",
+    "inspect:iv": "Intravenous Access: Large-bore 16G cannula sited through unburned skin in left antecubital fossa.",
+    "auscultate:right_lower": "Vesicular breath sounds at bases with transmitted upper airway stridor.",
+    "auscultate:right_upper": "Transmitted inspiratory stridor from laryngeal edema.",
+    "auscultate:left_upper": "Transmitted upper airway stridor; no focal basal crepitations.",
+    "auscultate:left_lower": "Vesicular breath sounds.",
+    "auscultate:aortic": "Tachycardic S1 and S2 at 118/min.",
+    "auscultate:mitral": "Regular tachycardic heart sounds without murmur.",
+    "palpate:radial": "Radial Pulse: 118/min, regular; distal perfusion in burned right limb currently preserved.",
+    "palpate:temperature": "Core temperature 36.7 °C (prevent hypothermia during burn cooling).",
+    "palpate:pupils": "Pupils 4 mm equal and reactive to light.",
+    "palpate:trachea": "Trachea midline; laryngeal tenderness on gentle palpation.",
+    "test:crt": "Capillary Refill Time (CRT): 1.8 seconds in unburned digits.",
+    "tool:pacs": "PACS Station: Early chest X-ray shows no acute infiltrate; normal early CXR does not exclude inhalation injury."
+  },
+  "rules": [
+    {"id": "no-oxygen", "type": "action_missing", "action": "oxygen", "text": "High-flow oxygen was not started for suspected inhalation injury and carbon monoxide exposure."},
+    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Urgent senior airway/anesthetic help was not called for a burn patient with hoarseness and facial soot."}
+  ]
+}

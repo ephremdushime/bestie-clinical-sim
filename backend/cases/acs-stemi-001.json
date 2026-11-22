@@ -1,0 +1,90 @@
+{
+  "id": "acs-stemi-001",
+  "version": "1.0.0",
+  "title": "Acute crushing chest pain and diaphoresis",
+  "specialty": "Emergency medicine / Cardiology",
+  "level": "Clinical-year student",
+  "age": 58,
+  "sex": "adult man",
+  "phenotype": "black-male",
+  "appearance": "Adult man clutching his central chest, diaphoretic and anxious.",
+  "opening": "Doctor, I have had a heavy crushing pain in the center of my chest for the last hour. It goes into my left arm and jaw, and I feel sweaty and sick.",
+  "diagnosis": "Acute ST-elevation myocardial infarction (anterior STEMI; urgent reperfusion indicated)",
+  "vitals": {
+    "Temperature": "36.8 °C",
+    "Pulse": "106/min",
+    "Respiratory rate": "24/min",
+    "Blood pressure": "148/92 mmHg",
+    "SpO₂": "94% room air"
+  },
+  "facts": {
+    "onset": "The heavy central chest pain started suddenly one hour ago while walking up stairs and has not eased at rest.",
+    "symptoms": "Crushing retrosternal chest tightness radiating to the left shoulder, arm and jaw, with profuse sweating and nausea.",
+    "history": "I have hypertension and hyperlipidaemia. I take amlodipine 5mg and atorvastatin 20mg. No known drug allergies.",
+    "risk": "I smoked for 20 years and my father had a heart attack at age 55.",
+    "danger": "The pain is 9 out of 10 and I feel lightheaded and clammy.",
+    "exam": "Patient is diaphoretic with Levine sign; HR 106/min, BP 148/92 mmHg, soft S4 gallop at apex, fine bibasal crepitations."
+  },
+  "investigations": {
+    "ecg-12lead": {
+      "name": "12-Lead Electrocardiogram (ECG)",
+      "result": "Sinus tachycardia at 106 bpm; 4 mm convex ST-segment elevation in leads V1-V4 with reciprocal ST depression in II, III and aVF.",
+      "interpretation": "Diagnostic of acute anterior ST-elevation myocardial infarction (STEMI) in the LAD territory; activate Primary PCI / reperfusion immediately.",
+      "appropriate": true,
+      "why": "Mandatory within 10 minutes of arrival in any patient with acute chest pain."
+    },
+    "troponin": {
+      "name": "High-sensitivity Cardiac Troponin I",
+      "result": "hs-cTnI elevated at 480 ng/L (reference < 14 ng/L); repeat serial sample planned.",
+      "interpretation": "Confirms acute myocardial necrosis; do not wait for troponin results before activating reperfusion when STEMI is evident on ECG.",
+      "appropriate": true,
+      "why": "Biochemical confirmation of myocardial injury."
+    },
+    "chest-xray": {
+      "name": "Portable Chest X-ray",
+      "result": "Normal mediastinal width; mild upper-lobe pulmonary venous congestion; no pneumothorax.",
+      "interpretation": "Excludes pneumothorax and gross aortic widening; must not delay catheterization lab transfer.",
+      "appropriate": true,
+      "why": "Portable bedside assessment of cardiopulmonary status."
+    },
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "Hb 14.2 g/dL; WBC 11.4 ×10⁹/L; platelets 255 ×10⁹/L.",
+      "interpretation": "Baseline haemoglobin and platelet count prior to dual antiplatelet and anticoagulation therapy.",
+      "appropriate": true,
+      "why": "Baseline haematology before antithrombotic loading."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Creatinine 96 µmol/L; eGFR 74 mL/min; potassium 4.1 mmol/L; sodium 139 mmol/L.",
+      "interpretation": "Preserved renal function and normal potassium prior to contrast angiography.",
+      "appropriate": true,
+      "why": "Baseline renal function and electrolytes."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not indicated; no neurological deficit or head trauma.",
+      "interpretation": "Unnecessary neuroimaging delays time-critical myocardial reperfusion.",
+      "appropriate": false,
+      "why": "No neurological indication."
+    }
+  },
+  "expected_differentials": [
+    "acute ST-elevation myocardial infarction (STEMI)",
+    "unstable angina / NSTEMI",
+    "acute aortic dissection",
+    "pulmonary embolism"
+  ],
+  "expected_actions": [
+    "immediate 12-lead ECG within 10 minutes",
+    "continuous cardiac monitoring and defibrillator readiness",
+    "Aspirin 300 mg chewed STAT and P2Y12 loading per protocol",
+    "sublingual nitrates and titrated IV opioid analgesia with antiemetic",
+    "urgent Cardiology / Primary PCI reperfusion activation"
+  ],
+  "critical_errors": [
+    "delaying 12-lead ECG or reperfusion while waiting for troponin",
+    "failing to administer antiplatelet loading (Aspirin)",
+    "failing to escalate urgently to Cardiology for STEMI"
+  ]
+}

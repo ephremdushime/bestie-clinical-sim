@@ -1,0 +1,83 @@
+{
+  "id": "peds-dehydration-001",
+  "version": "1.0.0",
+  "title": "Infant with profuse diarrhoea and lethargy",
+  "specialty": "Pediatrics / Emergency medicine",
+  "level": "Clinical-year student",
+  "age": 1,
+  "sex": "child, accompanied by caregiver",
+  "phenotype": "black-female",
+  "appearance": "14-month-old infant lying limply in caregiver arms, lethargic with sunken eyes.",
+  "opening": "My baby has had watery diarrhoea and vomiting for two days. Today she is very floppy, her eyes look sunken, and she is too weak to drink.",
+  "diagnosis": "Severe dehydration secondary to acute gastroenteritis (WHO Plan C IV resuscitation indicated)",
+  "vitals": {
+    "Temperature": "38.1 °C",
+    "Pulse": "162/min",
+    "Respiratory rate": "42/min",
+    "Blood pressure": "78/48 mmHg",
+    "SpO₂": "96% room air"
+  },
+  "facts": {
+    "onset": "Frequent watery stools (8-10 times/day) and vomiting started two days ago; lethargy developed this morning.",
+    "symptoms": "Profuse non-bloody watery diarrhoea, vomiting, absent tears when crying, no wet nappies for 10 hours.",
+    "history": "14-month-old girl (weight 9.5 kg). Up to date with infant immunizations. No known drug allergies.",
+    "risk": "Lethargic, unable to drink, sunken eyes, and skin pinch goes back very slowly (> 2 seconds).",
+    "danger": "WHO danger signs present: lethargy, inability to drink, prolonged CRT (4s) and hypoglycaemia risk.",
+    "exam": "Lethargic infant, sunken eyes, dry oral mucosa, skin pinch > 2 seconds, CRT 4 seconds, weak rapid peripheral pulses (162/min), no bipedal oedema."
+  },
+  "investigations": {
+    "glucose": {
+      "name": "Blood glucose",
+      "result": "Capillary blood glucose 2.9 mmol/L (paediatric hypoglycaemia < 3.0 mmol/L).",
+      "interpretation": "Critical paediatric hypoglycaemia complicating severe gastroenteritis/dehydration; requires immediate IV 10% Dextrose bolus.",
+      "appropriate": true,
+      "why": "Mandatory bedside check in any lethargic or severely dehydrated child."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Sodium 133 mmol/L; potassium 3.4 mmol/L; urea 9.6 mmol/L; creatinine 62 µmol/L; bicarbonate 13 mmol/L.",
+      "interpretation": "Isotonic dehydration with mild hypokalaemia and metabolic acidosis from bicarbonate loss in stool.",
+      "appropriate": true,
+      "why": "Assess electrolyte derangement and renal perfusion."
+    },
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "Hb 12.6 g/dL; WBC 11.2 ×10⁹/L; platelets 310 ×10⁹/L.",
+      "interpretation": "Mild haemoconcentration; no severe leukocytosis.",
+      "appropriate": true,
+      "why": "Baseline haematology."
+    },
+    "stool-microscopy": {
+      "name": "Stool microscopy, culture & rotavirus antigen",
+      "result": "Rotavirus antigen positive; no leukocytes, ova, cysts or trophozoites identified.",
+      "interpretation": "Viral gastroenteritis (rotavirus); routine antimicrobials are not indicated—focus on fluid/electrolyte resuscitation and oral zinc.",
+      "appropriate": true,
+      "why": "Identify etiology and confirm absence of bacterial dysentery."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not indicated; lethargy is secondary to hypovolaemic shock and hypoglycaemia.",
+      "interpretation": "Correct shock and hypoglycaemia immediately rather than ordering cranial CT.",
+      "appropriate": false,
+      "why": "No head trauma or focal neurological signs."
+    }
+  },
+  "expected_differentials": [
+    "severe dehydration secondary to acute viral gastroenteritis",
+    "hypovolaemic shock with hypoglycaemia",
+    "bacterial dysentery / sepsis",
+    "intussusception"
+  ],
+  "expected_actions": [
+    "assess WHO dehydration classification and paediatric danger signs",
+    "check blood glucose immediately and treat hypoglycaemia with IV 10% Dextrose",
+    "administer WHO Plan C IV Ringer Lactate resuscitation (30 mL/kg then 70 mL/kg)",
+    "reassess hydration status, pulse, CRT and urine output frequently",
+    "transition to ORS + oral Zinc supplementation once alert and able to drink"
+  ],
+  "critical_errors": [
+    "failing to check and correct paediatric hypoglycaemia",
+    "using oral rehydration alone in a lethargic child with severe dehydration/shock (requires IV Plan C)",
+    "prescribing unnecessary anti-motility drugs or unindicated antibiotics in viral diarrhoea"
+  ]
+}

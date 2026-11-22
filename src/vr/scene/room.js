@@ -18,6 +18,8 @@ import {
   createRealisticInfantWarmer,
   createRealisticPacsWorkstation,
   createRealisticProcedureMayoStand,
+  createBedsideAbcdeStation,
+  createEmergencyMedicationTray,
 } from './hospitalTools.js';
 import { createClinicalStaffMember } from './clinicalStaff.js';
 import { loadHospitalAsset } from './assetLoader.js';
@@ -742,7 +744,18 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   interactables.push(therm);
   root.add(therm);
 
-  // 11. INTERPROFESSIONAL AI CLINICAL STAFF MEMBERS
+  // 11. EMERGENCY BEDSIDE MEDICATION TRAY & DRUG AMPOULES
+  const medTray = createEmergencyMedicationTray({ interactables });
+  medTray.group.position.set(-0.95, 0.88, -0.85);
+  root.add(medTray.group);
+
+  // 12. MOBILE BEDSIDE ABCDE PRIMARY SURVEY WORKSTATION
+  const abcdeStation = createBedsideAbcdeStation({ interactables });
+  abcdeStation.group.position.set(-1.45, 0, 0.35);
+  abcdeStation.group.rotation.y = Math.PI / 4.2;
+  root.add(abcdeStation.group);
+
+  // 13. INTERPROFESSIONAL AI CLINICAL STAFF MEMBERS
   const nurse = createClinicalStaffMember({
     role: 'nurse',
     phenotypeKey: 'black-female',
@@ -765,10 +778,21 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   root.add(studentPeer.group);
   staffMembers.push(studentPeer);
 
-  const update = (delta = 0.016) => {
-    staffMembers.forEach(s => s.update(delta));
+  const consultant = createClinicalStaffMember({
+    role: 'consultant',
+    phenotypeKey: 'white-female',
+    name: 'Dr. Eleanor Vance (Senior Consultant)',
+    interactables,
+  });
+  consultant.group.position.set(0.95, 0, 0.45);
+  consultant.group.rotation.y = -Math.PI * 0.72;
+  root.add(consultant.group);
+  staffMembers.push(consultant);
+
+  const update = (delta = 0.016, playerPos = null) => {
+    staffMembers.forEach(s => s.update(delta, playerPos));
   };
 
-  return { root, patient, monitor, interactables, screen, staffMembers, update, bed, backPlatform };
+  return { root, patient, monitor, interactables, screen, staffMembers, nurse, studentPeer, consultant, abcdeStation, medTray, update, bed, backPlatform };
 }
 

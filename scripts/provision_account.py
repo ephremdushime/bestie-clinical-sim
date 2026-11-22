@@ -19,7 +19,7 @@ BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
 import main  # initializes the configured simulation and identity schema
-from identity import PASSWORD_ITERATIONS, _password_record, create_user, init_identity_schema, write_audit_event
+from identity import ALLOWED_ROLES, INSTITUTION_SCOPED_ROLES, PASSWORD_ITERATIONS, _password_record, create_user, init_identity_schema, write_audit_event
 
 
 def parse_args() -> argparse.Namespace:
@@ -28,7 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reset-password", action="store_true",
                         help="Reset an existing account password from this trusted server shell.")
     parser.add_argument("--display-name", help="Human-readable account name.")
-    parser.add_argument("--role", choices=("platform_admin", "institution_admin", "educator", "learner"))
+    parser.add_argument("--role", choices=tuple(sorted(ALLOWED_ROLES)))
     parser.add_argument("--institution-id", help="Existing institution ID for scoped accounts.")
     parser.add_argument("--create-institution", action="store_true",
                         help="Create the supplied institution before provisioning the account.")
@@ -50,7 +50,7 @@ def main_cli() -> int:
             raise SystemExit("Account creation requires --display-name and --role.")
         if args.create_institution and (not args.institution_id or not args.institution_name or not args.institution_name.strip()):
             raise SystemExit("Institution creation requires a non-empty --institution-id and --institution-name.")
-        if args.role in {"learner", "educator", "institution_admin"} and not args.institution_id:
+        if args.role in INSTITUTION_SCOPED_ROLES and not args.institution_id:
             raise SystemExit("Institution-scoped roles require --institution-id.")
         if args.role == "platform_admin" and args.institution_id:
             raise SystemExit("Platform administrators must not be assigned to an institution.")

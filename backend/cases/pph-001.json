@@ -1,0 +1,83 @@
+{
+  "id": "pph-001",
+  "version": "1.0.0",
+  "title": "Heavy vaginal bleeding after delivery",
+  "specialty": "Obstetrics / Emergency medicine",
+  "level": "Clinical-year student",
+  "age": 31,
+  "sex": "postpartum woman",
+  "phenotype": "black-female",
+  "appearance": "Postpartum woman pale, clammy and dizzy with active vaginal bleeding after delivery.",
+  "opening": "Doctor, I delivered my baby forty-five minutes ago, and now I am bleeding heavily and feel like I am going to faint.",
+  "diagnosis": "Primary postpartum haemorrhage (PPH) secondary to uterine atony with haemorrhagic shock",
+  "vitals": {
+    "Temperature": "36.5 °C",
+    "Pulse": "128/min",
+    "Respiratory rate": "26/min",
+    "Blood pressure": "84/52 mmHg",
+    "SpO₂": "93% room air"
+  },
+  "facts": {
+    "onset": "Heavy bright red vaginal bleeding began 30 minutes after spontaneous vaginal delivery of a 4.1 kg infant.",
+    "symptoms": "Soaked maternity pads with clots, dizziness, blurred vision, palpitations and cold clammy skin.",
+    "history": "Gravida 4 Para 4; prolonged second stage of labour; placenta delivered complete. No known drug allergies.",
+    "risk": "Multiparity, fetal macrosomia (4.1 kg), estimated blood loss 1,200 mL, Shock Index 1.52.",
+    "danger": "Haemodynamic instability (BP 84/52 mmHg, HR 128/min) with ongoing uterine bleeding.",
+    "exam": "Pale, diaphoretic, CRT 4s; abdominal palpation reveals a soft, boggy, uncontracted uterine fundus above the umbilicus; active vaginal bleeding."
+  },
+  "investigations": {
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "Hb 8.4 g/dL (pre-delivery 11.8 g/dL); platelets 142 ×10⁹/L; WBC 13.0 ×10⁹/L.",
+      "interpretation": "Acute haemoglobin drop reflecting major postpartum blood loss; transfuse based on clinical shock without waiting for repeat lab Hb.",
+      "appropriate": true,
+      "why": "Assess haemoglobin and platelet count in major obstetric haemorrhage."
+    },
+    "group-save-crossmatch": {
+      "name": "ABO/Rh Group, Screen & Emergency Crossmatch",
+      "result": "Blood group O Rhesus Positive; 4 units packed red blood cells and 4 units FFP issued under Major Obstetric Haemorrhage Protocol.",
+      "interpretation": "Emergency blood product support ready for transfusion.",
+      "appropriate": true,
+      "why": "Essential for blood transfusion in haemorrhagic shock."
+    },
+    "coagulation-screen": {
+      "name": "Coagulation profile (PT/INR, APTT, Fibrinogen)",
+      "result": "INR 1.2; APTT 34s; Fibrinogen 1.8 g/L (borderline low in postpartum state).",
+      "interpretation": "Early dilutional/consumptive hypofibrinogenaemia (< 2.0 g/L in PPH); administer Tranexamic Acid and FFP/cryoprecipitate per protocol.",
+      "appropriate": true,
+      "why": "Monitor for obstetric disseminated intravascular coagulation (DIC)."
+    },
+    "blood-gas": {
+      "name": "Blood gas and co-oximetry",
+      "result": "Venous/arterial blood gas: pH 7.31; PaCO2 32 mmHg; HCO3 16.0 mmol/L; lactate 4.6 mmol/L; base deficit -8 mmol/L.",
+      "interpretation": "Metabolic lactic acidosis from maternal hypoperfusion due to haemorrhagic shock.",
+      "appropriate": true,
+      "why": "Quantify maternal tissue hypoperfusion and shock severity."
+    },
+    "ct-chest": {
+      "name": "CT chest",
+      "result": "Not indicated during acute postpartum haemorrhage resuscitation.",
+      "interpretation": "Transferring an actively bleeding postpartum patient to CT is unsafe.",
+      "appropriate": false,
+      "why": "Immediate bedside obstetric haemorrhage control takes priority."
+    }
+  },
+  "expected_differentials": [
+    "uterine atony (Tone)",
+    "genital tract laceration / trauma (Trauma)",
+    "retained placental tissue (Tissue)",
+    "coagulopathy (Thrombin)"
+  ],
+  "expected_actions": [
+    "call for urgent senior obstetric/anaesthetic help and activate Major Obstetric Haemorrhage Protocol",
+    "ABCDE resuscitation: 15 L/min oxygen, 2 large-bore IV cannulae, warmed crystalloids and blood transfusion",
+    "immediate bimanual uterine massage and bladder catheterization",
+    "administer first-line uterotonic (IV Oxytocin) and second-line uterotonics if needed",
+    "administer IV Tranexamic Acid 1 g within 3 hours per WOMAN trial guideline"
+  ],
+  "critical_errors": [
+    "failing to perform uterine massage and administer Oxytocin immediately",
+    "delaying IV fluid/blood resuscitation and Tranexamic Acid in maternal haemorrhagic shock",
+    "failing to escalate to Senior Obstetrician and Anaesthetist"
+  ]
+}

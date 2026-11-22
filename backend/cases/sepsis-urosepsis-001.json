@@ -1,0 +1,97 @@
+{
+  "id": "sepsis-urosepsis-001",
+  "version": "1.0.0",
+  "title": "Rigors, flank pain and confusion in an older adult",
+  "specialty": "Sepsis and infectious disease / Internal medicine",
+  "level": "Clinical-year student",
+  "age": 68,
+  "sex": "adult woman",
+  "phenotype": "white-female",
+  "appearance": "Older woman, flushed, shivering with rigors and mildly confused.",
+  "opening": "I have had burning urine and pain in my left back for three days, doctor, and today I cannot stop shivering and feel very muddled and dizzy.",
+  "diagnosis": "Severe urosepsis / septic shock secondary to acute pyelonephritis (Sepsis Six pathway)",
+  "vitals": {
+    "Temperature": "39.4 °C",
+    "Pulse": "126/min",
+    "Respiratory rate": "28/min",
+    "Blood pressure": "86/50 mmHg",
+    "SpO₂": "92% room air"
+  },
+  "facts": {
+    "onset": "Dysuria and frequency started 3 days ago; left flank pain, violent rigors and acute confusion developed this morning.",
+    "symptoms": "Fever, violent shivering rigors, left loin pain, dysuria, nausea and new-onset disorientation.",
+    "history": "History of recurrent urinary tract infections and osteoarthritis. No known drug allergies.",
+    "risk": "Age 68, new acute confusion, hypotension (86/50 mmHg), tachypnoea (28/min) and high NEWS2 score.",
+    "danger": "Septic shock with end-organ hypoperfusion (confusion, hypotension, hyperlactataemia).",
+    "exam": "Febrile (39.4 °C), HR 126/min, BP 86/50 mmHg, RR 28/min, SpO₂ 92% RA, CRT 3.5s; marked left costovertebral angle tenderness and suprapubic tenderness."
+  },
+  "investigations": {
+    "blood-culture": {
+      "name": "Blood cultures",
+      "result": "Two sets of peripheral blood cultures collected prior to IV antimicrobials; Gram-negative rods (E. coli) flagged on preliminary report.",
+      "interpretation": "Bacteraemic urosepsis; administer empiric IV antimicrobials immediately after sampling.",
+      "appropriate": true,
+      "why": "Core component of the Sepsis Six pathway before antibiotics."
+    },
+    "urinalysis": {
+      "name": "Urinalysis and microscopy",
+      "result": "Positive leukocyte esterase (3+), positive nitrites, > 100 WBC/hpf and bacteriuria; urine culture sent.",
+      "interpretation": "Confirms urinary tract source of sepsis.",
+      "appropriate": true,
+      "why": "Identify urinary source and obtain culture sensitivities."
+    },
+    "blood-gas": {
+      "name": "Blood gas and co-oximetry",
+      "result": "Venous/arterial blood gas: pH 7.28; PaCO2 30 mmHg; HCO3 14.0 mmol/L; serum lactate 4.5 mmol/L.",
+      "interpretation": "Metabolic lactic acidosis with lactate > 4 mmol/L indicating septic shock and cellular dysoxia.",
+      "appropriate": true,
+      "why": "Measure serum lactate as part of the Sepsis Six bundle."
+    },
+    "fbc": {
+      "name": "Full blood count (FBC)",
+      "result": "WBC 22.4 ×10⁹/L with neutrophilia and left shift; Hb 12.1 g/dL; platelets 118 ×10⁹/L.",
+      "interpretation": "Marked leukocytosis and mild sepsis-associated thrombocytopenia.",
+      "appropriate": true,
+      "why": "Assess systemic inflammatory response and platelet count."
+    },
+    "renal-electrolytes": {
+      "name": "Renal function and electrolytes",
+      "result": "Creatinine 178 µmol/L (baseline 78 µmol/L); urea 13.6 mmol/L; sodium 134 mmol/L; potassium 4.7 mmol/L.",
+      "interpretation": "Acute kidney injury (AKI Stage 2) secondary to septic shock; avoid nephrotoxins (such as unadjusted gentamicin or NSAIDs).",
+      "appropriate": true,
+      "why": "Assess septic AKI and guide antimicrobial dosing."
+    },
+    "renal-ultrasound": {
+      "name": "Renal & Urinary Tract Ultrasound",
+      "result": "Enlarged oedematous left kidney consistent with acute pyelonephritis; no hydronephrosis or obstructing ureteric calculus.",
+      "interpretation": "Excludes infected obstructed system (pyonephrosis) that would require urgent urological decompression.",
+      "appropriate": true,
+      "why": "Rule out urinary tract obstruction in severe urosepsis."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not the immediate priority while patient is in hypotensive septic shock; confusion is consistent with sepsis-associated encephalopathy.",
+      "interpretation": "Resuscitate with the Sepsis Six bundle first; do not transfer an unstable hypotensive patient to CT.",
+      "appropriate": false,
+      "why": "Stabilize ABCs and septic shock before considering neuroimaging."
+    }
+  },
+  "expected_differentials": [
+    "severe urosepsis / septic shock (acute pyelonephritis)",
+    "infected obstructed ureteric calculus (pyonephrosis)",
+    "intra-abdominal sepsis",
+    "pneumonia with delirium"
+  ],
+  "expected_actions": [
+    "deliver Sepsis Six bundle within 1 hour: high-flow oxygen to target SpO2 >= 94%",
+    "take blood cultures and urine culture before antimicrobials without delaying treatment",
+    "administer broad-spectrum IV antimicrobials (e.g. Ceftriaxone) STAT",
+    "measure serum lactate and administer rapid IV crystalloid resuscitation (30 mL/kg)",
+    "monitor hourly urine output and escalate urgently to Senior Consultant / ICU"
+  ],
+  "critical_errors": [
+    "delaying IV antimicrobials and fluid resuscitation in septic shock",
+    "prescribing nephrotoxic drugs without renal adjustment in acute kidney injury",
+    "sending an unstable hypotensive patient to CT head before sepsis resuscitation"
+  ]
+}

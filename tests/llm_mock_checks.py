@@ -38,9 +38,21 @@ class FakeAsyncClient:
 main.LLM_BASE='https://mock-provider.invalid/v1'
 main.LLM_KEY='test-only-key'
 main.LLM_MODEL='mock-model'
+from identity import create_user, issue_session, init_identity_schema
+db=main.conn()
+init_identity_schema(db)
+db.execute("INSERT OR IGNORE INTO institutions(institution_id,name,created_at) VALUES(?,?,?)",('inst-llm','Mock University','2026-01-01T00:00:00+00:00'))
+c_uid=create_user(db,email='creator@mock.edu',display_name='Creator Educator',password='creator-long-password-123',role='educator',institution_id='inst-llm')
+r_uid=create_user(db,email='reviewer@mock.edu',display_name='Reviewer Educator',password='reviewer-long-password-123',role='educator',institution_id='inst-llm')
+a_uid=create_user(db,email='approver@mock.edu',display_name='Approver Educator',password='approver-long-password-123',role='educator',institution_id='inst-llm')
+c_hdr={'Authorization':f'Bearer {issue_session(db,c_uid)}'}
+r_hdr={'Authorization':f'Bearer {issue_session(db,r_uid)}'}
+a_hdr={'Authorization':f'Bearer {issue_session(db,a_uid)}'}
+db.commit(); db.close()
+
 client=TestClient(main.app)
 with patch.object(main.httpx, 'AsyncClient', FakeAsyncClient):
-    r=client.post('/api/educator/case-draft', json={
+    r=client.post('/api/educator/case-draft', headers=c_hdr, json={
         'topic':'Fever case', 'specialty':'Internal medicine', 'learner_level':'Clinical-year student',
         'learning_objectives':['Build a differential'], 'source_references':['https://example.org/educator-reviewed-reference'],
         'auto_retrieve':False
@@ -50,18 +62,22 @@ draft=r.json()
 assert draft['generation_mode'] == 'llm_with_evidence_retrieval', draft['generation_mode']
 assert draft['status'] == 'draft_requires_clinical_review'
 assert draft['case']['investigations']['malaria-rdt']['result'] == 'Positive in this fictional case'
-assert client.get('/api/cases').status_code == 200
-publish=client.post(f"/api/educator/case-drafts/{draft['draft_id']}/approve-and-publish", json={
-    'reviewer':'Test educator', 'review_notes':'Mock integration test only; not a clinical approval.'
+assert client.get('/api/cases', headers=c_hdr).status_code == 200
+review=client.post(f"/api/educator/case-drafts/{draft['draft_id']}/review", headers=r_hdr, json={
+    'reviewer':'Reviewer Educator', 'review_notes':'Independent review completed.'
+})
+assert review.status_code == 200, review.text
+publish=client.post(f"/api/educator/case-drafts/{draft['draft_id']}/approve-and-publish", headers=a_hdr, json={
+    'reviewer':'Approver Educator', 'review_notes':'Mock integration test only; not a clinical approval.'
 })
 assert publish.status_code == 200, publish.text
 case_id=publish.json()['case_id']
-assert any(c['id'] == case_id for c in client.get('/api/cases').json()['cases'])
+assert any(c['id'] == case_id for c in client.get('/api/cases', headers=c_hdr).json()['cases'])
 # Simulate backend restart: published cases are loaded from SQLite per request,
 # not copied into the global registry where institution-specific cases could leak.
 main=importlib.reload(main)
 with TestClient(main.app) as restarted_client:
-    restored = restarted_client.get('/api/cases')
+    restored = restarted_client.get('/api/cases', headers=c_hdr)
     assert restored.status_code == 200, restored.text
     assert any(c['id'] == case_id for c in restored.json()['cases']), 'Published case was not restored after restart'
 print('PASS: mocked LLM generation -> draft persistence -> educator attestation -> scoped case registry -> restart reload.')

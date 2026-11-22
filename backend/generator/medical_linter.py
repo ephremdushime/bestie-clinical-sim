@@ -9,24 +9,12 @@ import math
 import re
 from typing import Any
 
-# Dangerous drug interactions & contraindications
-CONTRAINDICATED_IN_PREGNANCY = {
-    'ace_inhibitors': ['enalapril', 'lisinopril', 'ramipril', 'captopril'],
-    'arbs': ['losartan', 'valsartan', 'candesartan'],
-    'fluoroquinolones': ['ciprofloxacin', 'levofloxacin', 'moxifloxacin'],
-    'tetracyclines': ['doxycycline', 'tetracycline'],
-    'statins': ['atorvastatin', 'simvastatin', 'rosuvastatin'],
-    'antimetabolites': ['methotrexate'],
-}
-
-NEPHROTOXIC_DRUGS = [
-    'gentamicin', 'amikacin', 'vancomycin', 'nsaid', 'ibuprofen',
-    'diclofenac', 'naproxen', 'amphotericin'
-]
-
-ALLERGY_CROSS_REACTIONS = {
-    'penicillin': ['amoxicillin', 'ampicillin', 'piperacillin', 'benzylpenicillin', 'co-amoxiclav', 'augmentin'],
-}
+import clinical_rules
+from clinical_rules import (
+    ALLERGY_CROSS_REACTIONS,
+    CONTRAINDICATED_IN_PREGNANCY,
+    NEPHROTOXIC_DRUGS,
+)
 
 
 def check_acid_base(ph: float, paco2_mmhg: float, hco3_mmol: float, tolerance: float = 0.06) -> tuple[bool, str]:
@@ -72,39 +60,8 @@ def check_hemodynamics(hr: int, sbp: int, dbp: int, diagnosis: str = '') -> tupl
 
 
 def check_contraindications(patient: dict, actions: list[str]) -> list[str]:
-    """Detect medical errors in simulated medications against patient comorbidities/status."""
-    flags = []
-    is_pregnant = ('pregnan' in str(patient.get('sex', '')).lower() or
-                   'pregnan' in str(patient.get('appearance', '')).lower())
-
-    allergies = str(patient.get('allergies', '')).lower() + ' ' + str(patient.get('facts', {}).get('history', '')).lower()
-    renal_impaired = ('renal' in str(patient.get('facts', {}).get('history', '')).lower() or
-                      'ckd' in str(patient.get('facts', {}).get('history', '')).lower() or
-                      'kidney' in str(patient.get('facts', {}).get('history', '')).lower())
-
-    for action in actions:
-        act_lower = action.lower()
-        # Pregnancy checks
-        if is_pregnant:
-            for drug_class, drugs in CONTRAINDICATED_IN_PREGNANCY.items():
-                for drug in drugs:
-                    if drug in act_lower:
-                        flags.append(f"Teratogenic risk: {drug} is contraindicated in pregnancy ({drug_class}).")
-
-        # Allergy checks
-        for allergen, drugs in ALLERGY_CROSS_REACTIONS.items():
-            if allergen in allergies and not any(term in allergies for term in ['no known', 'no allergy', 'nkda']):
-                for drug in drugs:
-                    if drug in act_lower:
-                        flags.append(f"Severe allergy alert: Patient is allergic to {allergen}; {drug} was prescribed.")
-
-        # Renal checks
-        if renal_impaired:
-            for nephro in NEPHROTOXIC_DRUGS:
-                if nephro in act_lower and not any(t in act_lower for t in ['dose adjust', 'renally adjusted', 'adjusted for egfr']):
-                    flags.append(f"Nephrotoxicity risk: {nephro} requires renal dose adjustment in impaired renal function.")
-
-    return flags
+    """Detect medical errors in simulated medications against patient comorbidities/status via clinical_rules."""
+    return clinical_rules.check_medication_contraindications(patient, actions)
 
 
 def lint_clinical_scenario(case: dict) -> tuple[bool, list[str]]:

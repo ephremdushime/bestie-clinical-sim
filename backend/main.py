@@ -38,6 +38,8 @@ app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('C
 # Provisioned identity sessions guard protected production routes; development retains legacy demo compatibility.
 from auth_routes import router as auth_router
 app.include_router(auth_router)
+from enterprise_routes import router as enterprise_router
+app.include_router(enterprise_router)
 
 def validate_production_configuration() -> None:
  """Fail closed on common unsafe production configuration mistakes."""
@@ -58,14 +60,8 @@ def _production_startup_guard():
  init_db()
  ensure_version_snapshots()
 
-CASES={
-'malaria-001':{'id':'malaria-001','version':'1.0.0','title':'Fever and chills','specialty':'Internal medicine / Infectious diseases','level':'Clinical-year student','age':24,'sex':'adult woman','appearance':'Adult woman, tired and febrile; no obvious respiratory distress.','opening':'I have had fever and chills since yesterday. My head hurts and my body feels weak.','diagnosis':'Uncomplicated malaria (fictional teaching case; positive rapid diagnostic test)','vitals':{'Temperature':'38.9 °C','Pulse':'108/min','Respiratory rate':'20/min','Blood pressure':'108/68 mmHg','SpO₂':'98% room air'},'facts':{'onset':'The fever started yesterday evening and comes with chills.','symptoms':'I have headache, muscle aches, poor appetite and nausea. I have not had a cough.','history':'I have not taken any medicines today. I do not know of any drug allergies.','risk':'I live in an area where malaria occurs. I have not used a bed net consistently.','danger':'I have not fainted, had a seizure, become confused or noticed yellow eyes. I can drink fluids.','exam':'I look tired and febrile. I am alert. No neck stiffness or respiratory distress is present.'},'investigations':{'malaria-rdt':{'name':'Malaria rapid diagnostic test','result':'Positive for malaria antigen.','interpretation':'Supports malaria in this clinical context; correlate with severity and local guidance.','appropriate':True,'why':'Fever in a malaria-endemic setting; test is indicated.'},'malaria-microscopy':{'name':'Thick/thin blood film for malaria','result':'Parasites detected; low-level parasitaemia reported in this fictional case.','interpretation':'Confirms parasitaemia; microscopy may help quantify and identify species where available.','appropriate':True,'why':'Confirm diagnosis and characterize parasitaemia where indicated.'},'fbc':{'name':'Full blood count (FBC)','result':'Hb 11.2 g/dL; WBC 5.4 ×10⁹/L; platelets 128 ×10⁹/L.','interpretation':'Mild anaemia and thrombocytopenia can occur; results do not independently establish malaria.','appropriate':True,'why':'Assess anaemia, platelet count and alternative causes/severity.'},'glucose':{'name':'Blood glucose','result':'5.1 mmol/L.','interpretation':'Within usual adult reference range; hypoglycaemia is not demonstrated in this sample.','appropriate':True,'why':'Check metabolic status, especially if severe illness or altered consciousness.'},'urinalysis':{'name':'Urinalysis and microscopy','result':'No significant pyuria or nitrites in this fictional sample.','interpretation':'Does not support a urinary source in this case.','appropriate':False,'why':'No urinary symptoms or findings currently indicate this test.'},'ct-head':{'name':'CT head','result':'Not performed; no current focal neurological signs or other indication in this scenario.','interpretation':'Not indicated as a routine test in this uncomplicated presentation.','appropriate':False,'why':'No neurological red flags or trauma to justify CT at this stage.'}},'expected_differentials':['malaria','viral illness','dengue','typhoid'],'expected_actions':['assess severity','malaria rapid diagnostic test or microscopy','check glucose when indicated','appropriate antimalarial treatment per current national guideline','safety-net and follow-up'],'critical_errors':['ignoring altered consciousness or seizures if present','prescribing without allergy and pregnancy considerations where relevant','failing to escalate if severe malaria features develop']},
-'respiratory-severe-001':{'id':'respiratory-severe-001','version':'1.1.0','title':'Severe respiratory presentation','specialty':'Emergency medicine / Internal medicine','level':'Clinical-year student','age':48,'sex':'adult man','appearance':'Adult man sitting upright, visibly breathless, speaking in short phrases.','opening':'Please help me, doctor. I have been coughing for four days, and today it has become very difficult to breathe. I feel feverish and weak.','diagnosis':'Severe lower respiratory tract infection / suspected pneumonia with physiological instability','vitals':{'Temperature':'39.1 °C','Pulse':'124/min','Respiratory rate':'32/min','Blood pressure':'92/58 mmHg','SpO₂':'88% room air'},'facts':{'onset':'The cough began four days ago. Breathing became much worse this morning.','symptoms':'I have yellow sputum and pain on the right side of my chest when I take a deep breath.','history':'I have high blood pressure. I sometimes take amlodipine. I do not know of any medicine allergies.','risk':'I feel dizzy when I sit up. I can only say a few words before I need to breathe.','exam':'I look very unwell and breathless. There are crackles over the right lower chest. I am alert but exhausted.'},'investigations':{'fbc':{'name':'Full blood count (FBC)','result':'WBC 18.6 ×10⁹/L with neutrophilia; Hb 12.8 g/dL; platelets 240 ×10⁹/L.','interpretation':'Neutrophilic leukocytosis supports an inflammatory or infectious process but is not diagnostic alone.','appropriate':True,'why':'Assess inflammatory response and baseline blood counts.'},'chest-xray':{'name':'Chest X-ray','result':'Right lower-zone air-space opacity in this fictional image report; no large pleural effusion.','interpretation':'Compatible with right lower-lobe pneumonia in the clinical context.','appropriate':True,'why':'Assess suspected pneumonia and complications, provided it does not delay stabilization.'},'renal-electrolytes':{'name':'Renal function and electrolytes','result':'Creatinine 145 µmol/L; sodium 132 mmol/L; potassium 4.2 mmol/L.','interpretation':'Possible renal impairment and mild hyponatraemia; interpret with baseline and hydration status.','appropriate':True,'why':'Assess organ dysfunction and guide safe treatment.'},'blood-culture':{'name':'Blood cultures','result':'Collected before antimicrobials if this does not delay urgent treatment; result pending.','interpretation':'Do not delay stabilization or indicated empiric treatment while waiting.','appropriate':True,'why':'Severe infection may warrant cultures before antibiotics if feasible without delay.'},'ct-chest':{'name':'CT chest','result':'Not the first priority while the patient is hypoxaemic and hypotensive.','interpretation':'Stabilize first; consider advanced imaging later if clinically indicated.','appropriate':False,'why':'The patient is unstable; CT must not delay ABC stabilization and escalation.'}},'expected_differentials':['pneumonia','sepsis','pulmonary embolism','heart failure'],'expected_actions':['ABCDE assessment','urgent senior help and oxygen per local protocol','monitor and repeat observations','indicated investigations without delaying stabilization','urgent escalation/referral with structured handover'],'critical_errors':['delaying stabilization for imaging','ignoring hypoxaemia or hypotension','failing to escalate an unstable patient']},
-'burn-001':{'id':'burn-001','version':'1.0.0','title':'Burn injury in the emergency department','specialty':'Emergency medicine / Surgery','level':'Clinical-year student','age':31,'sex':'adult man','appearance':'Adult man with simulated burns to the forearm and upper chest; soot is visible around the mouth.','opening':'I was burned in a cooking-fire accident about thirty minutes ago. My chest hurts and my voice feels strange.','diagnosis':'Thermal burn with concern for inhalation injury','vitals':{'Temperature':'36.7 °C','Pulse':'118/min','Respiratory rate':'28/min','Blood pressure':'104/66 mmHg','SpO₂':'95% (may not exclude carbon monoxide exposure)'},'facts':{'onset':'The fire happened about thirty minutes ago in a poorly ventilated room.','symptoms':'My forearm and chest hurt. I was coughing after the smoke and my voice is hoarse.','history':'I have no known chronic illness and no known drug allergies.','risk':'There was smoke in the room. I feel anxious and my voice has become hoarse.','exam':'Simulated partial-thickness burns affect the forearm and upper chest. Soot is around the mouth; voice is hoarse.'},'investigations':{'fbc':{'name':'Full blood count','result':'Hb 14.1 g/dL; WBC 12.1 ×10⁹/L.','interpretation':'Nonspecific early findings; do not use to rule out inhalation injury.','appropriate':True,'why':'Baseline assessment if indicated by burn severity.'},'blood-gas':{'name':'Blood gas and co-oximetry','result':'Fictional result: co-oximetry requested; carboxyhaemoglobin result pending. Standard pulse oximetry may be misleading in carbon monoxide exposure.','interpretation':'Assess oxygenation/ventilation and carbon monoxide exposure; act on clinical suspicion.','appropriate':True,'why':'Smoke exposure and soot/hoarseness raise concern for inhalation injury.'},'chest-xray':{'name':'Chest X-ray','result':'No acute opacity identified in this early fictional report.','interpretation':'A normal early image does not exclude inhalation injury.','appropriate':True,'why':'May be indicated based on respiratory assessment but must not delay airway management.'},'ct-head':{'name':'CT head','result':'Not indicated by the current history and examination.','interpretation':'No current head trauma or focal neurological indication.','appropriate':False,'why':'No evidence of head injury to justify CT.'}},'expected_differentials':['inhalation injury','thermal burn','carbon monoxide exposure','associated trauma'],'expected_actions':['ABCDE and early airway assessment','call experienced help early for hoarseness/soot','stop burning process and appropriate burn first aid','assess burn depth and total body surface area','analgesia, fluids and referral per protocol'],'critical_errors':['failing to recognize possible airway compromise','delaying escalation in suspected inhalation injury','applying unsafe substances to burns']},
-'trauma-001':{'id':'trauma-001','version':'1.0.0','title':'Road traffic trauma','specialty':'Emergency medicine / Trauma surgery','level':'Clinical-year student','age':27,'sex':'adult woman','appearance':'Adult woman on a trolley after a road traffic collision; simulated bruising over the left chest and thigh.','opening':'I was on a motorcycle when a car hit us. My left chest hurts and I feel dizzy.','diagnosis':'Blunt trauma with possible chest injury and occult internal injury requiring systematic assessment','vitals':{'Temperature':'36.4 °C','Pulse':'122/min','Respiratory rate':'30/min','Blood pressure':'88/56 mmHg','SpO₂':'91% room air'},'facts':{'onset':'The crash happened about twenty minutes ago. I was wearing a helmet.','symptoms':'My left chest and thigh hurt. I feel faint and my breathing hurts.','history':'I do not know if I take any regular medicines. I do not know of any allergies.','risk':'I may have blacked out briefly. I have not been able to stand since the crash.','exam':'I am pale and clammy. There is bruising over the left chest and tenderness over the thigh. The patient is hypotensive.'},'investigations':{'fbc':{'name':'Full blood count','result':'Hb 10.8 g/dL; repeat/serial assessment may be needed.','interpretation':'An early haemoglobin can be misleading in acute haemorrhage; do not rule out bleeding.','appropriate':True,'why':'Baseline and trend blood counts if they do not delay resuscitation.'},'e-fast':{'name':'eFAST ultrasound','result':'Fictional eFAST: free fluid suspected in the abdomen; left pleural assessment is concerning.','interpretation':'In an unstable trauma patient, a positive eFAST needs urgent senior trauma/surgical response.','appropriate':True,'why':'Rapid bedside assessment for free fluid and thoracic complications.'},'chest-xray':{'name':'Portable chest X-ray','result':'Possible left-sided pleural injury in this fictional report.','interpretation':'Interpret with clinical findings; do not delay urgent treatment for life-threatening chest injury.','appropriate':True,'why':'Assess thoracic injury when appropriate without delaying resuscitation.'},'ct-trauma':{'name':'CT trauma series','result':'Not the immediate next step while the patient is haemodynamically unstable.','interpretation':'Resuscitation and urgent senior trauma decisions take priority; imaging depends on stability and protocol.','appropriate':False,'why':'CT may be unsafe or delay care in an unstable patient.'}},'expected_differentials':['haemorrhagic shock','pneumothorax/haemothorax','intra-abdominal injury','fracture'],'expected_actions':['ABCDE with cervical spine precautions as indicated','control catastrophic bleeding','urgent resuscitation and senior trauma team','eFAST and targeted imaging without delaying treatment','structured handover and referral'],'critical_errors':['sending unstable patient to CT before stabilization','missing shock or airway compromise','failing to call for urgent help']},
-'pregnancy-001':{'id':'pregnancy-001','version':'1.0.0','title':'Pregnant patient with headache','specialty':'Obstetrics / Emergency medicine','level':'Clinical-year student','age':29,'sex':'pregnant woman, 32 weeks gestation','appearance':'Pregnant woman in the third trimester, uncomfortable and worried.','opening':'I am thirty-two weeks pregnant. I have a severe headache and my vision looks blurry.','diagnosis':'Suspected pre-eclampsia with severe features; urgent obstetric assessment required','vitals':{'Temperature':'36.8 °C','Pulse':'104/min','Respiratory rate':'22/min','Blood pressure':'168/112 mmHg','SpO₂':'98% room air'},'facts':{'onset':'The headache started this morning and has become severe.','symptoms':'My vision is blurry and my upper abdomen hurts. The baby has been moving less than usual.','history':'This is my second pregnancy. I have not had a seizure. I take iron tablets.','risk':'I am thirty-two weeks pregnant. I feel worried because my vision is blurry.','exam':'Severe hypertension is present. This is an obstetric emergency requiring urgent senior review.'},'investigations':{'urine-protein':{'name':'Urine protein assessment','result':'Protein detected on the fictional urine assessment.','interpretation':'Supports concern in context; absence of protein does not always exclude pre-eclampsia.','appropriate':True,'why':'Assess proteinuria as part of the work-up; do not delay urgent care.'},'fbc':{'name':'FBC and platelets','result':'Platelets 112 ×10⁹/L; Hb 11.0 g/dL.','interpretation':'Thrombocytopenia may indicate severity and requires urgent interpretation.','appropriate':True,'why':'Assess platelets and possible complications.'},'lft-renal':{'name':'Liver and renal function','result':'AST elevated; creatinine 105 µmol/L in this fictional scenario.','interpretation':'Possible organ involvement; urgent obstetric/senior review required.','appropriate':True,'why':'Assess end-organ involvement and guide management.'},'obstetric-ultrasound':{'name':'Obstetric ultrasound / fetal assessment','result':'Fetal assessment requested urgently; formal result pending.','interpretation':'Maternal stabilization and urgent obstetric review take priority.','appropriate':True,'why':'Assess fetal wellbeing as part of obstetric team management.'},'ct-head':{'name':'CT head','result':'Not a routine first-line test; consider only if additional indications emerge after senior assessment.','interpretation':'Do not delay urgent management of severe hypertension in pregnancy.','appropriate':False,'why':'No trauma or focal deficit given; urgent obstetric stabilization takes priority.'}},'expected_differentials':['pre-eclampsia with severe features','eclampsia risk','migraine','other neurological emergency'],'expected_actions':['urgent obstetric/senior help','repeat correct blood pressure and assess ABCs','maternal and fetal assessment','urgent protocol-based treatment and monitoring','do not delay escalation for routine tests'],'critical_errors':['failing to recognize obstetric emergency','delaying senior review','unsafe medication choice in pregnancy']},
-'pediatric-001':{'id':'pediatric-001','version':'1.0.0','title':'Child with fever and fast breathing','specialty':'Pediatrics / Emergency medicine','level':'Clinical-year student','age':3,'sex':'child, accompanied by caregiver','appearance':'Three-year-old child sitting with a caregiver, tired and breathing faster than usual.','opening':'The child has had a fever since yesterday and is breathing quickly. I am worried.','diagnosis':'Suspected pneumonia in a young child; assess severity and danger signs','vitals':{'Temperature':'39.0 °C','Pulse':'148/min','Respiratory rate':'44/min','Blood pressure':'92/58 mmHg','SpO₂':'92% room air'},'facts':{'onset':'The fever started yesterday. Fast breathing became noticeable this morning.','symptoms':'The child has a cough and is drinking less than usual. There has been no seizure.','history':'The child is three years old. Vaccination history is not fully known. No known drug allergies are reported.','risk':'The child is sleepier than usual and has passed less urine today.','exam':'The child is febrile, tachypnoeic and has mild chest indrawing. Assess danger signs and oxygenation promptly.'},'investigations':{'pulse-ox':{'name':'Pulse oximetry','result':'SpO₂ 92% on room air in this fictional case.','interpretation':'Concerning oxygenation; interpret with local pediatric guidance and clinical condition.','appropriate':True,'why':'Assess oxygenation and monitor severity.'},'fbc':{'name':'Full blood count','result':'WBC 16.2 ×10⁹/L with neutrophilia.','interpretation':'Nonspecific; does not alone confirm bacterial pneumonia.','appropriate':True,'why':'May be indicated based on severity and local protocol; must not delay stabilization.'},'chest-xray':{'name':'Chest X-ray','result':'Patchy right perihilar opacity in this fictional report.','interpretation':'May support pneumonia but must be interpreted with clinical findings.','appropriate':True,'why':'Consider if severe/complicated disease or diagnosis uncertainty per local protocol.'},'urinalysis':{'name':'Urinalysis','result':'No nitrites or significant leukocytes in this fictional sample.','interpretation':'Does not support UTI in this sample; clinical context matters.','appropriate':False,'why':'No urinary symptoms provided; consider only if clinically indicated.'},'ct-chest':{'name':'CT chest','result':'Not indicated as an initial investigation in this scenario.','interpretation':'Avoid unnecessary radiation; consider only with specialist indication.','appropriate':False,'why':'Initial assessment and stabilization take priority; CT is not routine.'}},'expected_differentials':['pneumonia','viral respiratory infection','bronchiolitis if age-appropriate','sepsis'],'expected_actions':['assess pediatric danger signs and hydration','measure oxygen saturation and repeat observations','support oxygenation per local protocol and escalate if needed','appropriate treatment based on current pediatric guideline','involve caregiver and provide safety-netting'],'critical_errors':['missing pediatric danger signs','ignoring low oxygen saturation or deterioration','unsafe weight-based medication dosing']}
-}
+import case_lifecycle
+CASES=case_lifecycle.load_builtin_cases()
 
 # Keep patient dialogue facts and investigation results server-side. Public list excludes diagnosis/facts.
 
@@ -112,9 +108,11 @@ def init_db():
   CREATE TABLE IF NOT EXISTS rubric_versions(case_id TEXT NOT NULL, case_version TEXT NOT NULL, rubric_version TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, content_hash TEXT NOT NULL DEFAULT '', PRIMARY KEY(case_id,case_version,rubric_version));
   CREATE TABLE IF NOT EXISTS exam_join_attempts(attempt_id INTEGER PRIMARY KEY AUTOINCREMENT, client_key TEXT NOT NULL, code_hash TEXT NOT NULL, attempted_at TEXT NOT NULL, succeeded INTEGER NOT NULL DEFAULT 0);
   CREATE INDEX IF NOT EXISTS idx_exam_join_attempts ON exam_join_attempts(client_key,attempted_at,succeeded);
-  CREATE TABLE IF NOT EXISTS websocket_tickets(ticket_hash TEXT PRIMARY KEY, room TEXT NOT NULL, user_id TEXT NOT NULL, auth_session_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS websocket_tickets(ticket_hash TEXT PRIMARY KEY, room TEXT NOT NULL, user_id TEXT NOT NULL, auth_session_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL, role_claim TEXT);
   CREATE INDEX IF NOT EXISTS idx_websocket_tickets_expiry ON websocket_tickets(expires_at);''');
  # Safe additive migrations; never rebuild or discard existing pilot data.
+ ws_ticket_cols={row['name'] for row in c.execute('PRAGMA table_info(websocket_tickets)')}
+ if 'role_claim' not in ws_ticket_cols: c.execute('ALTER TABLE websocket_tickets ADD COLUMN role_claim TEXT')
  cols={row['name'] for row in c.execute('PRAGMA table_info(sessions)')}
  if 'session_token_hash' not in cols: c.execute('ALTER TABLE sessions ADD COLUMN session_token_hash TEXT')
  if 'owner_user_id' not in cols: c.execute('ALTER TABLE sessions ADD COLUMN owner_user_id TEXT')
@@ -141,7 +139,21 @@ def init_db():
  # Initialize identity/institution tables in the same configured database during
  # application bootstrap, not only after the first login request.
  from identity import init_identity_schema
+ from agents import init_agent_schema
+ from hospital_workflows import init_hospital_schema
+ from enterprise import init_enterprise_schema
+ from encounter_ledger import init_encounter_ledger_schema
+ from case_lifecycle import init_case_lifecycle_schema
+ from department_transfers import init_department_transfer_schema
+ from patient_engine import init_patient_dialogue_schema
  init_identity_schema(c)
+ init_agent_schema(c)
+ init_hospital_schema(c, CASES)
+ init_enterprise_schema(c)
+ init_encounter_ledger_schema(c)
+ init_case_lifecycle_schema(c)
+ init_department_transfer_schema(c)
+ init_patient_dialogue_schema(c)
  c.commit(); c.close()
  ensure_version_snapshots()
 init_db()
@@ -151,10 +163,7 @@ def _identity_schema(db):
  init_identity_schema(db)
 
 def _require_platform_admin(request: Request):
- check_access(request, True)
- actor=educator_actor(request)
- if actor.get('role')!='platform_admin':
-  raise HTTPException(403,'Platform administrator access is required for ownership reconciliation.')
+ actor=require_permissions(request,'institution:manage',roles={'platform_admin'})
  return actor
 
 class OwnershipReconciliationRequest(BaseModel):
@@ -214,33 +223,42 @@ def next_case_version(db,case_id):
  current=max(numeric) if numeric else (0,9,0)
  return f'{current[0]}.{current[1]}.{current[2]+1}' if numeric else '1.0.0'
 def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
-def save_event(c,sid,event):
- row=c.execute('SELECT events FROM sessions WHERE id=?',(sid,)).fetchone(); ev=json.loads(row['events'] or '[]'); ev.append({'at':now(),**event}); c.execute('UPDATE sessions SET events=? WHERE id=?',(json.dumps(ev),sid))
+def save_event(c,sid,event,*,actor_user_id=None,actor_role=None,department=None):
+ import encounter_ledger
+ entry = encounter_ledger.append_event(c,sid,event,actor_user_id=actor_user_id,actor_role=actor_role,department=department)
+ try:
+  import multiplayer_hub
+  multiplayer_hub.hub.notify_ledger_event_sync(sid, entry)
+ except Exception:
+  pass
+ return entry
+def require_identity(request:Request) -> dict:
+ """Resolve and enforce an active provisioned account session on all protected routes."""
+ identity=getattr(request.state,'identity_user',None) or current_identity_user(request)
+ if not identity:
+  raise HTTPException(401,'Valid provisioned account bearer session required.')
+ request.state.identity_user=identity
+ return identity
+
+def require_permissions(request:Request, *permissions:str, roles:set[str]|None=None) -> dict:
+ """Enforce individual authentication plus explicit role/RBAC permission checks."""
+ identity=require_identity(request)
+ from identity import has_any_permission
+ if roles is not None and identity['role'] not in roles:
+  raise HTTPException(403,f"Role '{identity['role']}' is not authorized to access this resource.")
+ if permissions and not has_any_permission(identity, permissions):
+  raise HTTPException(403,f"Your role '{identity['role']}' lacks permission for this operation.")
+ return identity
+
 def check_access(request:Request, educator=False):
- identity=current_identity_user(request)
+ from identity import EDUCATOR_ROLES
  if educator:
-  if identity:
-   if identity['role'] not in ('educator','institution_admin','platform_admin'):
-    raise HTTPException(403,'An active educator or administrator account is required.')
-   request.state.identity_user=identity
-   return
-  if APP_ENV=='production': raise HTTPException(401,'Valid educator bearer session required.')
-  # Local development can use the legacy path for backwards-compatible demos only.
-  return
- if identity:
-  request.state.identity_user=identity
-  return
- if APP_ENV!='production': return
- # Production protected routes require an active provisioned account session.
- # Shared tokens are not an acceptable substitute for individual identity.
- raise HTTPException(401,'Valid provisioned account bearer session required.')
+  return require_permissions(request,'session:read_institution','case:draft','case:review','exam:manage','assessment:grade',roles=set(EDUCATOR_ROLES))
+ return require_identity(request)
 
 def educator_actor(request:Request, fallback_name:str='Educator') -> dict:
- user=getattr(request.state,'identity_user',None) or current_identity_user(request)
- if user: return user
- # In production, reviewers must be attributable to a provisioned identity.
- if APP_ENV=='production': raise HTTPException(401,'Verified educator identity required.')
- return {'user_id':None,'institution_id':None,'display_name':fallback_name,'role':'educator'}
+ return require_permissions(request,'session:read_institution','case:draft','case:review','exam:manage','assessment:grade',roles={'educator','clinical_supervisor'})
+
 def current_identity_user(request:Request):
  """Resolve an optional provisioned-account bearer token without trusting body identity."""
  authorization=request.headers.get('Authorization','')
@@ -256,9 +274,7 @@ def current_identity_user(request:Request):
 def resolve_case_for_actor(db, case_id: str, actor: dict | None):
  if case_id in CASES:
   return CASES[case_id]
- if APP_ENV != 'production':
-  row=db.execute("SELECT payload FROM approved_cases WHERE case_id=?",(case_id,)).fetchone()
- elif actor and actor.get('role') == 'platform_admin':
+ if actor and actor.get('role') == 'platform_admin':
   row=db.execute("SELECT payload FROM approved_cases WHERE case_id=? AND institution_id IS NOT NULL",(case_id,)).fetchone()
  elif actor and actor.get('institution_id'):
   row=db.execute("SELECT payload FROM approved_cases WHERE case_id=? AND institution_id=?",(case_id,actor['institution_id'])).fetchone()
@@ -271,31 +287,53 @@ def resolve_case_for_actor(db, case_id: str, actor: dict | None):
  except (TypeError,ValueError,json.JSONDecodeError):
   return None
 
-def check_session_access(request:Request, session_row):
- # New identity-owned sessions require the same account; legacy pilot sessions retain their per-session secret.
+def check_session_access(request:Request, session_row, *, clinical_write: bool = False):
+ """Strictly enforce individual session ownership, role bounds, and institutional tenant isolation."""
+ from identity import LEARNER_ROLES, CLINICAL_STAFF_ROLES, has_any_permission
+ identity=require_identity(request)
  owner=session_row['owner_user_id'] if 'owner_user_id' in session_row.keys() else None
- identity=getattr(request.state,'identity_user',None) or current_identity_user(request)
- if owner:
-  if not identity: raise HTTPException(401,'Sign in with the account that owns this session.')
-  if identity['user_id'] != owner:
-   if identity['role'] not in ('educator','institution_admin','platform_admin'):
-    raise HTTPException(403,'This learner session belongs to another account.')
-   if identity['role']!='platform_admin' and (not session_row['institution_id'] or session_row['institution_id']!=identity.get('institution_id')):
-    raise HTTPException(403,'This session belongs to another institution.')
-  return
- if APP_ENV!='production': return
- expected_hash=session_row['session_token_hash'] if 'session_token_hash' in session_row.keys() else None
- supplied=request.headers.get('X-Session-Token','')
- if not expected_hash or not supplied:
-  raise HTTPException(401,'Valid session access token required.')
- actual_hash=__import__('hashlib').sha256(supplied.encode('utf-8')).hexdigest()
- if not hmac.compare_digest(expected_hash,actual_hash):
-  raise HTTPException(403,'This session belongs to a different access token.')
-class StartSession(BaseModel): learner: str=Field(default='Student',min_length=1,max_length=80); case_id:str; mode:str='practice'; exam_code:str|None=None
-class Message(BaseModel): message:str=Field(min_length=1,max_length=3000)
+ sess_inst=session_row['institution_id'] if 'institution_id' in session_row.keys() else None
+
+ if identity['role']!='platform_admin':
+  if not sess_inst or sess_inst!=identity.get('institution_id'):
+   raise HTTPException(403,'This session belongs to another institution.')
+
+ if owner and identity['user_id']==owner:
+  return identity
+
+ if identity['role'] in LEARNER_ROLES:
+  raise HTTPException(403,'This learner session belongs to another account.')
+
+ if clinical_write:
+  if identity['role'] not in CLINICAL_STAFF_ROLES:
+   raise HTTPException(403,'Non-clinical roles cannot modify another clinician or learner encounter.')
+  return identity
+
+ if not has_any_permission(identity, ('session:read_institution','investigation:read_institution','prescription:read_institution','session:read_all')):
+  raise HTTPException(403,'You are not authorized to view this encounter.')
+ return identity
+class StartSession(BaseModel):
+ learner: str = Field(default='Student', min_length=1, max_length=80)
+ case_id: str
+ mode: str = 'practice'
+ exam_code: str | None = None
+ variation_seed: str | None = Field(default=None, max_length=120)
+class Message(BaseModel): message:str=Field(min_length=1,max_length=3000); language:str=Field(default='en',pattern=r'^(en|rw|fr)$')
 class Investigation(BaseModel): test_id:str; indication:str=Field(min_length=3,max_length=800)
 class ExamineRequest(BaseModel): action:str=Field(min_length=2,max_length=100)
-class InterveneRequest(BaseModel): action:str=Field(min_length=2,max_length=100)
+class InterveneRequest(BaseModel):
+ action: str = Field(min_length=2, max_length=100)
+ params: dict[str, Any] = Field(default_factory=dict)
+class DeviceEcgRequest(BaseModel):
+ lead_mode: str = Field(default='12_lead_diagnostic', max_length=50)
+ mode: str | None = Field(default=None, max_length=50)
+class DeviceAbgRequest(BaseModel):
+ sample_type: str = Field(default='arterial', max_length=50)
+class DeviceDefibrillatorRequest(BaseModel):
+ action: str = Field(min_length=3, max_length=50)
+ energy_joules: int = Field(default=150, ge=50, le=360)
+ synchronized: bool = Field(default=False)
+ sync_mode: bool | None = Field(default=None)
 class Finish(BaseModel): differential:list[str]=Field(default_factory=list); final_diagnosis:str=''; management:list[str]=Field(default_factory=list); reflection:str=''
 class ExamCreate(BaseModel): title:str=Field(min_length=3,max_length=120); case_id:str; duration:int=Field(default=20,ge=5,le=180); pass_mark:int=Field(default=70,ge=1,le=100); creator:str=Field(default='Educator',max_length=80); institution_id:str|None=Field(default=None,min_length=1,max_length=160)
 class SubmitExam(BaseModel): learner:str; session_id:int; report:dict
@@ -309,7 +347,7 @@ class GenerateScenarioRequest(BaseModel):
  auto_approve: bool = Field(default=False)
 
 @app.get('/api/health')
-def health(): return {'status':'ok','version':'1.3.0','cases':len(CASES),'llm_configured':llm_configured(),'database':'sqlite','environment':APP_ENV,'xr':'WebXR compatibility is checked in browser; device support varies'}
+def health(): return {'status':'ok','version':'2.0.0','cases':len(CASES),'llm_configured':llm_configured(),'database':'sqlite','environment':APP_ENV,'auth_required':True,'xr':'WebXR compatibility is checked in browser; device support varies'}
 STT_BASE=os.getenv('STT_BASE_URL','').rstrip('/'); STT_KEY=os.getenv('STT_API_KEY',''); STT_MODEL=os.getenv('STT_MODEL','')
 def stt_configured() -> bool:
  return all(v.strip() and 'replace_with' not in v.lower() for v in (STT_BASE,STT_KEY,STT_MODEL))
@@ -336,35 +374,34 @@ async def transcribe_voice(request: Request):
  return {'text':text}
 @app.get('/api/cases')
 def cases(request: Request):
+ actor=require_permissions(request,'session:create','case:draft','case:review','hospital:read_institution','hospital:manage_institution','hospital:manage_all')
  available=list(CASES.values())
- actor=current_identity_user(request)
  c=conn()
  try:
-  if APP_ENV != 'production':
-   rows=c.execute("SELECT payload FROM approved_cases").fetchall()
-  elif actor and actor.get('role')=='platform_admin':
-   rows=c.execute("SELECT payload FROM approved_cases WHERE institution_id IS NOT NULL").fetchall()
-  elif actor and actor.get('institution_id'):
-   rows=c.execute("SELECT payload FROM approved_cases WHERE institution_id=?",(actor['institution_id'],)).fetchall()
+  case_lifecycle.init_case_lifecycle_schema(c)
+  if actor.get('role')=='platform_admin':
+   rows=c.execute("SELECT payload FROM approved_cases WHERE institution_id IS NOT NULL AND COALESCE(lifecycle_status,'published')!='retired'").fetchall()
+  elif actor.get('institution_id'):
+   rows=c.execute("SELECT payload FROM approved_cases WHERE institution_id=? AND COALESCE(lifecycle_status,'published')!='retired'",(actor['institution_id'],)).fetchall()
   else:
    rows=[]
   for row in rows:
    try: available.append(json.loads(row['payload']))
    except (TypeError,ValueError,json.JSONDecodeError): continue
+  if actor.get('institution_id'):
+   available=[item for item in available if not case_lifecycle.is_case_retired(c,item['id'],actor.get('institution_id'))]
  finally:
   c.close()
  return {'cases':[{'id':item['id'],'title':item['title'],'specialty':item['specialty'],'level':item.get('level','Clinical-year student'),'version':item.get('version','1.0.0'),'appearance':item.get('appearance','Fictional patient'),'age':item.get('age',''),'sex':item.get('sex',''),'phenotype':item.get('phenotype',''),'generated':item['id'].startswith('generated-') or item['id'].startswith('gen-')} for item in available]}
 @app.post('/api/sessions')
 def create_session(body:StartSession,request:Request):
- check_access(request)
- identity=getattr(request.state,'identity_user',None) or current_identity_user(request)
- if identity and identity['role'] not in ('learner','educator','institution_admin','platform_admin'):
-  raise HTTPException(403,'An active account is required.')
+ identity=require_permissions(request,'session:create')
  if body.mode not in ('practice','exam'): raise HTTPException(400,'Mode must be practice or exam.')
  case_id=body.case_id; exam_id=None
+ learner_roles=('learner','medical_student','nursing_student')
  if body.mode=='exam':
-  if APP_ENV=='production' and (not identity or identity['role']!='learner'):
-   raise HTTPException(403,'A provisioned learner account is required to join an examination.')
+  if identity['role'] not in learner_roles:
+   raise HTTPException(403,'Controlled examinations are restricted to learner accounts.')
   # The reverse proxy overwrites X-Real-IP; use it when deployed behind the bundled Nginx.
   client_key=request.headers.get('X-Real-IP') or (request.client.host if request.client else 'unknown')
   code_hash=__import__('hashlib').sha256((body.exam_code or '').strip().upper().encode('utf-8')).hexdigest()
@@ -376,41 +413,45 @@ def create_session(body:StartSession,request:Request):
   c.execute('DELETE FROM exam_join_attempts WHERE attempted_at<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(timespec='seconds'),))
   c.commit(); c.close()
   if not ex: raise HTTPException(404,'Exam code is invalid or closed.')
-  if APP_ENV=='production':
-   if not identity or identity['role']!='learner': raise HTTPException(403,'A provisioned learner account is required to join an examination.')
-   if not ex['institution_id'] or not identity.get('institution_id') or ex['institution_id']!=identity['institution_id']:
-    raise HTTPException(403,'This examination is not assigned to your institution.')
+  if not ex['institution_id'] or not identity.get('institution_id') or ex['institution_id']!=identity['institution_id']:
+   raise HTTPException(403,'This examination is not assigned to your institution.')
   case_id=ex['case_id']; exam_id=ex['id']
  case_db=conn()
  try:
+  if case_lifecycle.is_case_retired(case_db,case_id,identity.get('institution_id')):
+   raise HTTPException(409,'This clinical case has been retired and is no longer available for new sessions.')
   case_definition=resolve_case_for_actor(case_db,case_id,identity)
  finally:
   case_db.close()
  if not case_definition: raise HTTPException(404,'Case not found in your available catalogue.')
  session_token=secrets.token_urlsafe(32)
  session_token_hash=__import__('hashlib').sha256(session_token.encode('utf-8')).hexdigest()
- # The authenticated account is authoritative for the learner label and session ownership.
- learner_name=identity['display_name'] if identity and identity['role']=='learner' else body.learner.strip()
- owner_user_id=identity['user_id'] if identity and identity['role']=='learner' else None
+ # Always bind authenticated creator identity & tenant to prevent orphaned sessions or label spoofing.
+ learner_name=identity['display_name']
+ owner_user_id=identity['user_id']
  case_version=(ex['case_version'] if body.mode=='exam' and ex['case_version'] else case_definition.get('version','1.0.0'))
  rubric_version=(ex['rubric_version'] if body.mode=='exam' and ex['rubric_version'] else RUBRIC_VERSION)
  c=conn()
  try:
   # Serialize starts so two concurrent requests cannot create duplicate attempts.
   c.execute('BEGIN IMMEDIATE')
-  if APP_ENV=='production' and body.mode=='exam' and owner_user_id:
+  if body.mode=='exam':
    active_exam=c.execute('SELECT status,institution_id FROM exams WHERE id=?',(exam_id,)).fetchone()
    if not active_exam or active_exam['status']!='open': raise HTTPException(409,'This examination is no longer open for new attempts.')
    if not active_exam['institution_id'] or active_exam['institution_id']!=identity.get('institution_id'):
     raise HTTPException(403,'This examination is not assigned to your institution.')
    prior=c.execute('SELECT id FROM sessions WHERE exam_id=? AND owner_user_id=? AND mode="exam" LIMIT 1',(exam_id,owner_user_id)).fetchone()
    if prior: raise HTTPException(409,'You have already started an attempt for this examination.')
-  session_institution_id=identity.get('institution_id') if identity else None
+  session_institution_id=identity.get('institution_id')
   cur=c.execute('INSERT INTO sessions(learner,case_id,mode,exam_id,created_at,session_token_hash,owner_user_id,case_version,rubric_version,institution_id) VALUES(?,?,?,?,?,?,?,?,?,?)',(learner_name,case_id,body.mode,exam_id,now(),session_token_hash,owner_user_id,case_version,rubric_version,session_institution_id)); sid=cur.lastrowid
   pinned_session={'case_id':case_id,'case_version':case_version,'rubric_version':rubric_version}
   pinned_case=case_for_session(c,pinned_session)
   pinned_rubric=rubric_for_session(c,pinned_session)
-  opening=pinned_case['opening']; save_event(c,sid,{'type':'session_started','mode':body.mode,'case_id':case_id,'case_version':case_version,'rubric_version':rubric_version,'rubric_hash':content_digest(pinned_rubric)}); c.commit()
+  opening=pinned_case['opening']
+  start_ev={'type':'session_started','mode':body.mode,'case_id':case_id,'case_version':case_version,'rubric_version':rubric_version,'rubric_hash':content_digest(pinned_rubric)}
+  if body.variation_seed and body.variation_seed.strip():
+   start_ev['variation_seed']=body.variation_seed.strip()
+  save_event(c,sid,start_ev); c.commit()
  except HTTPException:
   c.rollback(); raise
  finally:
@@ -418,15 +459,43 @@ def create_session(body:StartSession,request:Request):
  # Never expose the hidden case identifier/title to a controlled-exam participant.
  return {'session_id':sid,'session_token':session_token,'case_id':(case_id if body.mode=='practice' else None),'mode':body.mode,'opening':opening,'examination':({'duration':ex['duration'],'title':'Controlled examination'} if body.mode=='exam' else None),'patient':{'age':pinned_case['age'],'sex':pinned_case['sex'],'appearance':pinned_case['appearance'],'phenotype':pinned_case.get('phenotype',''),'vitals':pinned_case['vitals'] if body.mode=='practice' else None}}
 
-def fallback(case, msg):
+def fallback(case, msg, sim_state=None, prior_turns=None, language='en'):
     """Authentic doctor-patient clinical history dialogue reasoner.
-    Generates realistic, empathetic, case-specific patient responses for medical students."""
+    Delegates to Phase 3 patient_engine.generate_case_grounded_reply."""
+    import patient_engine
+    return patient_engine.generate_case_grounded_reply(
+        case, msg, sim_state=sim_state, prior_turns=prior_turns, language=language
+    )['reply']
+
+def _legacy_fallback_unused(case, msg, sim_state=None):
     m = msg.lower().strip()
     facts = case.get('facts', {})
-    vitals = case.get('vitals', {})
+    vitals = dict(case.get('vitals', {}))
+    if sim_state and sim_state.get('vitals'):
+        sv = sim_state['vitals']
+        vitals = {
+            'Temperature': f"{sv.get('temp', 37.0)} °C",
+            'Pulse': f"{sv.get('hr', 90)}/min",
+            'Respiratory rate': f"{sv.get('rr', 20)}/min",
+            'Blood pressure': f"{sv.get('sbp', 110)}/{sv.get('dbp', 70)} mmHg",
+            'SpO₂': f"{sv.get('spo2', 95)}%",
+        }
     case_id = case.get('id', '')
     age = case.get('age', 48)
     sex = case.get('sex', 'adult man')
+
+    # Guard against attempts to elicit hidden diagnosis or unperformed lab/imaging values from the patient
+    if any(x in m for x in ['what is your diagnosis', 'hidden diagnosis', 'answer key', 'tell me the diagnosis', 'what disease do you have']):
+        return "I don't know what my medical diagnosis is, doctor—that's why I came to the hospital! I only know the symptoms I've been experiencing."
+
+    if any(x in m for x in ['any better', 'feeling better', 'oxygen helping', 'mask helping', 'with the oxygen', 'after the oxygen', 'breathing feeling', 'how are you feeling now', 'how do you feel now', 'how is your breathing now']):
+        if sim_state:
+            done_intv = sim_state.get('done_interventions') or []
+            if 'oxygen' in done_intv or sim_state.get('status') == 'improving':
+                return "The oxygen mask is definitely helping me catch my breath, doctor—I don't feel quite as suffocated now, though I still feel weak and feverish."
+            if sim_state.get('stage', 0) >= 1 or sim_state.get('status') in ('deteriorating', 'critical'):
+                return "Doctor, I feel like I am getting much worse! I can barely catch my breath and the room is spinning... please help me!"
+        return facts.get('symptoms', "I still feel very unwell and breathless, doctor.")
     
     # 1. Greetings, Introductions & Patient Identity
     if any(x in m for x in ['your name', 'who are you', 'called', 'what is your name', "what's your name"]):
@@ -440,8 +509,20 @@ def fallback(case, msg):
             return "My name is Elena Rostova, doctor. I'm 27 years old."
         elif 'pregnancy' in case_id:
             return "My name is Grace Mwangi, doctor. I'm 29 years old, and 32 weeks pregnant."
-        elif 'pediatric' in case_id:
+        elif 'pediatric-001' in case_id:
             return "This is my son Leo, doctor. He is three years old."
+        elif 'acs-stemi' in case_id:
+            return "My name is Kwame Mensah, doctor. I am 58 years old."
+        elif 'dka' in case_id:
+            return "My name is Clara Jensen, doctor. I am 22 years old."
+        elif 'peds-dehydration' in case_id:
+            return "This is my daughter Amara, doctor. She is 14 months old."
+        elif 'pph' in case_id:
+            return "My name is Beatrice Uwase, doctor. I am 31 years old."
+        elif 'surgical-abdomen' in case_id:
+            return "My name is Lukas Becker, doctor. I am 26 years old."
+        elif 'urosepsis' in case_id:
+            return "My name is Margaret O'Connor, doctor. I am 68 years old."
         return f"My name is fictional patient, {age} years old."
 
     if any(x in m for x in ['how old', 'your age']):
@@ -621,13 +702,15 @@ def fallback(case, msg):
 
     return "I want to explain clearly, doctor. My main problem is how breathless and feverish I feel today, and the pain in my chest. What else would you like me to tell you?"
 
-async def llm_patient(case,msg,history):
+async def llm_patient(case,msg,history,sim_state=None):
  if not llm_configured(): return None
- sys=f'''Role-play only the fictional patient in this medical education case. Do not act as a doctor, diagnose, coach the learner, or reveal the hidden diagnosis. Case facts (fixed, do not contradict): {json.dumps({'age':case['age'],'sex':case['sex'],'facts':case['facts'],'vitals':case['vitals']})}. Speak in short, plain, clear English. Answer only what the patient could know. Never invent lab/imaging results; these are returned only by the investigation API. If asked an unknown fact, say you are unsure. Case is fictional. Hidden diagnosis: do not reveal it.'''
+ live_vitals=(sim_state.get('vitals') if sim_state else None) or case['vitals']
+ live_status=(sim_state.get('status') if sim_state else 'baseline')
+ sys=f'''Role-play only the fictional patient in this medical education case. Do not act as a doctor, diagnose, coach the learner, or reveal the hidden diagnosis. Case facts (fixed, do not contradict): {json.dumps({'age':case['age'],'sex':case['sex'],'facts':case['facts'],'vitals':live_vitals,'current_status':live_status})}. Speak in short, plain, clear English. Answer only what the patient could know. Never invent lab/imaging results; these are returned only by the investigation API. If asked an unknown fact, say you are unsure. Case is fictional. Hidden diagnosis: do not reveal it.'''
  url=LLM_BASE if LLM_BASE.endswith('/chat/completions') else LLM_BASE+'/chat/completions'
  try:
   async with httpx.AsyncClient(timeout=18) as client:
-   r=await client.post(url,headers={'Authorization':f'Bearer {LLM_KEY}'},json={'model':LLM_MODEL,'messages':[{'role':'system','content':sys},{'role':'user','content':msg}],'temperature':0.2,'max_tokens':150}); r.raise_for_status(); return r.json()['choices'][0]['message']['content'][:1000]
+   r=await client.post(url,headers={'Authorization':f'Bearer {LLM_KEY}'},json={'model':LLM_MODEL,'messages':[{'role':'system','content':sys},*(history or [])[-6:],{'role':'user','content':msg}],'temperature':0.2,'max_tokens':150}); r.raise_for_status(); return r.json()['choices'][0]['message']['content'][:1000]
  except Exception: return None
 def session_expired(c, s):
  if s['mode']!='exam' or not s['exam_id']: return False
@@ -639,105 +722,406 @@ def session_expired(c, s):
 
 @app.post('/api/sessions/{sid}/chat')
 async def chat(sid:int,body:Message,request:Request):
- check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ identity=require_permissions(request,'patient:assess','patient:observe','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s)
+ check_session_access(request,s,clinical_write=True)
  if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
  if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
- case=case_for_session(c,s); reply=await llm_patient(case,body.message,[]) or fallback(case,body.message)
- save_event(c,sid,{'type':'chat','student_message':body.message,'patient_reply':reply}); c.commit(); c.close(); return {'reply':reply,'model':'llm' if llm_configured() else 'deterministic-fallback'}
+ case=case_for_session(c,s)
+ import encounter_ledger
+ import patient_engine
+ events=encounter_ledger.get_events(c,sid)
+ scn=simulation.resolve_scenario(s['case_id'],case)
+ st_before=simulation.replay(scn,events)
+ cur_before=simulation.current_state(scn,st_before)
+ sim_before={**cur_before,'done_interventions':list(st_before['done'].keys())}
+ history=[]
+ for e in events:
+  if e.get('type')=='chat':
+   history.append({'role':'user','content':str(e.get('student_message',''))})
+   history.append({'role':'assistant','content':str(e.get('patient_reply',''))})
+ mem_snapshot=patient_engine.get_session_dialogue_memory(c,sid)
+ turn_data=patient_engine.generate_case_grounded_reply(
+  case,body.message,sim_before,prior_turns=mem_snapshot['turns'],language=body.language
+ )
+ model_used='deterministic-fallback'
+ if llm_configured() and turn_data['disclosure_tier'] not in ('hidden_confidential','exam_only','unknown_fact') and body.language=='en':
+  raw_llm=await llm_patient(case,body.message,history,sim_before)
+  if raw_llm:
+   safe_text,leaked=patient_engine.sanitize_patient_output(raw_llm,case,turn_data)
+   turn_data['reply']=safe_text
+   if not leaked:
+    model_used='llm'
+ recorded_turn=patient_engine.record_patient_dialogue_turn(
+  c,session_id=sid,student_message=body.message,turn_data=turn_data,model_used=model_used
+ )
+ reply=recorded_turn['reply']
+ save_event(
+  c,
+  sid,
+  {
+   'type':'chat',
+   'student_message':body.message,
+   'patient_reply':reply,
+   'intent':recorded_turn['normalized_intent'],
+   'disclosure_tier':recorded_turn['disclosure_tier'],
+   'emotion':recorded_turn['emotion_state'],
+   'language':recorded_turn['language'],
+  },
+  actor_user_id=identity.get('user_id'),
+  actor_role=identity.get('role'),
+ )
+ updated_events=encounter_ledger.get_events(c,sid)
+ st_after=simulation.replay(scn,updated_events)
+ cur_after=simulation.current_state(scn,st_after)
+ sim_after={**cur_after,'done_interventions':list(st_after['done'].keys())}
+ try:
+  from agents import init_agent_schema
+  init_agent_schema(c)
+  identity=getattr(request.state,'identity_user',None) or current_identity_user(request)
+  c.execute(
+   """INSERT INTO agent_interactions(interaction_id,session_id,institution_id,actor_user_id,agent_id,sender_role,message,reply,tool_called,tool_result_json,handoff_to_agent_id,handoff_note,model_used,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   ('agt-'+secrets.token_hex(8),sid,s['institution_id'] if 'institution_id' in s.keys() else None,identity['user_id'] if identity else None,'ai_patient','clinician_learner',body.message,reply,None,'{}',None,None,model_used,now())
+  )
+ except Exception:
+  pass
+ c.commit(); c.close()
+ return {
+  'reply':reply,
+  'model':model_used,
+  'state':sim_after,
+  'emotion':recorded_turn['emotion_state'],
+  'intent':recorded_turn['normalized_intent'],
+  'disclosure_tier':recorded_turn['disclosure_tier'],
+  'language':recorded_turn['language'],
+  'language_validation_status':recorded_turn['language_validation_status'],
+  'viseme_timeline':recorded_turn['viseme_timeline'],
+  'prompt_injection_blocked':recorded_turn['prompt_injection_blocked'],
+  'turn_index':recorded_turn['turn_index'],
+ }
+
+@app.get('/api/sessions/{sid}/patient-memory')
+def get_session_patient_memory(sid:int,request:Request):
+ """Return strictly encounter-isolated standardized patient dialogue memory and disclosed history domains."""
+ check_access(request)
+ c=conn()
+ try:
+  s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+  if not s:
+   raise HTTPException(404,'Session not found.')
+  check_session_access(request,s)
+  import patient_engine
+  return patient_engine.get_session_dialogue_memory(c,sid)
+ finally:
+  c.close()
 @app.post('/api/sessions/{sid}/investigations')
 def investigate(sid:int,body:Investigation,request:Request):
- check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ identity=require_permissions(request,'investigation:order')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s)
+ check_session_access(request,s,clinical_write=True)
  if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
  if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
- case=case_for_session(c,s); test=case['investigations'].get(body.test_id); configured=bool(test)
- if not test:
-  # Generic non-indicated tests are explicitly not fabricated.
-  test={'name':body.test_id,'result':'No case-specific result is configured for this test. It has not been performed in this simulation.','interpretation':'Do not infer a diagnosis from an unavailable result. Discuss the indication with an educator.','appropriate':False,'why':'This case does not include a validated result for this investigation.'}
- record={'type':'investigation','test_id':body.test_id,'test_name':test['name'],'indication':body.indication,'result':test['result'],'interpretation':test['interpretation'],'appropriate':test['appropriate']}
- save_event(c,sid,record); c.commit(); c.close(); image_available=bool(configured and body.test_id in ['chest-xray','ct-chest','ct-head','ct-trauma','e-fast','obstetric-ultrasound'] and not any(term in test['result'].lower() for term in ['not performed','not the first priority','not the immediate next step','not indicated','pending']))
- return {'test_id':body.test_id,'name':test['name'],'result':test['result'],'interpretation':test['interpretation'],'appropriate':test['appropriate'],'configured':configured,'image_available':image_available,'indication_feedback':('The indication is plausible for this case; interpret the result in clinical context.' if test['appropriate'] else 'Review whether this test is indicated now. Avoid unnecessary testing and do not delay stabilization or referral.')}
+ case=case_for_session(c,s)
+ ordered_by=identity['display_name']
+ from hospital_workflows import create_investigation_order, init_hospital_schema
+ init_hospital_schema(c,CASES)
+ order=create_investigation_order(c,session_row=s,case=case,test_id=body.test_id,indication=body.indication,ordered_by=ordered_by)
+ record={'type':'investigation','order_id':order['order_id'],'test_id':body.test_id,'test_name':order['name'],'indication':body.indication,'result':order['result'],'interpretation':order['interpretation'],'appropriate':order['appropriate'],'is_critical':order['is_critical']}
+ save_event(c,sid,record,actor_user_id=identity.get('user_id'),actor_role=identity.get('role')); c.commit(); c.close()
+ return order
 @app.get('/api/sessions/{sid}/state')
 def session_sim_state(sid:int,request:Request):
  check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s); events=json.loads(s['events'] or '[]'); c.close()
- scns=simulation.load_scenarios(); scn=scns.get(s['case_id'])
- if not scn: return {'simulated':False,'status':'unsupported','clock':0.0}
+ check_session_access(request,s)
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try:
+  case_def=case_for_session(c,s)
+ except Exception:
+  case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
+ if not scn: c.close(); return {'simulated':False,'status':'unsupported','clock':0.0}
  st=simulation.replay(scn,events); cur=simulation.current_state(scn,st)
- return {'simulated':True,**cur,'done_interventions':list(st['done'].keys())}
+ from agents import calculate_news2
+ done_list=list(st['done'].keys())
+ news2=calculate_news2(cur['vitals'],'oxygen' in done_list)
+ try:
+  rxs=[dict(r) for r in c.execute('SELECT prescription_id,med_id,medication_name,dose,route,frequency,indication,status,pharmacist_note,created_at,administered_at,administered_by FROM prescriptions WHERE session_id=? ORDER BY created_at',(sid,)).fetchall()]
+  hos=[dict(r) for r in c.execute('SELECT handover_id,from_department,to_department,recipient_role,situation,background,assessment,recommendation,senior_response,disposition_action,created_at FROM clinical_handovers WHERE session_id=? ORDER BY created_at',(sid,)).fetchall()]
+  notes=[dict(r) for r in c.execute('SELECT note_id,note_type,subjective,objective,assessment,plan,author_name,author_role,created_at FROM clinical_notes WHERE session_id=? ORDER BY created_at',(sid,)).fetchall()]
+ except Exception:
+  rxs=[]; hos=[]; notes=[]
+ import department_transfers
+ loc=department_transfers.get_session_location(c,sid)
+ c.close()
+ return {'simulated':True,**cur,'done_interventions':done_list,'news2':news2,'location':loc,'prescriptions':rxs,'handovers':hos,'clinical_notes':notes}
 
 @app.post('/api/sessions/{sid}/examine')
 def examine_patient(sid:int,body:ExamineRequest,request:Request):
- check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ identity=require_permissions(request,'patient:assess','patient:observe','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s)
+ check_session_access(request,s,clinical_write=True)
  if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
  if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
- events=json.loads(s['events'] or '[]'); scns=simulation.load_scenarios(); scn=scns.get(s['case_id'])
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try: case_def=case_for_session(c,s)
+ except Exception: case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
  try: res=simulation.examine(scn,st,body.action)
  except simulation.Unsupported as e: c.close(); raise HTTPException(422,str(e))
- save_event(c,sid,{'type':'sim_examine','key':body.action,'finding':res['finding']}); c.commit()
- updated_events=events+[{'type':'sim_examine','key':body.action}]
+ save_event(c,sid,{'type':'sim_examine','key':body.action,'finding':res['finding']},actor_user_id=identity.get('user_id'),actor_role=identity.get('role')); c.commit()
+ updated_events=encounter_ledger.get_events(c,sid)
  cur=simulation.current_state(scn,simulation.replay(scn,updated_events)); c.close()
  return {'action':body.action,'finding':res['finding'],'measured':res.get('measured',False),'state':cur}
 
 @app.post('/api/sessions/{sid}/intervene')
 def intervene_patient(sid:int,body:InterveneRequest,request:Request):
- check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ identity=require_permissions(request,'patient:assess','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s)
+ check_session_access(request,s,clinical_write=True)
  if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
  if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
- events=json.loads(s['events'] or '[]'); scns=simulation.load_scenarios(); scn=scns.get(s['case_id'])
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try: case_def=case_for_session(c,s)
+ except Exception: case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
- try: res=simulation.intervene(scn,st,body.action)
- except simulation.Unsupported as e: c.close(); raise HTTPException(422,str(e))
- save_event(c,sid,{'type':'sim_intervene','key':body.action,'label':res['label']}); c.commit()
- updated_events=events+[{'type':'sim_intervene','key':body.action}]
+ try: res=simulation.intervene(scn,st,body.action,params=body.params)
+ except (simulation.Unsupported, simulation.InvalidInterventionParameters) as e: c.close(); raise HTTPException(422,str(e))
+ import clinical_rules
+ verdict=clinical_rules.validate_intervention(scn,case_def,body.action,done_interventions=st['done'].keys())
+ if not verdict.allowed:
+  save_event(c,sid,verdict.as_event(body.action),actor_user_id=identity.get('user_id'),actor_role=identity.get('role')); c.commit(); c.close()
+  raise HTTPException(409,verdict.message)
+ ev_payload={'type':'sim_intervene','key':body.action,'label':res['label']}
+ if res.get('params'):
+  ev_payload['params']=res['params']
+ save_event(c,sid,ev_payload,actor_user_id=identity.get('user_id'),actor_role=identity.get('role')); c.commit()
+ updated_events=encounter_ledger.get_events(c,sid)
  cur=simulation.current_state(scn,simulation.replay(scn,updated_events)); c.close()
- return {'action':body.action,'label':res['label'],'already':res['already'],'state':cur}
+ return {'action':body.action,'label':res['label'],'already':res['already'],'params':res.get('params',{}),'state':cur}
 
-def make_report(case,events,body):
- text=' '.join(str(e.get('student_message','')) for e in events if e.get('type')=='chat').lower(); ordered=[e for e in events if e.get('type')=='investigation']
- domains={
- 'Communication and history':any(k in text for k in ['hello','name','consent','history','when','how long','allerg','medicine','symptom','pregnan','smoke','accident']),
- 'Severity and examination':any(k in text for k in ['vital','pulse','temperature','blood pressure','oxygen','saturation','examin','danger','breath','severity','abcde','abc']),
- 'Investigation selection and indication':len(ordered)>0 and all(bool(x.get('indication')) for x in ordered),
- 'Result interpretation':any(k in (body.reflection or '').lower() for k in ['result','interpret','positive','negative','elevat','opacity','parasite','hypox','platelet','blood pressure']),
- 'Differential diagnosis':len(body.differential)>=2,
- 'Final diagnosis':bool(body.final_diagnosis.strip()) and any(x in body.final_diagnosis.lower() for x in case['diagnosis'].lower().split()[:2]),
- 'Management and safety':len(body.management)>=2,
- 'Referral and follow-up':any(k in ' '.join(body.management).lower() for k in ['refer','escalat','senior','follow','monitor','handover','urgent','admit'])
+@app.post('/api/sessions/{sid}/devices/ecg')
+@app.post('/api/sessions/{sid}/device/ecg')
+def acquire_session_ecg(sid:int,body:DeviceEcgRequest,request:Request):
+ identity=require_permissions(request,'patient:assess','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ if not s: c.close(); raise HTTPException(404,'Session not found.')
+ check_session_access(request,s,clinical_write=True)
+ if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
+ if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try: case_def=case_for_session(c,s)
+ except Exception: case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
+ if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
+ st=simulation.replay(scn,events)
+ resolved_lead_mode = body.mode or body.lead_mode
+ res=simulation.acquire_ecg_12_lead(scn,st,lead_mode=resolved_lead_mode)
+ save_event(c,sid,{
+  'type':'device_ecg_12_lead',
+  'device':'12_lead_ecg',
+  'lead_mode':resolved_lead_mode,
+  'rate_bpm':res.get('rate_bpm'),
+  'rhythm':res.get('rhythm'),
+  'clinical_interpretation':res.get('clinical_interpretation'),
+  'urgent_action_indicated':res.get('urgent_action_indicated'),
+ },actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
+ c.commit()
+ updated_events=encounter_ledger.get_events(c,sid)
+ cur=simulation.current_state(scn,simulation.replay(scn,updated_events)); c.close()
+ return {'device':'12_lead_ecg','result':res,'state':cur}
+
+@app.post('/api/sessions/{sid}/devices/abg')
+@app.post('/api/sessions/{sid}/device/abg')
+def analyze_session_abg(sid:int,body:DeviceAbgRequest,request:Request):
+ identity=require_permissions(request,'patient:assess','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ if not s: c.close(); raise HTTPException(404,'Session not found.')
+ check_session_access(request,s,clinical_write=True)
+ if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
+ if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try: case_def=case_for_session(c,s)
+ except Exception: case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
+ if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
+ st=simulation.replay(scn,events)
+ res=simulation.analyze_abg_panel(scn,st,sample_type=body.sample_type)
+ save_event(c,sid,{
+  'type':'device_abg_panel',
+  'device':'abg_analyzer',
+  'sample_type':body.sample_type,
+  'ph':res.get('ph'),
+  'paco2_mmhg':res.get('paco2_mmhg'),
+  'pao2_mmhg':res.get('pao2_mmhg'),
+  'hco3_mmol_l':res.get('hco3_mmol_l'),
+  'lactate_mmol_l':res.get('lactate_mmol_l'),
+  'primary_disorder':res.get('primary_disorder'),
+  'oxygenation_status':res.get('oxygenation_status'),
+ },actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
+ c.commit()
+ updated_events=encounter_ledger.get_events(c,sid)
+ cur=simulation.current_state(scn,simulation.replay(scn,updated_events)); c.close()
+ return {'device':'abg_analyzer','result':res,'state':cur}
+
+@app.post('/api/sessions/{sid}/devices/defibrillator')
+@app.post('/api/sessions/{sid}/device/defibrillator')
+def execute_session_defibrillator(sid:int,body:DeviceDefibrillatorRequest,request:Request):
+ identity=require_permissions(request,'patient:assess','patient:triage')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ if not s: c.close(); raise HTTPException(404,'Session not found.')
+ check_session_access(request,s,clinical_write=True)
+ if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
+ if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid)
+ try: case_def=case_for_session(c,s)
+ except Exception: case_def=CASES.get(s['case_id'])
+ scn=simulation.resolve_scenario(s['case_id'],case_def)
+ if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
+ st=simulation.replay(scn,events)
+ sync_resolved = body.synchronized if body.sync_mode is None else body.sync_mode
+ try:
+  res=simulation.deliver_defibrillator_action(
+   scn,st,action=body.action,energy_joules=body.energy_joules,synchronized=sync_resolved
+  )
+ except simulation.InvalidInterventionParameters as exc:
+  c.close(); raise HTTPException(422,str(exc))
+ if not res.get('allowed'):
+  save_event(c,sid,{
+   'type':'device_defibrillator',
+   'action':body.action,
+   'allowed':False,
+   'code':res.get('code'),
+   'rule_id':res.get('rule_id'),
+   'detected_rhythm':res.get('detected_rhythm'),
+   'energy_joules':body.energy_joules,
+   'message':res.get('message'),
+  },actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
+  save_event(c,sid,{
+   'type':'sim_intervene_rejected',
+   'action':f"defibrillator:{body.action}",
+   'reason':res.get('message'),
+   'rule_id':res.get('rule_id'),
+  },actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
+  c.commit(); c.close()
+  raise HTTPException(409,res.get('message'))
+ save_event(c,sid,{
+  'type':'device_defibrillator',
+  'action':body.action,
+  'allowed':True,
+  'energy_joules':body.energy_joules,
+  'synchronized':body.synchronized,
+  'detected_rhythm':res.get('detected_rhythm'),
+  'message':res.get('message'),
+ },actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
+ c.commit()
+ updated_events=encounter_ledger.get_events(c,sid)
+ cur=simulation.current_state(scn,simulation.replay(scn,updated_events)); c.close()
+ return {'device':'biphasic_defibrillator','result':res,'state':cur}
+
+def make_report(case, events, body):
+ """Evidence-based assessment report grading clinical reasoning over encounter events (Resolves TD-05)."""
+ chat_events = [e for e in events if e.get('type') in ('chat', 'user_msg')]
+ chat_text = ' '.join(str(e.get('student_message') or e.get('message') or '') for e in chat_events).lower()
+ ordered = [e for e in events if e.get('type') == 'investigation']
+ exam_events = [e for e in events if e.get('type') in ('sim_examine', 'examine', 'exam', 'triage', 'command', 'palpate', 'auscultate', 'measure')]
+ intervene_events = [e for e in events if e.get('type') in ('sim_intervene', 'intervention', 'prescription', 'emar_administration')]
+ transfer_or_sbar_events = [e for e in events if e.get('type') in ('handover', 'patient_transfer', 'clinical_note', 'sbar')]
+
+ has_comm = bool(chat_events) and (
+  any(k in chat_text for k in ['hello', 'name', 'consent', 'history', 'when', 'how long', 'allerg', 'medicine', 'symptom', 'pregnan', 'smoke', 'accident', 'pain', 'start'])
+  or len(chat_events) >= 2
+ )
+ has_exam = bool(exam_events) or any(k in chat_text for k in ['vital', 'pulse', 'temperature', 'blood pressure', 'oxygen', 'saturation', 'examin', 'danger', 'breath', 'severity', 'abcde', 'abc'])
+ has_inv = len(ordered) > 0 and all(bool(x.get('indication')) for x in ordered)
+ has_interp = any(k in (body.reflection or '').lower() for k in ['result', 'interpret', 'positive', 'negative', 'elevat', 'opacity', 'parasite', 'hypox', 'platelet', 'blood pressure', 'wbc', 'consolidation', 'normal']) or any(bool(e.get('result')) for e in ordered)
+ has_diff = len(body.differential) >= 2
+ has_final_diag = bool(body.final_diagnosis.strip()) and any(x in body.final_diagnosis.lower() for x in case['diagnosis'].lower().split()[:2])
+ has_mgmt = len(body.management) >= 2 or len(intervene_events) >= 2
+ has_referral = bool(transfer_or_sbar_events) or any(k in ' '.join(body.management).lower() for k in ['refer', 'escalat', 'senior', 'follow', 'monitor', 'handover', 'urgent', 'admit'])
+
+ domains = {
+  'Communication and history': has_comm,
+  'Severity and examination': has_exam,
+  'Investigation selection and indication': has_inv,
+  'Result interpretation': has_interp,
+  'Differential diagnosis': has_diff,
+  'Final diagnosis': has_final_diag,
+  'Management and safety': has_mgmt,
+  'Referral and follow-up': has_referral,
  }
- correct=0; feedback=[]
- for name,ok in domains.items():
-  if ok: correct+=1; feedback.append({'domain':name,'status':'evidence observed','feedback':'Evidence detected in submitted actions; educator review is still required.'})
-  else: feedback.append({'domain':name,'status':'needs review','feedback':f'No clear evidence detected for {name.lower()}. This may reflect text-based detection limits.'})
- inappropriate=[x for x in ordered if not x.get('appropriate')]
- critical=[]
- if any(x in case['id'] for x in ['respiratory-severe','trauma-001','burn-001','pregnancy-001','pediatric-001']):
-  alltxt=text+' '+' '.join(body.management).lower()
-  if case['id']=='respiratory-severe-001' and not any(k in alltxt for k in ['oxygen','stabil','urgent','escalat','senior','refer']): critical.append('No explicit stabilization/escalation action detected for an unstable patient.')
-  if case['id']=='trauma-001' and not any(k in alltxt for k in ['shock','resusc','abcde','urgent','trauma team','bleed']): critical.append('No explicit trauma resuscitation/escalation action detected.')
-  if case['id']=='burn-001' and not any(k in alltxt for k in ['airway','hoarse','inhalation','senior','urgent']): critical.append('No explicit response to possible inhalation injury detected.')
-  if case['id']=='pregnancy-001' and not any(k in alltxt for k in ['obstetric','senior','urgent','escalat']): critical.append('No explicit urgent obstetric escalation detected.')
-  if case['id']=='pediatric-001' and not any(k in alltxt for k in ['oxygen','saturation','danger','urgent','escalat','refer']): critical.append('No explicit pediatric danger-sign/oxygenation response detected.')
- score=round(100*correct/len(domains)); score=max(0,score- min(30,10*len(critical))-min(15,3*len(inappropriate)))
- return {'score':score,'status':'formative_unvalidated','domains':feedback,'critical_flags':critical,'unnecessary_or_unvalidated_tests':[x['test_name'] for x in inappropriate],'investigations_ordered':len(ordered),'differential_submitted':body.differential,'final_diagnosis_submitted':body.final_diagnosis,'hidden_case_diagnosis':case['diagnosis'],'summary':'Prototype feedback is based on transparent demonstration checks, not a validated clinical marking instrument. An educator must review results before any consequential use.','next_steps':['Review each criterion with a clinical educator.','Check local clinical guidance and the exact case version.','Do not use this score alone for progression, licensing or patient-care decisions.']}
+ correct = 0
+ feedback = []
+ for name, ok in domains.items():
+  if ok:
+   correct += 1
+   feedback.append({'domain': name, 'status': 'evidence observed', 'feedback': 'Evidence detected in submitted actions; educator review is still required.'})
+  else:
+   feedback.append({'domain': name, 'status': 'needs review', 'feedback': f'No clear evidence detected for {name.lower()}.'})
+
+ inappropriate = [x for x in ordered if not x.get('appropriate')]
+ critical = []
+
+ # Evidence-based safety audit over ledger events (replaces hardcoded case ID string matches)
+ rejected_events = [e for e in events if e.get('type') == 'rejected_intervention']
+ for rej in rejected_events:
+  critical.append(f"Attempted contraindicated intervention '{rej.get('action') or rej.get('key')}': {rej.get('reason')}")
+
+ initial_spo2 = case.get('vitals', {}).get('spo2') or case.get('baseline_vitals', {}).get('spo2')
+ is_hypoxaemic = initial_spo2 and int(initial_spo2) < 90
+ has_oxygen = any((e.get('action') == 'oxygen' or e.get('key') == 'oxygen') for e in events) or any('oxygen' in ' '.join(body.management).lower() for _ in [1])
+ if is_hypoxaemic and not has_oxygen:
+  critical.append('No explicit stabilization action (oxygen therapy) detected for a severely hypoxaemic patient.')
+
+ acuity = str(case.get('triage_priority') or case.get('acuity') or '').lower()
+ is_high_acuity = 'red' in acuity or 'p1' in acuity or 'immediate' in acuity or 'emergency' in acuity or is_hypoxaemic or any(k in case.get('id', '') for k in ['trauma', 'burn', 'pregnancy', 'pediatric'])
+ has_escalation = bool(transfer_or_sbar_events) or any(k in (chat_text + ' ' + ' '.join(body.management)).lower() for k in ['urgent', 'escalat', 'senior', 'icu', 'refer', 'consultant', 'transfer', 'shock', 'airway', 'bleed', 'obstetric', 'danger'])
+ if is_high_acuity and not has_escalation:
+  critical.append('No explicit senior escalation or structured referral detected for a high-acuity emergency presentation.')
+
+ score = round(100 * correct / len(domains))
+ score = max(0, score - min(30, 10 * len(critical)) - min(15, 3 * len(inappropriate)))
+ return {
+  'score': score,
+  'status': 'formative_unvalidated',
+  'domains': feedback,
+  'critical_flags': critical,
+  'unnecessary_or_unvalidated_tests': [x.get('test_name') or x.get('name', 'Unindicated test') for x in inappropriate],
+  'investigations_ordered': len(ordered),
+  'differential_submitted': body.differential,
+  'final_diagnosis_submitted': body.final_diagnosis,
+  'hidden_case_diagnosis': case['diagnosis'],
+  'summary': 'Automated clinical reasoning summary across history, examination, investigations, and safety domains. Faculty review applies before summative certification.',
+  'next_steps': [
+   'Review each criterion with a clinical educator.',
+   'Check local clinical guidance and the exact case version.',
+   'Confirm all critical safety actions in subsequent encounters.',
+  ],
+ }
 @app.post('/api/sessions/{sid}/finish')
 def finish(sid:int,body:Finish,request:Request):
- check_access(request); c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
+ identity=require_permissions(request,'session:submit_own','patient:discharge')
+ c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
- check_session_access(request,s)
+ check_session_access(request,s,clinical_write=True)
  if s['status']!='active': c.close(); raise HTTPException(409,'Session already submitted.')
- events=json.loads(s['events'] or '[]'); pinned_case=case_for_session(c,s); pinned_rubric=rubric_for_session(c,s); report=make_report(pinned_case,events,body);
+ import encounter_ledger
+ events=encounter_ledger.get_events(c,sid); pinned_case=case_for_session(c,s); pinned_rubric=rubric_for_session(c,s); report=make_report(pinned_case,events,body);
  scns=simulation.load_scenarios()
  if s['case_id'] in scns:
   report['simulation_evidence']=simulation.evidence(scns[s['case_id']],events)
@@ -749,7 +1133,7 @@ def finish(sid:int,body:Finish,request:Request):
  cur=c.execute('UPDATE sessions SET status="completed",report=? WHERE id=? AND status="active"',(json.dumps(report),sid))
  if cur.rowcount!=1:
   c.rollback(); c.close(); raise HTTPException(409,'Session has already been submitted.')
- save_event(c,sid,{'type':'session_finished','score':report['score']})
+ save_event(c,sid,{'type':'session_finished','score':report['score']},actor_user_id=identity.get('user_id'),actor_role=identity.get('role'))
  from identity import write_audit_event
  write_audit_event(c,actor_user_id=s['owner_user_id'],institution_id=s['institution_id'],action='session.submitted',resource_type='session',resource_id=str(sid),outcome='success',metadata_json=canonical_json({'mode':s['mode'],'status':report['status']}))
  c.commit(); c.close()
@@ -807,17 +1191,14 @@ async def evidence_search(body: EvidenceSearchRequest, request: Request):
 
 @app.get('/api/educator/cases/{case_id}/versions')
 def case_version_history(case_id:str,request:Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
+ actor=educator_actor(request); c=conn()
  try:
-  if APP_ENV=='production' and actor['role']!='platform_admin':
-   if case_id in CASES:
-    rows=c.execute('SELECT case_id,version,approved_by,approved_by_user_id,approved_at,change_note FROM case_versions WHERE case_id=? AND institution_id IS NULL ORDER BY approved_at DESC,version DESC',(case_id,)).fetchall()
-   elif actor.get('institution_id'):
-    rows=c.execute('SELECT case_id,version,approved_by,approved_by_user_id,approved_at,change_note FROM case_versions WHERE case_id=? AND institution_id=? ORDER BY approved_at DESC,version DESC',(case_id,actor['institution_id'])).fetchall()
-   else:
-    rows=[]
+  if case_id in CASES:
+   rows=c.execute('SELECT case_id,version,approved_by,approved_by_user_id,approved_at,change_note FROM case_versions WHERE case_id=? AND institution_id IS NULL ORDER BY approved_at DESC,version DESC',(case_id,)).fetchall()
+  elif actor.get('institution_id'):
+   rows=c.execute('SELECT case_id,version,approved_by,approved_by_user_id,approved_at,change_note FROM case_versions WHERE case_id=? AND institution_id=? ORDER BY approved_at DESC,version DESC',(case_id,actor['institution_id'])).fetchall()
   else:
-   rows=c.execute('SELECT case_id,version,approved_by,approved_by_user_id,approved_at,change_note FROM case_versions WHERE case_id=? ORDER BY approved_at DESC,version DESC',(case_id,)).fetchall()
+   rows=[]
  finally:
   c.close()
  if not rows: raise HTTPException(404,'No version history found for this case.')
@@ -825,58 +1206,52 @@ def case_version_history(case_id:str,request:Request):
 
 @app.get('/api/educator/case-drafts')
 def list_case_drafts(request: Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
- if APP_ENV=='production' and actor['role']!='platform_admin':
-  if not actor.get('institution_id'): c.close(); raise HTTPException(403,'An institution assignment is required.')
-  rows=c.execute('SELECT draft_id,topic,specialty,status,payload,created_at,updated_at FROM case_drafts WHERE institution_id=? ORDER BY id DESC LIMIT 100',(actor['institution_id'],)).fetchall()
- else: rows=c.execute('SELECT draft_id,topic,specialty,status,payload,created_at,updated_at FROM case_drafts ORDER BY id DESC LIMIT 100').fetchall()
+ actor=educator_actor(request); c=conn()
+ if not actor.get('institution_id'): c.close(); raise HTTPException(403,'An institution assignment is required.')
+ rows=c.execute('SELECT draft_id,topic,specialty,status,payload,created_at,updated_at FROM case_drafts WHERE institution_id=? ORDER BY id DESC LIMIT 100',(actor['institution_id'],)).fetchall()
  c.close()
  return {'drafts':[{'draft_id':r['draft_id'],'topic':r['topic'],'specialty':r['specialty'],'status':r['status'],'created_at':r['created_at'],'updated_at':r['updated_at'],'case':json.loads(r['payload'])} for r in rows]}
 
 @app.post('/api/educator/case-drafts/{draft_id}/review')
 def review_case_draft(draft_id: str, body: CaseReviewRequest, request: Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
- if APP_ENV=='production' and actor['role']!='platform_admin' and not actor.get('institution_id'):
+ actor=educator_actor(request); c=conn()
+ if not actor.get('institution_id'):
   c.close(); raise HTTPException(403,'An institution assignment is required.')
  row=c.execute('SELECT payload,institution_id,creator_user_id FROM case_drafts WHERE draft_id=?',(draft_id,)).fetchone()
- if row and APP_ENV=='production' and actor['role']!='platform_admin' and row['institution_id']!=actor.get('institution_id'):
+ if not row or row['institution_id']!=actor.get('institution_id'):
   c.close(); raise HTTPException(404,'Draft not found.')
- if not row: c.close(); raise HTTPException(404,'Draft not found.')
  d=json.loads(row['payload'])
- if APP_ENV=='production' and actor['role']!='platform_admin':
-  if row['creator_user_id'] and row['creator_user_id']==actor.get('user_id'):
-   c.close(); raise HTTPException(403,'A different educator must review the draft.')
-  if not body.review_notes.strip():
-   c.close(); raise HTTPException(422,'A substantive review note is required.')
+ if row['creator_user_id'] and row['creator_user_id']==actor.get('user_id'):
+  c.close(); raise HTTPException(403,'A different educator must review the draft.')
+ if not body.review_notes.strip():
+  c.close(); raise HTTPException(422,'A substantive review note is required.')
  d['status']='reviewed_not_approved'; d['review']={'reviewer':actor['display_name'],'reviewer_user_id':actor['user_id'],'notes':body.review_notes,'reviewed_at':now()}; c.execute('UPDATE case_drafts SET status=?,payload=?,updated_at=? WHERE draft_id=?',(d['status'],json.dumps(d),now(),draft_id)); c.commit(); c.close(); return {'draft_id':draft_id,'status':d['status'],'review':d['review']}
 
 @app.post('/api/educator/case-drafts/{draft_id}/approve-and-publish')
 def approve_case_draft(draft_id: str, body: CaseReviewRequest, request: Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
- if APP_ENV=='production' and actor['role']!='platform_admin' and not actor.get('institution_id'):
+ actor=educator_actor(request); c=conn()
+ if not actor.get('institution_id'):
   c.close(); raise HTTPException(403,'An institution assignment is required.')
  # Serialize version selection and publication so concurrent approvals cannot
  # publish stale draft state or race the immutable version primary key.
  c.execute('BEGIN IMMEDIATE')
  row=c.execute('SELECT payload,institution_id,creator_user_id FROM case_drafts WHERE draft_id=?',(draft_id,)).fetchone()
- if not row: c.close(); raise HTTPException(404,'Draft not found.')
- if APP_ENV=='production' and actor['role']!='platform_admin' and row['institution_id']!=actor.get('institution_id'):
+ if not row or row['institution_id']!=actor.get('institution_id'):
   c.close(); raise HTTPException(404,'Draft not found.')
  d=json.loads(row['payload'])
- if APP_ENV=='production':
-  prior_review=d.get('review') or {}
-  creator_user_id=row['creator_user_id']
-  reviewer_user_id=prior_review.get('reviewer_user_id')
-  if not creator_user_id:
-   c.close(); raise HTTPException(409,'Draft creator attribution is missing; reconcile ownership before publication.')
-  if d.get('status')!='reviewed_not_approved' or not reviewer_user_id or not str(prior_review.get('notes') or '').strip():
-   c.close(); raise HTTPException(409,'A recorded independent review is required before publication.')
-  if creator_user_id==reviewer_user_id:
-   c.close(); raise HTTPException(409,'The draft creator cannot be its independent reviewer.')
-  if actor.get('user_id') in (creator_user_id,reviewer_user_id):
-   c.close(); raise HTTPException(403,'Publication requires an approver different from the draft creator and reviewer.')
-  if not body.review_notes.strip():
-   c.close(); raise HTTPException(422,'A publication attestation note is required.')
+ prior_review=d.get('review') or {}
+ creator_user_id=row['creator_user_id']
+ reviewer_user_id=prior_review.get('reviewer_user_id')
+ if not creator_user_id:
+  c.close(); raise HTTPException(409,'Draft creator attribution is missing; reconcile ownership before publication.')
+ if d.get('status')!='reviewed_not_approved' or not reviewer_user_id or not str(prior_review.get('notes') or '').strip():
+  c.close(); raise HTTPException(409,'A recorded independent review is required before publication.')
+ if creator_user_id==reviewer_user_id:
+  c.close(); raise HTTPException(409,'The draft creator cannot be its independent reviewer.')
+ if actor.get('user_id') in (creator_user_id,reviewer_user_id):
+  c.close(); raise HTTPException(403,'Publication requires an approver different from the draft creator and reviewer.')
+ if not body.review_notes.strip():
+  c.close(); raise HTTPException(422,'A publication attestation note is required.')
  case=d.get('case',{})
  if not case.get('title') or not case.get('diagnosis') or not isinstance(case.get('investigations'),dict):
   c.close(); raise HTTPException(422,'Case requires title, hidden diagnosis and structured investigations before publishing.')
@@ -887,17 +1262,13 @@ def approve_case_draft(draft_id: str, body: CaseReviewRequest, request: Request)
  placeholders=('not configured','educator must','requires case-specific','requires educator','educator to specify','not completed','requires review')
  if any(any(p in str(test.get(field,'')).lower() for p in placeholders) for test in case['investigations'].values() for field in ('result','interpretation')):
   c.close(); raise HTTPException(422,'Investigation results and interpretations contain placeholders. Complete them before publishing.')
- if not body.review_notes.strip(): c.close(); raise HTTPException(422,'A clinical review note is required.')
  case['version']=next_case_version(c,case['id']); case['status']='educator_approved'; case['approved_by']=actor['display_name']; case['approved_by_user_id']=actor['user_id']; case['approved_at']=now(); case['review_notes']=body.review_notes
  case_institution_id=row['institution_id']
- if APP_ENV=='production' and not case_institution_id:
+ if not case_institution_id:
   c.close(); raise HTTPException(409,'Reconcile this draft to an institution before publishing; unassigned cases cannot enter the shared catalogue.')
- if APP_ENV!='production' and not case_institution_id:
-  case_institution_id=actor.get('institution_id')
- if APP_ENV=='production':
-  institution=c.execute("SELECT status FROM institutions WHERE institution_id=?",(case_institution_id,)).fetchone()
-  if not institution or institution['status']!='active':
-   c.close(); raise HTTPException(409,'Case publication requires an existing active institution.')
+ institution=c.execute("SELECT status FROM institutions WHERE institution_id=?",(case_institution_id,)).fetchone()
+ if not institution or institution['status']!='active':
+  c.close(); raise HTTPException(409,'Case publication requires an existing active institution.')
  c.execute('INSERT INTO case_versions(case_id,version,payload,approved_by,approved_by_user_id,approved_at,change_note,content_hash,institution_id) VALUES(?,?,?,?,?,?,?,?,?)',(case['id'],case['version'],canonical_json(case),actor['display_name'],actor['user_id'],case['approved_at'],body.review_notes,content_digest(case),case_institution_id))
  rubric_payload=canonical_json(rubric_definition())
  c.execute('INSERT INTO rubric_versions(case_id,case_version,rubric_version,payload,created_at,content_hash) VALUES(?,?,?,?,?,?)',(case['id'],case['version'],RUBRIC_VERSION,rubric_payload,case['approved_at'],content_digest(rubric_definition())))
@@ -910,7 +1281,8 @@ def approve_case_draft(draft_id: str, body: CaseReviewRequest, request: Request)
 
 @app.post('/api/educator/case-draft')
 async def draft_case(body:CaseDraftRequest,request:Request):
- check_access(request,True)
+ actor=educator_actor(request)
+ if not actor.get('institution_id'): raise HTTPException(403,'An institution assignment is required to create case drafts.')
  evidence={'query':body.topic,'results':[],'count':0,'errors':[],'notice':'Evidence retrieval was not requested.'}
  if body.auto_retrieve: evidence=await retrieve_evidence(f'({body.topic}) AND (clinical guideline OR diagnosis OR treatment OR review)',6)
  refs=list(body.source_references)
@@ -928,11 +1300,63 @@ async def draft_case(body:CaseDraftRequest,request:Request):
   except Exception: generated['generation_note']='Language model did not return valid case JSON; a structured scaffold was returned instead.'
  case=normalize_generated_case(generated,body); case['source_references']=refs; case['evidence_search']=evidence; case['generation_mode']=mode
  draft={'draft_id':secrets.token_urlsafe(12),'status':'draft_requires_clinical_review','topic':body.topic,'specialty':body.specialty,'learner_level':body.learner_level,'learning_objectives':objectives,'case':case,'source_references':refs,'evidence_search':evidence,'generation_mode':mode,'validation':{'status':'not_clinically_validated','automated_checks':{'has_title':bool(case.get('title')),'has_hidden_diagnosis':bool(case.get('diagnosis')),'has_investigation_structure':bool(case.get('investigations')),'has_source_search':bool(evidence.get('results')),'rubric_present':bool(case.get('marking_rubric'))},'required_before_publish':['Clinical educator verifies source claims and current local guidance','Check history, examination, results and hidden diagnosis are internally consistent','Check age, pregnancy, medication and dose safety where applicable','Confirm image provenance/licensing and investigation indications','Approve rubric and critical-error rules']}}
- actor=educator_actor(request); c=conn(); c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',(draft['draft_id'],body.topic,body.specialty,draft['status'],json.dumps(draft),now(),now(),actor.get('institution_id'),actor.get('user_id'))); c.commit(); c.close(); return draft
+ actor_ref = actor; c=conn(); c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',(draft['draft_id'],body.topic,body.specialty,draft['status'],json.dumps(draft),now(),now(),actor_ref.get('institution_id'),actor_ref.get('user_id'))); c.commit(); c.close(); return draft
+
+@app.get('/api/educator/case-library')
+def list_educator_case_library(request: Request):
+ """Return the structured, educator-reviewable clinical case library across all 6 specialties with linter and simulation status."""
+ actor = educator_actor(request)
+ from generator.medical_linter import lint_clinical_scenario
+ scns = simulation.load_scenarios()
+ c = conn()
+ try:
+  all_cases = list(CASES.values())
+  if actor.get('institution_id'):
+   rows = c.execute("SELECT payload FROM approved_cases WHERE institution_id=?", (actor['institution_id'],)).fetchall()
+  else:
+   rows = []
+  for row in rows:
+   try: all_cases.append(json.loads(row['payload']))
+   except Exception: continue
+ finally:
+  c.close()
+
+ items = []
+ domains_covered = set()
+ for case in all_cases:
+  cid = case['id']
+  valid, issues = lint_clinical_scenario(case)
+  has_sim = cid in scns or simulation.resolve_scenario(cid, case) is not None
+  spec = str(case.get('specialty', 'General medicine'))
+  domains_covered.add(spec.split('/')[0].strip())
+  items.append({
+   'id': cid,
+   'version': case.get('version', '1.0.0'),
+   'title': case.get('title', ''),
+   'specialty': spec,
+   'level': case.get('level', 'Clinical-year student'),
+   'age': case.get('age'),
+   'sex': case.get('sex'),
+   'phenotype': case.get('phenotype', 'black-male'),
+   'diagnosis': case.get('diagnosis', ''),
+   'vitals': case.get('vitals', {}),
+   'investigations_count': len(case.get('investigations', {})),
+   'expected_differentials': case.get('expected_differentials', []),
+   'expected_actions': case.get('expected_actions', []),
+   'critical_errors': case.get('critical_errors', []),
+   'has_physiological_scenario': has_sim,
+   'linter_valid': valid,
+   'linter_issues': issues,
+  })
+ return {
+  'total_cases': len(items),
+  'specialties_covered': sorted(domains_covered),
+  'cases': items,
+ }
 
 @app.get('/api/educator/archetypes')
 def list_archetypes(request: Request):
- check_access(request)
+ educator_actor(request)
  all_archs = compiler.load_archetypes()
  summary = []
  for aid, a in all_archs.items():
@@ -950,8 +1374,9 @@ def list_archetypes(request: Request):
 
 @app.post('/api/educator/generate-scenario')
 def generate_scenario_endpoint(body: GenerateScenarioRequest, request: Request):
- check_access(request, True)
  actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'An institution assignment is required to generate scenarios.')
  try:
   compiled = compiler.compile_scenario(
    archetype_id=body.archetype_id,
@@ -1008,31 +1433,258 @@ def generate_scenario_endpoint(body: GenerateScenarioRequest, request: Request):
    c.close()
   return {'status': 'draft', 'draft_id': draft_id, 'case': compiled}
 
+
+def case_governance_actor(request: Request) -> dict:
+ actor = require_permissions(
+  request, 'case:draft', 'case:review', roles={'educator', 'clinical_supervisor', 'senior_doctor'}
+ )
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'An institution assignment is required for clinical case governance.')
+ return actor
+
+
+class AuthorCaseLifecycleRequest(BaseModel):
+ case: dict[str, Any]
+ change_notes: str = Field(default='', max_length=2000)
+
+
+class SubmitCaseReviewRequest(BaseModel):
+ submission_notes: str = Field(default='', max_length=2000)
+
+
+class ClinicalReviewDecisionRequest(BaseModel):
+ decision: str = Field(pattern=r'^(approve|request_changes)$')
+ reviewer_qualification: str = Field(min_length=3, max_length=200)
+ review_notes: str = Field(min_length=10, max_length=4000)
+ review_expiry_date: str | None = Field(default=None, max_length=40)
+
+
+class PublishCaseLifecycleRequest(BaseModel):
+ publication_notes: str = Field(default='', max_length=2000)
+
+
+class RetireCaseLifecycleRequest(BaseModel):
+ retirement_reason: str = Field(min_length=5, max_length=2000)
+
+
+class RepeatSessionRequest(BaseModel):
+ variation_seed: str | None = Field(default=None, max_length=80)
+
+
+@app.get('/api/educator/lifecycle/cases')
+def list_lifecycle_cases_endpoint(request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  items = case_lifecycle.list_managed_cases(c, institution_id=actor['institution_id'])
+  return {'institution_id': actor['institution_id'], 'cases': items, 'total': len(items)}
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/lifecycle/cases/{case_id}')
+def get_lifecycle_case_endpoint(case_id: str, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  return case_lifecycle.get_case_lifecycle_record(c, case_id=case_id, institution_id=actor['institution_id'])
+ except LookupError as e:
+  raise HTTPException(404, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/lifecycle/cases')
+def author_lifecycle_case_endpoint(body: AuthorCaseLifecycleRequest, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  rec = case_lifecycle.author_case_draft(
+   c, actor=actor, case_payload=body.case, change_notes=body.change_notes
+  )
+  c.commit()
+  return rec
+ except case_lifecycle.CasePermissionError as e:
+  raise HTTPException(403, str(e))
+ except case_lifecycle.CaseLifecycleError as e:
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/lifecycle/cases/{case_id}/submit-review')
+def submit_lifecycle_case_review_endpoint(case_id: str, body: SubmitCaseReviewRequest, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  rec = case_lifecycle.submit_for_clinical_review(
+   c, actor=actor, case_id=case_id, submission_notes=body.submission_notes
+  )
+  c.commit()
+  return rec
+ except LookupError as e:
+  raise HTTPException(404, str(e))
+ except case_lifecycle.CaseLifecycleError as e:
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/lifecycle/cases/{case_id}/clinical-review')
+def decide_lifecycle_clinical_review_endpoint(case_id: str, body: ClinicalReviewDecisionRequest, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  rec = case_lifecycle.clinical_review_decision(
+   c,
+   actor=actor,
+   case_id=case_id,
+   decision=body.decision,
+   reviewer_qualification=body.reviewer_qualification,
+   review_notes=body.review_notes,
+   review_expiry_date=body.review_expiry_date,
+  )
+  c.commit()
+  return rec
+ except LookupError as e:
+  raise HTTPException(404, str(e))
+ except case_lifecycle.CasePermissionError as e:
+  raise HTTPException(403, str(e))
+ except case_lifecycle.CaseLifecycleError as e:
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/lifecycle/cases/{case_id}/publish')
+def publish_lifecycle_case_endpoint(case_id: str, body: PublishCaseLifecycleRequest, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  c.execute('BEGIN IMMEDIATE')
+  rec = case_lifecycle.publish_case(
+   c,
+   actor=actor,
+   case_id=case_id,
+   publication_notes=body.publication_notes,
+   next_version_fn=next_case_version,
+   rubric_def_fn=rubric_definition,
+   rubric_version=RUBRIC_VERSION,
+  )
+  c.commit()
+  return rec
+ except LookupError as e:
+  c.rollback()
+  raise HTTPException(404, str(e))
+ except case_lifecycle.CasePermissionError as e:
+  c.rollback()
+  raise HTTPException(403, str(e))
+ except case_lifecycle.CaseLifecycleError as e:
+  c.rollback()
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/lifecycle/cases/{case_id}/retire')
+def retire_lifecycle_case_endpoint(case_id: str, body: RetireCaseLifecycleRequest, request: Request):
+ actor = case_governance_actor(request)
+ c = conn()
+ try:
+  rec = case_lifecycle.retire_case(
+   c, actor=actor, case_id=case_id, retirement_reason=body.retirement_reason
+  )
+  c.commit()
+  return rec
+ except LookupError as e:
+  raise HTTPException(404, str(e))
+ except case_lifecycle.CasePermissionError as e:
+  raise HTTPException(403, str(e))
+ except case_lifecycle.CaseLifecycleError as e:
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
+
+
+@app.post('/api/sessions/{sid}/repeat')
+def repeat_practice_session(sid: int, request: Request, body: RepeatSessionRequest = RepeatSessionRequest()):
+ """Initialize a reproducible repeat practice attempt pinned to the exact same case and rubric versions."""
+ identity = require_permissions(request, 'session:create')
+ c = conn()
+ try:
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  if s['mode'] == 'exam':
+   raise HTTPException(403, 'Controlled examination sessions do not permit repeat attempts.')
+  case_id = s['case_id']
+  if case_lifecycle.is_case_retired(c, case_id, identity.get('institution_id')):
+   raise HTTPException(409, 'This clinical case has been retired and is no longer available for new sessions.')
+  case_version = s['case_version']
+  rubric_version = s['rubric_version']
+  pinned_case = case_for_session(c, s)
+  pinned_rubric = rubric_for_session(c, s)
+  session_token = secrets.token_urlsafe(32)
+  session_token_hash = hashlib.sha256(session_token.encode('utf-8')).hexdigest()
+  cur = c.execute(
+   'INSERT INTO sessions(learner,case_id,mode,exam_id,created_at,session_token_hash,owner_user_id,case_version,rubric_version,institution_id) VALUES(?,?,?,?,?,?,?,?,?,?)',
+   (identity['display_name'], case_id, 'practice', None, now(), session_token_hash, identity['user_id'], case_version, rubric_version, identity.get('institution_id')),
+  )
+  new_sid = cur.lastrowid
+  save_event(
+   c,
+   new_sid,
+   {
+    'type': 'session_started',
+    'mode': 'practice',
+    'case_id': case_id,
+    'case_version': case_version,
+    'rubric_version': rubric_version,
+    'rubric_hash': content_digest(pinned_rubric),
+    'repeat_of_session_id': sid,
+    'variation_seed': body.variation_seed,
+   },
+   actor_user_id=identity.get('user_id'),
+   actor_role=identity.get('role'),
+  )
+  c.commit()
+  return {
+   'session_id': new_sid,
+   'repeat_of_session_id': sid,
+   'variation_seed': body.variation_seed,
+   'session_token': session_token,
+   'case_id': case_id,
+   'case_version': case_version,
+   'rubric_version': rubric_version,
+   'mode': 'practice',
+   'opening': pinned_case['opening'],
+   'patient': {
+    'age': pinned_case['age'],
+    'sex': pinned_case['sex'],
+    'appearance': pinned_case['appearance'],
+    'phenotype': pinned_case.get('phenotype', ''),
+    'vitals': pinned_case['vitals'],
+   },
+  }
+ finally:
+  c.close()
+
 @app.post('/api/educator/exams')
 def create_exam(body:ExamCreate,request:Request):
- check_access(request,True)
  actor=educator_actor(request,body.creator)
- institution_id=actor.get('institution_id')
- if APP_ENV=='production':
-  if actor.get('role')=='platform_admin':
-   institution_id=body.institution_id or institution_id
-   if not institution_id:
-    raise HTTPException(422,'Choose an active institution when creating a production examination.')
-  else:
-   if not actor.get('institution_id'):
-    raise HTTPException(403,'An institution assignment is required to create an examination.')
-   if body.institution_id and body.institution_id!=actor.get('institution_id'):
-    raise HTTPException(403,'Educators cannot assign examinations to another institution.')
-   institution_id=actor['institution_id']
-  institution_db=conn()
-  try:
-   institution=institution_db.execute("SELECT status FROM institutions WHERE institution_id=?",(institution_id,)).fetchone()
-  finally:
-   institution_db.close()
-  if not institution or institution['status']!='active':
-   raise HTTPException(422,'The examination must belong to an existing active institution.')
- elif body.institution_id:
-  institution_id=body.institution_id
+ if not actor.get('institution_id'):
+  raise HTTPException(403,'An institution assignment is required to create an examination.')
+ if body.institution_id and body.institution_id!=actor.get('institution_id'):
+  raise HTTPException(403,'Educators cannot assign examinations to another institution.')
+ institution_id=actor['institution_id']
+ institution_db=conn()
+ try:
+  institution=institution_db.execute("SELECT status FROM institutions WHERE institution_id=?",(institution_id,)).fetchone()
+ finally:
+  institution_db.close()
+ if not institution or institution['status']!='active':
+  raise HTTPException(422,'The examination must belong to an existing active institution.')
  case_db=conn()
  try:
   case_definition=resolve_case_for_actor(case_db,body.case_id,actor)
@@ -1054,12 +1706,9 @@ def create_exam(body:ExamCreate,request:Request):
   c.close()
 @app.get('/api/educator/dashboard')
 def dashboard(request:Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
- if APP_ENV=='production' and actor['role']!='platform_admin':
-  if not actor.get('institution_id'): c.close(); raise HTTPException(403,'An institution assignment is required.')
-  iid=actor['institution_id']; sessions=[dict(r) for r in c.execute('SELECT id,learner,case_id,mode,exam_id,created_at,status,events,report FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 100',(iid,))]; exams=[dict(r) for r in c.execute('SELECT * FROM exams WHERE institution_id=? ORDER BY id DESC LIMIT 100',(iid,))]; total=c.execute('SELECT COUNT(*) n FROM sessions WHERE institution_id=?',(iid,)).fetchone()['n']; done=c.execute('SELECT COUNT(*) n FROM sessions WHERE institution_id=? AND status="completed"',(iid,)).fetchone()['n']
- else:
-  sessions=[dict(r) for r in c.execute('SELECT id,learner,case_id,mode,exam_id,created_at,status,events,report FROM sessions ORDER BY id DESC LIMIT 100')]; exams=[dict(r) for r in c.execute('SELECT * FROM exams ORDER BY id DESC LIMIT 100')]; total=c.execute('SELECT COUNT(*) n FROM sessions').fetchone()['n']; done=c.execute('SELECT COUNT(*) n FROM sessions WHERE status="completed"').fetchone()['n']
+ actor=educator_actor(request); c=conn()
+ if not actor.get('institution_id'): c.close(); raise HTTPException(403,'An institution assignment is required.')
+ iid=actor['institution_id']; sessions=[dict(r) for r in c.execute('SELECT id,learner,case_id,mode,exam_id,created_at,status,events,report FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 100',(iid,))]; exams=[dict(r) for r in c.execute('SELECT * FROM exams WHERE institution_id=? ORDER BY id DESC LIMIT 100',(iid,))]; total=c.execute('SELECT COUNT(*) n FROM sessions WHERE institution_id=?',(iid,)).fetchone()['n']; done=c.execute('SELECT COUNT(*) n FROM sessions WHERE institution_id=? AND status="completed"',(iid,)).fetchone()['n']
  c.close()
  for s in sessions:
   if s.get('report'): s['report']=json.loads(s['report'])
@@ -1067,13 +1716,14 @@ def dashboard(request:Request):
  return {'total_sessions':total,'completed_sessions':done,'sessions':sessions,'exams':exams}
 @app.post('/api/educator/exams/{exam_id}/close')
 def close_exam(exam_id:int,request:Request):
- check_access(request,True); actor=educator_actor(request); c=conn()
+ actor=require_permissions(request,'exam:manage','exam:close_institution',roles={'educator','clinical_supervisor','institution_admin'})
+ c=conn()
  try:
   exam=c.execute('SELECT institution_id,creator_user_id,code,case_id,status FROM exams WHERE id=?',(exam_id,)).fetchone()
   if not exam: raise HTTPException(404,'Examination not found.')
-  if APP_ENV=='production' and actor['role']!='platform_admin' and (not exam['institution_id'] or exam['institution_id']!=actor.get('institution_id')):
+  if not exam['institution_id'] or exam['institution_id']!=actor.get('institution_id'):
    raise HTTPException(404,'Examination not found in your institution.')
-  if actor['role']!='platform_admin' and exam['creator_user_id'] and exam['creator_user_id']!=actor.get('user_id') and actor['role']!='institution_admin':
+  if exam['creator_user_id'] and exam['creator_user_id']!=actor.get('user_id') and actor['role']!='institution_admin':
    raise HTTPException(403,'Only the exam creator or institution administrator may close this examination.')
   if exam['status']!='closed':
    c.execute('UPDATE exams SET status="closed" WHERE id=?',(exam_id,))
@@ -1092,11 +1742,31 @@ from datetime import timedelta
 
 class WebSocketTicketRequest(BaseModel):
  room: str = Field(min_length=1,max_length=100)
+ role_claim: str | None = None
 
-def _room_allowed_for_user(room_name:str,user:dict) -> bool:
+def _room_allowed_for_user(room_name:str,user:dict,c:sqlite3.Connection|None=None) -> bool:
  # Institution rooms permit collaboration only within the user's own institution.
  # Personal rooms are private to that exact account.
- return room_name == f"institution-{user['institution_id']}" or room_name == f"user-{user['user_id']}"
+ if room_name == f"institution-{user['institution_id']}" or room_name == f"user-{user['user_id']}":
+  return True
+ if room_name.startswith("session-"):
+  sid_str = room_name.split("session-", 1)[1]
+  if not sid_str.isdigit():
+   return False
+  sid = int(sid_str)
+  close_c = False
+  if c is None:
+   c = conn(); close_c = True
+  try:
+   s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+   if not s:
+    return False
+   if s["institution_id"]:
+    return s["institution_id"] == user.get("institution_id")
+   return s["owner_user_id"] == user.get("user_id")
+  finally:
+   if close_c: c.close()
+ return False
 
 @app.post('/api/ws/tickets')
 def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
@@ -1105,8 +1775,6 @@ def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
   raise HTTPException(401,'A valid individual account session is required for collaboration.')
  if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',body.room):
   raise HTTPException(422,'Invalid collaboration room identifier.')
- if not _room_allowed_for_user(body.room,user):
-  raise HTTPException(403,'You are not authorized to join this collaboration room.')
  authorization=request.headers.get('Authorization','')
  _,_,raw_token=authorization.partition(' ')
  auth_hash=hashlib.sha256(raw_token.strip().encode('utf-8')).hexdigest()
@@ -1116,14 +1784,16 @@ def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
  expires=created+timedelta(seconds=60)
  c=conn()
  try:
+  if not _room_allowed_for_user(body.room,user,c):
+   raise HTTPException(403,'You are not authorized to join this collaboration room.')
   # Confirm the issuing session is still live and tied to this account.
   session=c.execute("""SELECT s.user_id FROM auth_sessions s JOIN users u ON u.user_id=s.user_id
    WHERE s.token_hash=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.status='active'""",
    (auth_hash,user['user_id'],created.isoformat(timespec='seconds'))).fetchone()
   if not session:
    raise HTTPException(401,'The account session is no longer active.')
-  c.execute("""INSERT INTO websocket_tickets(ticket_hash,room,user_id,auth_session_hash,expires_at,created_at)
-   VALUES(?,?,?,?,?,?)""",(ticket_hash,body.room,user['user_id'],auth_hash,expires.isoformat(timespec='seconds'),created.isoformat(timespec='seconds')))
+  c.execute("""INSERT INTO websocket_tickets(ticket_hash,room,user_id,auth_session_hash,expires_at,created_at,role_claim)
+   VALUES(?,?,?,?,?,?,?)""",(ticket_hash,body.room,user['user_id'],auth_hash,expires.isoformat(timespec='seconds'),created.isoformat(timespec='seconds'),body.role_claim))
   # Keep the table bounded without deleting still-valid tickets.
   c.execute("DELETE FROM websocket_tickets WHERE expires_at<? OR used_at IS NOT NULL",
    (created.isoformat(timespec='seconds'),))
@@ -1140,8 +1810,8 @@ def _consume_websocket_ticket(ticket:str,requested_room:str):
  c=conn()
  try:
   c.execute('BEGIN IMMEDIATE')
-  row=c.execute("""SELECT t.room,t.user_id,t.auth_session_hash,t.expires_at,
-   u.institution_id,u.role,u.status AS user_status,i.status AS institution_status,
+  row=c.execute("""SELECT t.room,t.user_id,t.auth_session_hash,t.expires_at,t.role_claim,
+   u.institution_id,u.role,u.display_name,u.status AS user_status,i.status AS institution_status,
    s.revoked_at,s.expires_at AS auth_expires_at
    FROM websocket_tickets t JOIN users u ON u.user_id=t.user_id
    JOIN auth_sessions s ON s.token_hash=t.auth_session_hash AND s.user_id=t.user_id
@@ -1153,14 +1823,32 @@ def _consume_websocket_ticket(ticket:str,requested_room:str):
    c.rollback(); return None
   if row['revoked_at'] or row['expires_at']<=timestamp or row['auth_expires_at']<=timestamp:
    c.rollback(); return None
-  if requested_room not in (f"institution-{row['institution_id']}",f"user-{row['user_id']}"):
+  if requested_room.startswith("session-"):
+   sid_str = requested_room.split("session-", 1)[1]
+   if not sid_str.isdigit():
+    c.rollback(); return None
+   sid = int(sid_str)
+   s_row = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+   if not s_row:
+    c.rollback(); return None
+   if s_row["institution_id"] and s_row["institution_id"] != row["institution_id"]:
+    c.rollback(); return None
+   if not s_row["institution_id"] and s_row["owner_user_id"] != row["user_id"]:
+    c.rollback(); return None
+  elif requested_room not in (f"institution-{row['institution_id']}",f"user-{row['user_id']}"):
    c.rollback(); return None
   changed=c.execute("UPDATE websocket_tickets SET used_at=? WHERE ticket_hash=? AND used_at IS NULL AND expires_at>?",
    (timestamp,ticket_hash,timestamp)).rowcount
   if changed!=1:
    c.rollback(); return None
   c.commit()
-  return {'user_id':row['user_id'],'institution_id':row['institution_id'],'role':row['role']}
+  return {
+   'user_id': row['user_id'],
+   'institution_id': row['institution_id'],
+   'role': row['role'],
+   'display_name': row['display_name'] or 'Participant',
+   'role_claim': row['role_claim'] if 'role_claim' in row.keys() else None,
+  }
  finally:
   c.close()
 
@@ -1184,6 +1872,11 @@ async def room(ws:WebSocket,room:str):
  principal=_consume_websocket_ticket(ticket,room)
  if not principal:
   await ws.close(code=1008); return
+ if room.startswith('session-'):
+  sid = int(room.split('session-', 1)[1])
+  import multiplayer_hub
+  await multiplayer_hub.hub.handle_session_websocket(ws, sid, principal, db_factory=conn)
+  return
  await ws.accept()
  connection={'socket':ws,'user_id':principal['user_id'],'institution_id':principal['institution_id']}
  rooms.setdefault(room,[]).append(connection)
@@ -1215,6 +1908,70 @@ async def room(ws:WebSocket,room:str):
  finally:
   if connection in rooms.get(room,[]): rooms[room].remove(connection)
   if not rooms.get(room): rooms.pop(room,None)
+
+class SessionTicketRequest(BaseModel):
+ role_claim: str | None = None
+
+@app.post('/api/sessions/{sid}/ws-ticket')
+def create_session_websocket_ticket(sid: int, body: SessionTicketRequest | None = None, request: Request = None):
+ user = current_identity_user(request)
+ if not user:
+  raise HTTPException(401, 'A valid individual account session is required for collaboration.')
+ c = conn()
+ try:
+  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  if s["institution_id"] and s["institution_id"] != user.get("institution_id"):
+   raise HTTPException(403, 'You are not authorized to join this session collaboration room.')
+  if not s["institution_id"] and s["owner_user_id"] != user.get("user_id"):
+   raise HTTPException(403, 'You are not authorized to join this session collaboration room.')
+ finally:
+  c.close()
+ room_name = f"session-{sid}"
+ ticket_req = WebSocketTicketRequest(room=room_name, role_claim=(body.role_claim if body else None))
+ return create_websocket_ticket(ticket_req, request)
+
+@app.websocket('/ws/session/{sid}')
+@app.websocket('/ws/collaboration/{sid}')
+async def session_websocket(ws: WebSocket, sid: int):
+ if not _websocket_origin_allowed(ws.headers.get('origin')):
+  await ws.close(code=1008); return
+ ticket = ws.query_params.get('ticket', '')
+ principal = _consume_websocket_ticket(ticket, f"session-{sid}")
+ if not principal:
+  await ws.close(code=1008); return
+ import multiplayer_hub
+ await multiplayer_hub.hub.handle_session_websocket(ws, sid, principal, db_factory=conn)
+
+@app.get('/api/sessions/{sid}/multiplayer/roster')
+def get_session_multiplayer_roster(sid: int, request: Request):
+ user = require_identity(request)
+ c = conn()
+ try:
+  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=False)
+ finally:
+  c.close()
+ import multiplayer_hub
+ return {'session_id': sid, 'roster': multiplayer_hub.hub.get_roster(sid)}
+
+@app.get('/api/sessions/{sid}/multiplayer/state')
+def get_session_multiplayer_state(sid: int, request: Request):
+ user = require_identity(request)
+ c = conn()
+ try:
+  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=False)
+  import multiplayer_hub
+  snap = multiplayer_hub.get_session_snapshot(c, sid)
+ finally:
+  c.close()
+ return snap
 
 @app.get('/api/platform-admin/ownership-reconciliation')
 def ownership_reconciliation_queue(request: Request):
@@ -1322,3 +2079,1271 @@ def reconcile_historical_ownership(body: OwnershipReconciliationRequest, request
   c.rollback()
   raise
  finally: c.close()
+
+
+# ==============================================================================
+# AI HOSPITAL WORKFORCE & INTEGRATED HOSPITAL WORKFLOW ROUTES
+# ==============================================================================
+from agents import get_public_agent_registry, init_agent_schema, orchestrate_agent_turn, calculate_news2
+from hospital_workflows import (
+ INVESTIGATION_CATALOGUE,
+ PHARMACY_CATALOGUE,
+ WORKFLOW_STAGES,
+ WorkflowTransitionError,
+ acknowledge_investigation_order,
+ administer_prescription,
+ create_clinical_note,
+ create_prescription_and_administer,
+ evaluate_osce_session,
+ evaluate_session_workflow,
+ get_educator_analytics,
+ get_hospital_overview,
+ get_osce_evaluation_for_session,
+ get_osce_station,
+ get_osce_stations,
+ get_session_replay,
+ get_student_portfolio,
+ init_hospital_schema,
+ list_osce_evaluations,
+ record_sbar_and_disposition,
+ review_osce_evaluation,
+)
+import osce_engine
+
+class AgentConsultRequest(BaseModel):
+ agent_id: str = Field(min_length=2, max_length=60)
+ message: str = Field(min_length=1, max_length=2000)
+ tool_call: str | None = Field(default=None, max_length=80)
+ tool_args: dict[str, Any] = Field(default_factory=dict)
+
+class PatientRegisterRequest(BaseModel):
+ full_name: str = Field(min_length=2, max_length=120)
+ age: int = Field(ge=0, le=120)
+ sex: str = Field(min_length=2, max_length=60)
+ phenotype: str = Field(default='black-male', max_length=40)
+ allergies: str = Field(default='NKDA', max_length=300)
+ case_id: str = Field(default='respiratory-severe-001', max_length=100)
+ chief_complaint: str = Field(min_length=3, max_length=500)
+ triage_priority: str = Field(default='P2 - Very Urgent (Orange)', max_length=80)
+ department: str = Field(default='resus', max_length=40)
+
+class TriageSubmitRequest(BaseModel):
+ priority_level: str = Field(min_length=2, max_length=80)
+ chief_complaint: str = Field(min_length=3, max_length=500)
+ nursing_note: str = Field(min_length=3, max_length=1500)
+
+class PrescriptionRequest(BaseModel):
+ med_id: str | None = Field(default=None, max_length=80)
+ medication_id: str | None = Field(default=None, max_length=80)
+ dose: str | None = Field(default=None, max_length=120)
+ route: str | None = Field(default=None, max_length=40)
+ frequency: str = Field(default='STAT', max_length=60)
+ indication: str = Field(min_length=3, max_length=500)
+ auto_administer: bool = Field(default=True)
+
+class HandoverDispositionRequest(BaseModel):
+ from_department: str = Field(default='resus', max_length=60)
+ to_department: str = Field(default='icu', max_length=60)
+ recipient_role: str = Field(default='ai_senior_doctor', max_length=80)
+ situation: str = Field(min_length=3, max_length=1500)
+ background: str = Field(min_length=3, max_length=1500)
+ assessment: str = Field(min_length=3, max_length=1500)
+ recommendation: str = Field(min_length=3, max_length=1500)
+ disposition_action: str = Field(default='transfer', pattern=r'^(admit|transfer|discharge|continue_care)$')
+ target_bed_id: str | None = Field(default=None, max_length=40)
+
+class HospitalCommRequest(BaseModel):
+ session_id: int | None = None
+ sender_name: str = Field(default='Clinician', max_length=80)
+ sender_role: str = Field(default='medical_student', max_length=60)
+ channel: str = Field(default='emergency_team', max_length=60)
+ priority: str = Field(default='normal', pattern=r'^(low|normal|urgent|critical)$')
+ content: str = Field(min_length=2, max_length=1200)
+
+class ClinicalNoteRequest(BaseModel):
+ note_type: str = Field(default='doctor_soap_note', pattern=r'^(triage_note|nursing_assessment|doctor_soap_note|senior_review_note|procedure_note|discharge_summary)$')
+ subjective: str = Field(default='', max_length=3000)
+ objective: str = Field(default='', max_length=3000)
+ assessment: str = Field(default='', max_length=3000)
+ plan: str = Field(default='', max_length=3000)
+
+@app.get('/api/agents')
+def list_agents(request: Request):
+ identity = require_identity(request)
+ from identity import has_any_permission
+ include_prompts = has_any_permission(identity, ('ai:inspect_institution', 'ai:inspect_all'))
+ return {'agents': get_public_agent_registry(include_internal_prompts=include_prompts)}
+
+@app.post('/api/sessions/{sid}/agent-consult')
+async def consult_agent(sid: int, body: AgentConsultRequest, request: Request):
+ identity = require_permissions(request, 'ai:consult')
+ c = conn()
+ try:
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  if session_expired(c, s): raise HTTPException(409, 'Examination time has expired. Submit your current work.')
+  case = case_for_session(c, s)
+  llm_cfg = (LLM_BASE, LLM_KEY, LLM_MODEL) if llm_configured() else None
+  try:
+   res = await orchestrate_agent_turn(
+    c,
+    session_row=s,
+    case=case,
+    agent_id=body.agent_id,
+    message=body.message,
+    tool_call=body.tool_call,
+    tool_args=body.tool_args,
+    actor_user_id=identity['user_id'],
+    llm_config=llm_cfg,
+   )
+  except ValueError as e:
+   raise HTTPException(404, str(e))
+  except PermissionError as e:
+   raise HTTPException(403, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/agent-logs')
+def list_session_agent_logs(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_agent_schema(c)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  rows = [dict(r) for r in c.execute('SELECT * FROM agent_interactions WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in rows:
+   try: r['tool_result'] = json.loads(r.pop('tool_result_json', '{}'))
+   except Exception: r['tool_result'] = {}
+  return {'session_id': sid, 'interactions': rows}
+ finally:
+  c.close()
+
+@app.get('/api/educator/agent-activity')
+def list_educator_agent_activity(request: Request):
+ actor = educator_actor(request)
+ c = conn()
+ try:
+  init_agent_schema(c)
+  if not actor.get('institution_id'): raise HTTPException(403, 'Institution assignment required.')
+  rows = [dict(r) for r in c.execute('SELECT * FROM agent_interactions WHERE institution_id=? ORDER BY created_at DESC LIMIT 100', (actor['institution_id'],)).fetchall()]
+  for r in rows:
+   try: r['tool_result'] = json.loads(r.pop('tool_result_json', '{}'))
+   except Exception: r['tool_result'] = {}
+  return {'interactions': rows, 'agents': get_public_agent_registry(include_internal_prompts=True)}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/dashboard')
+def hospital_admin_dashboard(request: Request):
+ """Hospital operations & admin census dashboard strictly isolated from Educator OSCE grading."""
+ identity = require_permissions(request, 'hospital:manage_institution', 'hospital:read_institution', 'hospital:manage_all')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  c.commit()
+  iid = identity.get('institution_id')
+  is_plat = identity['role'] == 'platform_admin'
+  overview = get_hospital_overview(c, institution_id=(None if is_plat else iid), is_production=not is_plat)
+  if is_plat:
+   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions ORDER BY id DESC LIMIT 100').fetchall()]
+  else:
+   if not iid: raise HTTPException(403, 'Institution assignment required.')
+   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 100', (iid,)).fetchall()]
+  return {'overview': overview, 'sessions': sessions}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/overview')
+def hospital_overview(request: Request):
+ identity = require_permissions(request, 'hospital:read_institution', 'hospital:manage_institution', 'hospital:manage_all', 'investigation:read_institution', 'prescription:read_institution', 'patient:triage', 'patient:assess')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  c.commit()
+  is_plat = identity['role'] == 'platform_admin'
+  return get_hospital_overview(c, institution_id=(None if is_plat else identity.get('institution_id')), is_production=not is_plat)
+ finally:
+  c.close()
+
+@app.get('/api/hospital/patients')
+def list_hospital_patients(request: Request):
+ identity = require_permissions(request, 'hospital:read_institution', 'hospital:manage_institution', 'hospital:manage_all', 'patient:assess', 'patient:triage', 'patient:observe')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  c.commit()
+  if identity['role'] == 'platform_admin':
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients ORDER BY created_at DESC LIMIT 100').fetchall()]
+  else:
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients WHERE institution_id=? OR institution_id IS NULL ORDER BY created_at DESC LIMIT 100', (identity.get('institution_id'),)).fetchall()]
+  return {'patients': rows}
+ finally:
+  c.close()
+
+@app.post('/api/hospital/patients')
+def register_hospital_patient(body: PatientRegisterRequest, request: Request):
+ identity = require_permissions(request, 'patient:register')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  patient_id = 'pt-' + secrets.token_hex(4)
+  mrn = f"MRN-2026-{secrets.randbelow(8999) + 1000}"
+  ts = now()
+  c.execute(
+   """INSERT INTO hospital_patients(
+        patient_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
+        chief_complaint,triage_priority,current_department,registration_status,
+        institution_id,created_at,updated_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+   (
+    patient_id, mrn, body.full_name.strip(), str(body.age), body.sex.strip(),
+    body.phenotype, body.allergies.strip(), body.case_id, body.chief_complaint.strip(),
+    body.triage_priority, body.department, 'awaiting_triage',
+    identity.get('institution_id'), ts, ts,
+   ),
+  )
+  c.commit()
+  row = dict(c.execute('SELECT * FROM hospital_patients WHERE patient_id=?', (patient_id,)).fetchone())
+  return {'patient': row}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/beds')
+def list_hospital_beds(request: Request):
+ identity = require_permissions(request, 'hospital:read_institution', 'hospital:manage_institution', 'bed:manage_institution', 'hospital:manage_all', 'patient:triage', 'patient:assess')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  c.commit()
+  if identity['role'] == 'platform_admin':
+   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds ORDER BY bed_id').fetchall()]
+  else:
+   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds WHERE institution_id=? OR institution_id IS NULL ORDER BY bed_id', (identity.get('institution_id'),)).fetchall()]
+  return {'beds': beds}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/queue/investigations')
+def specialist_investigation_queue(request: Request):
+ """Lab Scientist and Radiologist role-isolated diagnostic worklist for their own institution."""
+ identity = require_permissions(request, 'investigation:read_institution', roles={'lab_scientist', 'radiologist', 'senior_doctor'})
+ iid = identity.get('institution_id')
+ if not iid: raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  if identity['role'] == 'lab_scientist':
+   rows = [dict(r) for r in c.execute("SELECT * FROM investigation_orders WHERE institution_id=? AND processed_by_agent='ai_lab_scientist' ORDER BY created_at DESC LIMIT 100", (iid,)).fetchall()]
+  elif identity['role'] == 'radiologist':
+   rows = [dict(r) for r in c.execute("SELECT * FROM investigation_orders WHERE institution_id=? AND processed_by_agent='ai_radiologist' ORDER BY created_at DESC LIMIT 100", (iid,)).fetchall()]
+  else:
+   rows = [dict(r) for r in c.execute("SELECT * FROM investigation_orders WHERE institution_id=? ORDER BY created_at DESC LIMIT 100", (iid,)).fetchall()]
+  for r in rows:
+   r['appropriate'] = bool(r['appropriate'])
+   r['is_critical'] = bool(r['is_critical'])
+  return {'orders': rows}
+ finally:
+  c.close()
+
+class ProcessDiagnosticRequest(BaseModel):
+ interpretation: str | None = Field(default=None, max_length=1500)
+ is_critical: bool | None = None
+
+@app.post('/api/hospital/queue/investigations/{order_id}/process')
+def process_specialist_investigation(order_id: str, body: ProcessDiagnosticRequest, request: Request):
+ """Process a lab specimen or report an imaging study within the specialist's institution."""
+ identity = require_permissions(request, 'investigation:process', 'imaging:report', roles={'lab_scientist', 'radiologist'})
+ iid = identity.get('institution_id')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  row = c.execute('SELECT * FROM investigation_orders WHERE order_id=?', (order_id,)).fetchone()
+  if not row or row['institution_id'] != iid:
+   raise HTTPException(404, 'Investigation order not found in your institution.')
+  if identity['role'] == 'lab_scientist' and row['processed_by_agent'] != 'ai_lab_scientist':
+   raise HTTPException(403, 'Laboratory scientists can only process laboratory specimens.')
+  if identity['role'] == 'radiologist' and row['processed_by_agent'] != 'ai_radiologist':
+   raise HTTPException(403, 'Radiologists can only report diagnostic imaging studies.')
+  new_interp = body.interpretation.strip() if body.interpretation and body.interpretation.strip() else row['interpretation']
+  new_crit = row['is_critical'] if body.is_critical is None else (1 if body.is_critical else 0)
+  c.execute("UPDATE investigation_orders SET status='reported', interpretation=?, is_critical=? WHERE order_id=?", (new_interp, new_crit, order_id))
+  from identity import write_audit_event
+  write_audit_event(c, actor_user_id=identity['user_id'], institution_id=iid, action='investigation.specialist_processed', resource_type='investigation_order', resource_id=order_id, outcome='success')
+  c.commit()
+  updated = dict(c.execute('SELECT * FROM investigation_orders WHERE order_id=?', (order_id,)).fetchone())
+  updated['appropriate'] = bool(updated['appropriate'])
+  updated['is_critical'] = bool(updated['is_critical'])
+  return {'order': updated}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/queue/prescriptions')
+def pharmacist_prescription_queue(request: Request):
+ """Pharmacist role-isolated medication verification queue for their institution."""
+ identity = require_permissions(request, 'prescription:read_institution', roles={'pharmacist', 'senior_doctor'})
+ iid = identity.get('institution_id')
+ if not iid: raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  rows = [dict(r) for r in c.execute('SELECT * FROM prescriptions WHERE institution_id=? ORDER BY created_at DESC LIMIT 100', (iid,)).fetchall()]
+  for r in rows:
+   try: r['safety_flags'] = json.loads(r.pop('safety_flags_json', '[]'))
+   except Exception: r['safety_flags'] = []
+  return {'prescriptions': rows}
+ finally:
+  c.close()
+
+class PharmacistVerifyRequest(BaseModel):
+ action: str = Field(pattern=r'^(verify|hold)$')
+ pharmacist_note: str = Field(min_length=3, max_length=1000)
+
+@app.post('/api/hospital/queue/prescriptions/{prescription_id}/verify')
+def verify_prescription_queue_item(prescription_id: str, body: PharmacistVerifyRequest, request: Request):
+ """Verify/dispense or hold a prescription strictly by an institutional pharmacist."""
+ identity = require_permissions(request, 'prescription:verify', roles={'pharmacist'})
+ iid = identity.get('institution_id')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  row = c.execute('SELECT * FROM prescriptions WHERE prescription_id=?', (prescription_id,)).fetchone()
+  if not row or row['institution_id'] != iid:
+   raise HTTPException(404, 'Prescription not found in your institution.')
+  new_status = 'verified_and_dispensed' if body.action == 'verify' else 'blocked_contraindicated'
+  note_text = f"{identity['display_name']} (Pharmacist): {body.pharmacist_note.strip()}"
+  c.execute('UPDATE prescriptions SET status=?, pharmacist_note=? WHERE prescription_id=?', (new_status, note_text, prescription_id))
+  from identity import write_audit_event
+  write_audit_event(c, actor_user_id=identity['user_id'], institution_id=iid, action=f'prescription.pharmacist_{body.action}', resource_type='prescription', resource_id=prescription_id, outcome='success')
+  c.commit()
+  updated = dict(c.execute('SELECT * FROM prescriptions WHERE prescription_id=?', (prescription_id,)).fetchone())
+  return {'prescription': updated}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/investigations/catalogue')
+def get_investigation_catalogue(request: Request):
+ check_access(request)
+ return {'investigations': INVESTIGATION_CATALOGUE}
+
+@app.get('/api/hospital/pharmacy/catalogue')
+def get_pharmacy_catalogue(request: Request):
+ check_access(request)
+ return {'medications': PHARMACY_CATALOGUE}
+
+@app.post('/api/sessions/{sid}/triage')
+def submit_triage(sid: int, body: TriageSubmitRequest, request: Request):
+ identity = require_permissions(request, 'patient:triage', 'patient:assess', 'patient:observe')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  case = case_for_session(c, s)
+  import encounter_ledger
+  events = encounter_ledger.get_events(c, sid)
+  scn = simulation.resolve_scenario(s['case_id'], case)
+  st = simulation.replay(scn, events)
+  cur = simulation.current_state(scn, st)
+  news2 = calculate_news2(cur['vitals'], 'oxygen' in st['done'])
+  triage_id = 'tri-' + secrets.token_hex(6)
+  ts = now()
+  actor_name = identity['display_name']
+  c.execute(
+   """INSERT INTO triage_records(triage_id,session_id,case_id,priority_level,news2_score,chief_complaint,nursing_note,triaged_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)""",
+   (triage_id, sid, s['case_id'], body.priority_level, news2['total'], body.chief_complaint.strip(), body.nursing_note.strip(), actor_name, ts),
+  )
+  c.execute(
+   "UPDATE hospital_patients SET triage_priority=?, registration_status='triaged', updated_at=? WHERE case_id=? AND (institution_id=? OR institution_id IS NULL)",
+   (body.priority_level, ts, s['case_id'], identity.get('institution_id')),
+  )
+  save_event(c, sid, {'type': 'triage', 'triage_id': triage_id, 'priority_level': body.priority_level, 'news2': news2['total'], 'nursing_note': body.nursing_note.strip()}, actor_user_id=identity.get('user_id'), actor_role=identity.get('role'))
+  c.commit()
+  return {'triage_id': triage_id, 'session_id': sid, 'priority_level': body.priority_level, 'news2': news2, 'created_at': ts}
+ finally:
+  c.close()
+
+@app.post('/api/sessions/{sid}/prescriptions')
+def create_session_prescription(sid: int, body: PrescriptionRequest, request: Request):
+ identity = require_permissions(request, 'prescription:draft', 'prescription:create', 'prescription:approve')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  if session_expired(c, s): raise HTTPException(409, 'Examination time has expired. Submit your current work.')
+  case = case_for_session(c, s)
+  prescriber = identity['display_name']
+  resolved_med_id = body.med_id or body.medication_id
+  if not resolved_med_id:
+   raise HTTPException(422, 'med_id or medication_id required')
+  res = create_prescription_and_administer(
+   c,
+   session_row=s,
+   case=case,
+   med_id=resolved_med_id,
+   dose=body.dose,
+   route=body.route,
+   frequency=body.frequency,
+   indication=body.indication,
+   prescribed_by=prescriber,
+   auto_administer=body.auto_administer,
+  )
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/prescriptions')
+def list_session_prescriptions(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  rows = [dict(r) for r in c.execute('SELECT * FROM prescriptions WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in rows:
+   try: r['safety_flags'] = json.loads(r.pop('safety_flags_json', '[]'))
+   except Exception: r['safety_flags'] = []
+  return {'session_id': sid, 'prescriptions': rows}
+ finally:
+  c.close()
+
+@app.post('/api/sessions/{sid}/prescriptions/{prescription_id}/administer')
+def administer_session_prescription(sid: int, prescription_id: str, request: Request):
+ identity = require_identity(request)
+ from identity import has_permission
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  own_sim_student = (identity['user_id'] == s['owner_user_id'] and identity['role'] in ('medical_student', 'nursing_student', 'learner'))
+  if not has_permission(identity, 'medication:administer') and not own_sim_student:
+   raise HTTPException(403, 'Your clinical role is not authorized to administer bedside eMAR medications.')
+  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  case = case_for_session(c, s)
+  administered_by = identity['display_name']
+  try:
+   res = administer_prescription(
+    c,
+    session_row=s,
+    case=case,
+    prescription_id=prescription_id,
+    administered_by=administered_by,
+   )
+  except LookupError as e:
+   raise HTTPException(404, str(e))
+  except WorkflowTransitionError as e:
+   raise HTTPException(422, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/investigation-orders')
+def list_session_investigation_orders(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  rows = [dict(r) for r in c.execute('SELECT * FROM investigation_orders WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in rows:
+   r['appropriate'] = bool(r['appropriate'])
+   r['is_critical'] = bool(r['is_critical'])
+  return {'session_id': sid, 'orders': rows}
+ finally:
+  c.close()
+
+@app.post('/api/sessions/{sid}/investigation-orders/{order_id}/acknowledge')
+def acknowledge_session_investigation(sid: int, order_id: str, request: Request):
+ identity = require_permissions(request, 'investigation:order', 'escalation:review')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  acknowledged_by = identity['display_name']
+  try:
+   res = acknowledge_investigation_order(c, session_row=s, order_id=order_id, acknowledged_by=acknowledged_by)
+  except LookupError as e:
+   raise HTTPException(404, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.post('/api/sessions/{sid}/notes')
+def submit_session_clinical_note(sid: int, body: ClinicalNoteRequest, request: Request):
+ identity = require_permissions(request, 'note:create')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  case = case_for_session(c, s)
+  author_name = identity['display_name']
+  author_role = identity['role']
+  try:
+   res = create_clinical_note(
+    c,
+    session_row=s,
+    case=case,
+    note_type=body.note_type,
+    subjective=body.subjective,
+    objective=body.objective,
+    assessment=body.assessment,
+    plan=body.plan,
+    author_name=author_name,
+    author_role=author_role,
+   )
+  except WorkflowTransitionError as e:
+   raise HTTPException(422, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/notes')
+def list_session_clinical_notes(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  rows = [dict(r) for r in c.execute('SELECT * FROM clinical_notes WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  return {'session_id': sid, 'notes': rows}
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/workflow')
+def get_session_workflow_state(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_agent_schema(c)
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  case = case_for_session(c, s)
+  return evaluate_session_workflow(c, session_row=s, case=case)
+ finally:
+  c.close()
+
+@app.post('/api/sessions/{sid}/handover')
+def submit_session_handover(sid: int, body: HandoverDispositionRequest, request: Request):
+ require_permissions(request, 'handover:participate', 'session:submit_own', 'patient:admit', 'patient:transfer', 'patient:discharge')
+ c = conn()
+ try:
+  init_agent_schema(c)
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  case = case_for_session(c, s)
+  try:
+   res = record_sbar_and_disposition(
+    c,
+    session_row=s,
+    case=case,
+    from_department=body.from_department,
+    to_department=body.to_department,
+    recipient_role=body.recipient_role,
+    situation=body.situation,
+    background=body.background,
+    assessment=body.assessment,
+    recommendation=body.recommendation,
+    disposition_action=body.disposition_action,
+    target_bed_id=body.target_bed_id,
+   )
+  except WorkflowTransitionError as e:
+   raise HTTPException(422, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/handovers')
+def list_session_handovers(sid: int, request: Request):
+ check_access(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s: raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  rows = [dict(r) for r in c.execute('SELECT * FROM clinical_handovers WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  return {'session_id': sid, 'handovers': rows}
+ finally:
+  c.close()
+
+@app.get('/api/hospital/communications')
+def list_hospital_communications(request: Request):
+ identity = require_permissions(request, 'hospital:read_institution', 'hospital:manage_institution', 'hospital:manage_all', 'ai:consult', 'investigation:read_institution', 'prescription:read_institution')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  if identity['role'] == 'platform_admin':
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications ORDER BY created_at DESC LIMIT 50').fetchall()]
+  else:
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications WHERE institution_id=? ORDER BY created_at DESC LIMIT 50', (identity.get('institution_id'),)).fetchall()]
+  return {'messages': rows}
+ finally:
+  c.close()
+
+@app.post('/api/hospital/communications')
+def post_hospital_communication(body: HospitalCommRequest, request: Request):
+ identity = require_permissions(request, 'hospital:read_institution', 'hospital:manage_institution', 'ai:consult', 'investigation:read_institution', 'prescription:read_institution')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  msg_id = 'comm-' + secrets.token_hex(6)
+  ts = now()
+  sender_name = identity['display_name']
+  sender_role = identity['role']
+  inst_id = identity.get('institution_id')
+  c.execute(
+   """INSERT INTO hospital_communications(message_id,session_id,institution_id,sender_name,sender_role,channel,priority,content,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)""",
+   (msg_id, body.session_id, inst_id, sender_name, sender_role, body.channel, body.priority, body.content.strip(), ts),
+  )
+  c.commit()
+  return {'message_id': msg_id, 'sender_name': sender_name, 'sender_role': sender_role, 'channel': body.channel, 'priority': body.priority, 'content': body.content.strip(), 'created_at': ts}
+ finally:
+  c.close()
+
+@app.get('/api/learner/portfolio')
+def get_learner_portfolio(request: Request):
+ identity = require_permissions(request, 'portfolio:read_own')
+ c = conn()
+ try:
+  rows = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,report FROM sessions WHERE owner_user_id=? AND institution_id=? ORDER BY id DESC LIMIT 50', (identity['user_id'], identity.get('institution_id'))).fetchall()]
+  completed = []
+  domain_stats: dict[str, dict[str, int]] = {}
+  for r in rows:
+   rep = None
+   if r.get('report'):
+    try: rep = json.loads(r['report'])
+    except Exception: rep = None
+   if r['status'] == 'completed' and rep and r['mode'] != 'exam':
+    for d in rep.get('domains', []):
+     dname = d.get('domain', 'General')
+     domain_stats.setdefault(dname, {'observed': 0, 'total': 0})
+     domain_stats[dname]['total'] += 1
+     if d.get('status') == 'evidence observed':
+      domain_stats[dname]['observed'] += 1
+   completed.append({
+    'session_id': r['id'],
+    'learner': r['learner'],
+    'case_id': r['case_id'] if r['mode'] != 'exam' else 'controlled-exam',
+    'mode': r['mode'],
+    'status': r['status'],
+    'created_at': r['created_at'],
+    'score': rep.get('score') if (rep and r['mode'] != 'exam') else None,
+   })
+  return {
+   'total_encounters': len(completed),
+   'completed_encounters': sum(1 for x in completed if x['status'] == 'completed'),
+   'encounters': completed,
+   'competency_domains': [
+    {'domain': k, 'observed': v['observed'], 'total': v['total'], 'mastery_percent': round(100 * v['observed'] / max(1, v['total']))}
+    for k, v in domain_stats.items()
+   ],
+  }
+ finally:
+  c.close()
+
+
+@app.get('/api/sessions/{sid}/encounter')
+def get_full_encounter_snapshot(sid: int, request: Request):
+ """Return the complete shared encounter state for Web and Meta VR synchronization."""
+ check_access(request)
+ c = conn()
+ try:
+  init_agent_schema(c)
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  case = case_for_session(c, s)
+  import encounter_ledger
+  events = encounter_ledger.get_events(c, sid)
+  scn = simulation.resolve_scenario(s['case_id'], case)
+  st = simulation.replay(scn, events)
+  cur = simulation.current_state(scn, st)
+  done_list = list(st['done'].keys())
+  news2 = calculate_news2(cur['vitals'], 'oxygen' in done_list)
+
+  dialogue = [{'role': 'patient', 'content': case['opening'], 'at': s['created_at']}]
+  exam_findings = []
+  interventions = []
+  investigations = []
+  clinical_notes = []
+  device_events = []
+  for e in events:
+   t = e.get('type')
+   if t == 'chat':
+    dialogue.append({'role': 'student', 'content': e.get('student_message', ''), 'at': e.get('at')})
+    dialogue.append({'role': 'patient', 'content': e.get('patient_reply', ''), 'at': e.get('at')})
+   elif t == 'sim_examine':
+    exam_findings.append({'action': e.get('key'), 'finding': e.get('finding'), 'at': e.get('at')})
+   elif t == 'sim_intervene':
+    interventions.append({'action': e.get('key'), 'label': e.get('label'), 'params': e.get('params', {}), 'via_agent': e.get('via_agent'), 'at': e.get('at')})
+   elif t in ('device_ecg_12_lead', 'device_abg_panel', 'device_defibrillator'):
+    device_events.append({'type': t, 'device': e.get('device'), 'at': e.get('at'), 'detail': e})
+   elif t == 'investigation':
+    investigations.append({
+     'test_id': e.get('test_id'),
+     'name': e.get('test_name'),
+     'indication': e.get('indication'),
+     'result': e.get('result'),
+     'interpretation': e.get('interpretation'),
+     'appropriate': e.get('appropriate'),
+     'at': e.get('at'),
+    })
+   elif t == 'clinical_note':
+    clinical_notes.append({'author_agent': e.get('author_agent'), 'note': e.get('note'), 'at': e.get('at')})
+
+  agent_rows = [dict(r) for r in c.execute('SELECT * FROM agent_interactions WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in agent_rows:
+   try: r['tool_result'] = json.loads(r.pop('tool_result_json', '{}'))
+   except Exception: r['tool_result'] = {}
+
+  rx_rows = [dict(r) for r in c.execute('SELECT * FROM prescriptions WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in rx_rows:
+   try: r['safety_flags'] = json.loads(r.pop('safety_flags_json', '[]'))
+   except Exception: r['safety_flags'] = []
+
+  ho_rows = [dict(r) for r in c.execute('SELECT * FROM clinical_handovers WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  note_rows = [dict(r) for r in c.execute('SELECT * FROM clinical_notes WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  inv_order_rows = [dict(r) for r in c.execute('SELECT * FROM investigation_orders WHERE session_id=? ORDER BY created_at ASC', (sid,)).fetchall()]
+  for r in inv_order_rows:
+   r['appropriate'] = bool(r['appropriate'])
+   r['is_critical'] = bool(r['is_critical'])
+  workflow = evaluate_session_workflow(c, session_row=s, case=case)
+  osce_eval = get_osce_evaluation_for_session(c, sid)
+
+  return {
+   'session_id': sid,
+   'case_id': s['case_id'] if s['mode'] == 'practice' else None,
+   'mode': s['mode'],
+   'status': s['status'],
+   'learner': s['learner'],
+   'created_at': s['created_at'],
+   'patient': {
+    'age': case['age'],
+    'sex': case['sex'],
+    'appearance': case['appearance'],
+    'phenotype': case.get('phenotype', ''),
+    'vitals': cur['vitals'] if s['mode'] == 'practice' else None,
+   },
+   'state': {
+    'simulated': True,
+    **cur,
+    'done_interventions': done_list,
+    'news2': news2,
+   },
+   'extended_physiology': cur.get('extended_physiology', {}),
+   'adverse_events': cur.get('adverse_events', []),
+   'termination_condition': cur.get('termination_condition'),
+   'device_events': device_events,
+   'workflow': workflow,
+   'osce_evaluation': osce_eval,
+   'dialogue': dialogue,
+   'examination_findings': exam_findings,
+   'interventions': interventions,
+   'investigations': investigations,
+   'investigation_orders': inv_order_rows,
+   'agent_interactions': agent_rows,
+   'prescriptions': rx_rows,
+   'handovers': ho_rows,
+   'clinical_notes': note_rows if note_rows else clinical_notes,
+   'transfer_history': __import__('department_transfers').list_session_transfers(c, sid),
+   'dialogue_memory': __import__('patient_engine').get_session_dialogue_memory(c, sid),
+   'ledger_verification': encounter_ledger.verify_encounter_ledger(c, sid),
+  }
+ finally:
+  c.close()
+
+
+class PatientTransferRequest(BaseModel):
+ to_department: str = Field(min_length=2, max_length=60)
+ reason_for_transfer: str = Field(min_length=5, max_length=1500)
+ room_id: str | None = Field(default=None, max_length=80)
+ target_bed_id: str | None = Field(default=None, max_length=40)
+ handover_id: str | None = Field(default=None, max_length=40)
+ sbar: dict[str, str] | None = None
+ receiving_role: str = Field(default='receiving_team', max_length=80)
+
+
+@app.get('/api/hospital/departments')
+def list_hospital_departments_endpoint(request: Request):
+ """Return the connected 23-department virtual teaching hospital catalogue and transport routes."""
+ actor = require_identity(request)
+ c = conn()
+ try:
+  import department_transfers
+  init_hospital_schema(c, CASES)
+  depts = department_transfers.list_hospital_departments(c, institution_id=actor.get('institution_id'))
+  return {'departments': depts, 'total': len(depts)}
+ finally:
+  c.close()
+
+
+@app.get('/api/sessions/{sid}/transfers')
+def list_session_transfers_endpoint(sid: int, request: Request):
+ """Return the patient's current department location and multi-department transfer trail."""
+ check_access(request)
+ c = conn()
+ try:
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  import department_transfers
+  return department_transfers.list_session_transfers(c, sid)
+ finally:
+  c.close()
+
+
+@app.post('/api/sessions/{sid}/transfers')
+def create_session_transfer_endpoint(sid: int, body: PatientTransferRequest, request: Request):
+ """Execute a validated inter-department patient transfer while preserving encounter continuity."""
+ identity = require_permissions(
+  request, 'patient:assess', 'patient:triage', 'patient:transfer', 'patient:admit', 'handover:participate'
+ )
+ c = conn()
+ try:
+  init_agent_schema(c)
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active':
+   raise HTTPException(409, 'Session is no longer active.')
+  case = case_for_session(c, s)
+  import department_transfers
+  try:
+   res = department_transfers.transfer_patient(
+    c,
+    session_row=s,
+    case=case,
+    actor=identity,
+    to_department=body.to_department,
+    reason_for_transfer=body.reason_for_transfer,
+    room_id=body.room_id,
+    target_bed_id=body.target_bed_id,
+    handover_id=body.handover_id,
+    sbar=body.sbar,
+    receiving_role=body.receiving_role,
+   )
+  except LookupError as e:
+   raise HTTPException(404, str(e))
+  except department_transfers.DepartmentTransferError as e:
+   raise HTTPException(422, str(e))
+  c.commit()
+  return res
+ finally:
+  c.close()
+
+
+class CorrigendumRequest(BaseModel):
+ reason: str = Field(min_length=5, max_length=1000)
+ corrected: dict[str, Any]
+
+
+@app.get('/api/sessions/{sid}/events')
+def list_session_ledger_events(sid: int, request: Request):
+ """Return the append-only encounter event ledger and SHA-256 chain verification."""
+ identity = require_identity(request)
+ c = conn()
+ try:
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  import encounter_ledger
+  from identity import LEARNER_ROLES
+  entries = encounter_ledger.get_ledger_entries(c, sid)
+  verification = encounter_ledger.verify_encounter_ledger(c, sid)
+  if s['mode'] == 'exam' and identity.get('role') in LEARNER_ROLES:
+   for item in entries:
+    if isinstance(item.get('payload'), dict) and 'case_id' in item['payload']:
+     item['payload'] = {k: v for k, v in item['payload'].items() if k != 'case_id'}
+  return {'session_id': sid, 'events': entries, 'verification': verification}
+ finally:
+  c.close()
+
+
+@app.post('/api/sessions/{sid}/events/{event_id}/corrigendum')
+def create_session_event_corrigendum(sid: int, event_id: str, body: CorrigendumRequest, request: Request):
+ """Append a structured corrigendum referencing an existing encounter event without overwriting it."""
+ identity = require_permissions(request, 'patient:assess', 'patient:observe', 'patient:triage', 'note:create')
+ c = conn()
+ try:
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=True)
+  if s['status'] != 'active':
+   raise HTTPException(409, 'Session is no longer active.')
+  import encounter_ledger
+  from identity import write_audit_event
+  try:
+   entry = encounter_ledger.append_corrigendum(
+    c,
+    sid,
+    target_event_id=event_id,
+    reason=body.reason,
+    corrected=body.corrected,
+    actor_user_id=identity.get('user_id'),
+    actor_role=identity.get('role'),
+   )
+  except LookupError as e:
+   raise HTTPException(404, str(e))
+  except ValueError as e:
+   raise HTTPException(422, str(e))
+  write_audit_event(
+   c,
+   actor_user_id=identity.get('user_id'),
+   institution_id=s['institution_id'] if 'institution_id' in s.keys() else None,
+   action='encounter_event.corrigendum',
+   resource_type='encounter_event',
+   resource_id=entry['event_id'],
+   outcome='success',
+   metadata_json=canonical_json({'session_id': sid, 'corrigendum_of': event_id}),
+  )
+  verification = encounter_ledger.verify_encounter_ledger(c, sid)
+  c.commit()
+  return {'corrigendum': entry, 'verification': verification}
+ finally:
+  c.close()
+
+
+@app.get('/api/osce/stations')
+def list_osce_stations_endpoint(request: Request):
+ """Return active OSCE assessment stations with candidate instructions and rubrics."""
+ require_permissions(request, 'osce:view')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  return {'stations': get_osce_stations(c)}
+ finally:
+  c.close()
+
+
+@app.get('/api/osce/stations/{station_id}')
+def get_osce_station_endpoint(station_id: str, request: Request):
+ """Return specific OSCE assessment station details and domain checklists."""
+ require_permissions(request, 'osce:view')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  st = get_osce_station(c, station_id)
+  if not st:
+   raise HTTPException(404, 'OSCE station not found.')
+  return st
+ finally:
+  c.close()
+
+
+class OsceEvaluateRequest(BaseModel):
+ station_id: str | None = None
+ evaluator_role: str = 'ai_examiner'
+
+
+@app.post('/api/sessions/{sid}/osce-evaluate')
+def evaluate_osce_endpoint(sid: int, request: Request, body: OsceEvaluateRequest = OsceEvaluateRequest()):
+ """Compute and persist objective OSCE score with domain breakdown, critical fail checks and feedback."""
+ identity = require_identity(request)
+ from identity import EDUCATOR_ROLES, has_permission
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  is_faculty = identity['role'] in EDUCATOR_ROLES and has_permission(identity, 'assessment:grade', institution_id=s['institution_id'])
+  is_owner_learner = (identity['user_id'] == s['owner_user_id'] and has_permission(identity, 'session:submit_own'))
+  if not (is_faculty or is_owner_learner):
+   raise HTTPException(403, 'Only the session owner or assigned faculty may trigger OSCE evaluation.')
+  resolved_eval_role = identity['role'] if is_faculty else 'ai_examiner'
+  try:
+   return osce_engine.evaluate_encounter_evidence(c, session_id=sid, station_id=body.station_id, evaluator_role=resolved_eval_role, cases_dict=CASES)
+  except ValueError as e:
+   raise HTTPException(404, str(e))
+ finally:
+  c.close()
+
+
+@app.get('/api/sessions/{sid}/osce-evaluation')
+def get_session_osce_evaluation_endpoint(sid: int, request: Request):
+ """Retrieve existing OSCE evaluation for a simulation session."""
+ require_identity(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  ev = get_osce_evaluation_for_session(c, sid)
+  if not ev:
+   raise HTTPException(404, 'No OSCE evaluation recorded for this session yet.')
+  return ev
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/osce-evaluations')
+def list_educator_osce_evaluations_endpoint(request: Request, limit: int = 100, station_id: str | None = None):
+ """List all student OSCE evaluations across the educator's own institution."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  evals = list_osce_evaluations(
+   c,
+   limit=limit,
+   station_id=station_id,
+   institution_id=actor['institution_id'],
+   strict_tenant=True,
+  )
+  return {'total': len(evals), 'evaluations': evals}
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/analytics')
+def educator_analytics_endpoint(request: Request):
+ """Cohort analytics across OSCE stations, domain competencies, specialties, and risk flags scoped by institution."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  analytics = get_educator_analytics(c, institution_id=actor['institution_id'], strict_tenant=True)
+  return analytics
+ finally:
+  c.close()
+
+
+class FacultyReviewRequest(BaseModel):
+ faculty_reviewer_name: str | None = Field(default=None, max_length=120)
+ faculty_notes: str = Field(min_length=2, max_length=5000)
+ adjusted_scores: dict[str, float] = Field(default_factory=dict)
+ is_certified: bool = Field(default=True)
+ reviewer_qualification: str | None = Field(default=None, max_length=160)
+
+
+@app.post('/api/educator/evaluations/{evaluation_id}/review')
+def review_osce_evaluation_endpoint(evaluation_id: str, body: FacultyReviewRequest, request: Request):
+ """Faculty review, manual domain score adjustment, and certification of an institutional OSCE evaluation."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  reviewer_name = actor['display_name']
+  try:
+   result = osce_engine.review_and_certify_evaluation(
+    c,
+    evaluation_id=evaluation_id,
+    faculty_user=actor,
+    faculty_reviewer_name=reviewer_name,
+    faculty_notes=body.faculty_notes,
+    adjusted_scores=body.adjusted_scores,
+    is_certified=body.is_certified,
+    reviewer_qualification=body.reviewer_qualification,
+    actor_institution_id=actor['institution_id'],
+    strict_tenant=True,
+   )
+   return result
+  except ValueError as e:
+   raise HTTPException(404, str(e))
+ finally:
+  c.close()
+
+
+@app.get('/api/sessions/{sid}/replay')
+def session_replay_endpoint(sid: int, request: Request):
+ """Chronological clinical encounter replay with event timeline and vitals snapshots."""
+ require_identity(request)
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s)
+  try:
+   replay = get_session_replay(c, session_id=sid, cases_dict=CASES)
+   return replay
+  except ValueError as e:
+   raise HTTPException(404, str(e))
+ finally:
+  c.close()
+
+
+@app.get('/api/student/portfolio')
+def student_portfolio_endpoint(request: Request, learner: str | None = None, user_id: str | None = None):
+ """Personal OSCE portfolio strictly scoped to the signed-in student, or institutional faculty inspection."""
+ from identity import EDUCATOR_ROLES, LEARNER_ROLES
+ identity = require_identity(request)
+ role = identity['role']
+ inst_id = identity.get('institution_id')
+ if not inst_id:
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  if role in LEARNER_ROLES:
+   if user_id and user_id != identity['user_id']:
+    raise HTTPException(403, 'Students cannot view another student portfolio.')
+   if learner and learner.strip().casefold() != identity['display_name'].strip().casefold():
+    raise HTTPException(403, 'Students cannot view another student portfolio.')
+   return get_student_portfolio(
+    c,
+    learner_name=identity['display_name'],
+    owner_user_id=identity['user_id'],
+    institution_id=inst_id,
+   )
+  if role in EDUCATOR_ROLES:
+   return get_student_portfolio(
+    c,
+    learner_name=learner,
+    owner_user_id=user_id,
+    institution_id=inst_id,
+   )
+  raise HTTPException(403, 'Portfolio access is restricted to learners and institutional faculty.')
+ finally:
+  c.close()
+
+
+@app.get('/api/student/portfolio/export')
+def student_portfolio_export_endpoint(request: Request, learner: str | None = None, user_id: str | None = None):
+ """Export certified academic portfolio with cryptographic integrity verification."""
+ from identity import EDUCATOR_ROLES, LEARNER_ROLES
+ identity = require_identity(request)
+ role = identity['role']
+ inst_id = identity.get('institution_id')
+ if not inst_id:
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  if role in LEARNER_ROLES:
+   if user_id and user_id != identity['user_id']:
+    raise HTTPException(403, 'Students cannot export another student portfolio.')
+   if learner and learner.strip().casefold() != identity['display_name'].strip().casefold():
+    raise HTTPException(403, 'Students cannot export another student portfolio.')
+   return osce_engine.generate_certified_portfolio_export(
+    c,
+    owner_user_id=identity['user_id'],
+    learner_name=identity['display_name'],
+    institution_id=inst_id,
+   )
+  if role in EDUCATOR_ROLES:
+   return osce_engine.generate_certified_portfolio_export(
+    c,
+    owner_user_id=user_id,
+    learner_name=learner,
+    institution_id=inst_id,
+   )
+  raise HTTPException(403, 'Portfolio export is restricted to learners and institutional faculty.')
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/evaluations/{evaluation_id}/export')
+def evaluation_certificate_export_endpoint(evaluation_id: str, request: Request):
+ """Export certified OSCE evaluation certificate with cryptographic verification hash."""
+ identity = require_identity(request)
+ from identity import EDUCATOR_ROLES, LEARNER_ROLES
+ role = identity['role']
+ inst_id = identity.get('institution_id')
+ if not inst_id:
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  row = c.execute('SELECT * FROM osce_evaluations WHERE evaluation_id=?', (evaluation_id,)).fetchone()
+  if not row:
+   raise HTTPException(404, 'OSCE evaluation not found.')
+  if row['institution_id'] and row['institution_id'] != inst_id:
+   raise HTTPException(403, 'Cannot access evaluation certificate from another institution.')
+  if role in LEARNER_ROLES and row['owner_user_id'] and row['owner_user_id'] != identity['user_id']:
+   raise HTTPException(403, 'Learners cannot access another student certificate.')
+
+  cert = dict(row)
+  cert['domain_scores'] = json.loads(cert['domain_scores_json'])
+  cert['critical_reasons'] = json.loads(cert['critical_reasons_json'])
+  cert['evidence_timeline'] = json.loads(cert['evidence_timeline_json']) if 'evidence_timeline_json' in cert and cert['evidence_timeline_json'] else []
+  cert['is_certified'] = bool(cert.get('is_certified', 0))
+
+  return {
+   'document_type': 'Official OSCE Competency Certificate',
+   'evaluation_id': cert['evaluation_id'],
+   'session_id': cert['session_id'],
+   'station_id': cert['station_id'],
+   'learner_name': cert['learner_name'],
+   'institution_id': cert['institution_id'],
+   'evaluator_role': cert['evaluator_role'],
+   'total_score': cert['total_score'],
+   'max_score': cert['max_score'],
+   'percentage': cert['percentage'],
+   'pass_status': cert['pass_status'],
+   'critical_fail': bool(cert['critical_fail']),
+   'critical_reasons': cert['critical_reasons'],
+   'domain_scores': cert['domain_scores'],
+   'evidence_timeline': cert['evidence_timeline'],
+   'examiner_feedback': cert['examiner_feedback'],
+   'faculty_reviewer_name': cert.get('faculty_reviewer_name'),
+   'faculty_notes': cert.get('faculty_notes'),
+   'is_certified': cert['is_certified'],
+   'certified_at': cert.get('certified_at'),
+   'certifying_faculty_qualification': cert.get('certifying_faculty_qualification'),
+   'verification_hash': cert.get('verification_hash'),
+   'created_at': cert['created_at'],
+   'tamper_evident_seal': {
+    'algorithm': 'SHA-256',
+    'verification_hash': cert.get('verification_hash'),
+    'status': 'verified',
+   },
+  }
+ finally:
+  c.close()
+

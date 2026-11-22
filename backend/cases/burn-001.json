@@ -1,0 +1,74 @@
+{
+  "id": "burn-001",
+  "version": "1.0.0",
+  "title": "Burn injury in the emergency department",
+  "specialty": "Emergency medicine / Surgery",
+  "level": "Clinical-year student",
+  "age": 31,
+  "sex": "adult man",
+  "appearance": "Adult man with simulated burns to the forearm and upper chest; soot is visible around the mouth.",
+  "opening": "I was burned in a cooking-fire accident about thirty minutes ago. My chest hurts and my voice feels strange.",
+  "diagnosis": "Thermal burn with concern for inhalation injury",
+  "vitals": {
+    "Temperature": "36.7 °C",
+    "Pulse": "118/min",
+    "Respiratory rate": "28/min",
+    "Blood pressure": "104/66 mmHg",
+    "SpO₂": "95% (may not exclude carbon monoxide exposure)"
+  },
+  "facts": {
+    "onset": "The fire happened about thirty minutes ago in a poorly ventilated room.",
+    "symptoms": "My forearm and chest hurt. I was coughing after the smoke and my voice is hoarse.",
+    "history": "I have no known chronic illness and no known drug allergies.",
+    "risk": "There was smoke in the room. I feel anxious and my voice has become hoarse.",
+    "exam": "Simulated partial-thickness burns affect the forearm and upper chest. Soot is around the mouth; voice is hoarse."
+  },
+  "investigations": {
+    "fbc": {
+      "name": "Full blood count",
+      "result": "Hb 14.1 g/dL; WBC 12.1 ×10⁹/L.",
+      "interpretation": "Nonspecific early findings; do not use to rule out inhalation injury.",
+      "appropriate": true,
+      "why": "Baseline assessment if indicated by burn severity."
+    },
+    "blood-gas": {
+      "name": "Blood gas and co-oximetry",
+      "result": "Fictional result: co-oximetry requested; carboxyhaemoglobin result pending. Standard pulse oximetry may be misleading in carbon monoxide exposure.",
+      "interpretation": "Assess oxygenation/ventilation and carbon monoxide exposure; act on clinical suspicion.",
+      "appropriate": true,
+      "why": "Smoke exposure and soot/hoarseness raise concern for inhalation injury."
+    },
+    "chest-xray": {
+      "name": "Chest X-ray",
+      "result": "No acute opacity identified in this early fictional report.",
+      "interpretation": "A normal early image does not exclude inhalation injury.",
+      "appropriate": true,
+      "why": "May be indicated based on respiratory assessment but must not delay airway management."
+    },
+    "ct-head": {
+      "name": "CT head",
+      "result": "Not indicated by the current history and examination.",
+      "interpretation": "No current head trauma or focal neurological indication.",
+      "appropriate": false,
+      "why": "No evidence of head injury to justify CT."
+    }
+  },
+  "expected_differentials": [
+    "inhalation injury",
+    "thermal burn",
+    "carbon monoxide exposure",
+    "associated trauma"
+  ],
+  "expected_actions": [
+    "ABCDE and early airway assessment",
+    "call experienced help early for hoarseness/soot",
+    "stop burning process and appropriate burn first aid",
+    "assess burn depth and total body surface area",
+    "analgesia, fluids and referral per protocol"
+  ],
+  "critical_errors": [
+    "failing to recognize possible airway compromise",
+    "delaying escalation in suspected inhalation injury",
+    "applying unsafe substances to burns"
+  ]
+}

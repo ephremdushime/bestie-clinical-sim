@@ -184,13 +184,16 @@ def test_legacy_development_exam_closure_remains_compatible(tmp_path, monkeypatc
     monkeypatch.setattr(main, "APP_ENV", "development")
     with main.conn() as db:
         db.execute(
-            "INSERT INTO exams(code,title,case_id,duration,pass_mark,created_at,status,creator) VALUES(?,?,?,?,?,?,?,?)",
-            ("LEGACY-EXAM", "Legacy exam", "malaria-001", 20, 70, main.now(), "open", "Legacy educator"),
+            "INSERT INTO exams(code,title,case_id,duration,pass_mark,created_at,status,creator,institution_id) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("LEGACY-EXAM", "Legacy exam", "malaria-001", 20, 70, main.now(), "open", "Legacy educator", "institution-a"),
         )
         db.commit()
 
     with TestClient(main.app) as client:
-        response = client.post("/api/educator/exams/1/close")
+        # Strict role-based auth must still block unauthenticated exam mutations in development mode.
+        assert client.post("/api/educator/exams/1/close").status_code == 401
+        monkeypatch.setattr(main, "current_identity_user", lambda request: identity("educator-a", "institution-a"))
+        response = client.post("/api/educator/exams/1/close", headers={"Authorization": "Bearer test"})
         assert response.status_code == 200, response.text
         assert response.json()["closed"] is True
 
@@ -525,9 +528,18 @@ def test_published_cases_are_not_visible_or_usable_across_institutions(tmp_path,
         assert catalogue.status_code == 200, catalogue.text
         assert private_case["id"] not in {item["id"] for item in catalogue.json()["cases"]}
 
-        session = client.post("/api/sessions", headers={"Authorization": "Bearer test"},
+        educator_session = client.post("/api/sessions", headers={"Authorization": "Bearer test"},
             json={"case_id": private_case["id"], "mode": "practice"})
-        assert session.status_code == 404, session.text
+        assert educator_session.status_code == 403, educator_session.text
+
+        monkeypatch.setattr(main, "current_identity_user",
+            lambda request: identity("learner-a", "institution-a", role="medical_student"))
+        learner_session = client.post("/api/sessions", headers={"Authorization": "Bearer test"},
+            json={"case_id": private_case["id"], "mode": "practice"})
+        assert learner_session.status_code == 404, learner_session.text
+
+        monkeypatch.setattr(main, "current_identity_user",
+            lambda request: identity("educator-a", "institution-a"))
 
         exam = client.post("/api/educator/exams", headers={"Authorization": "Bearer test"},
             json={"title": "Cross-tenant attempt", "case_id": private_case["id"]})
@@ -732,19 +744,25 @@ def test_production_platform_admin_must_select_an_active_institution_for_exam(tm
                    ("institution-a", "Institution A", main.now()))
         db.commit()
     with TestClient(main.app) as client:
+        # Strict role isolation: platform_admin is tenant governance only, blocked from educator exam authoring.
         monkeypatch.setattr(main, "current_identity_user",
             lambda request: identity("platform-admin", None, role="platform_admin"))
+        blocked_plat = client.post("/api/educator/exams", headers={"Authorization": "Bearer test"},
+            json={"title": "Platform admin exam", "case_id": "malaria-001", "institution_id": "institution-a"})
+        assert blocked_plat.status_code == 403, blocked_plat.text
+
+        # Faculty without an active institution cannot author exams either.
+        monkeypatch.setattr(main, "current_identity_user",
+            lambda request: identity("unassigned-educator", None, role="educator"))
         missing = client.post("/api/educator/exams", headers={"Authorization": "Bearer test"},
             json={"title": "Unassigned admin exam", "case_id": "malaria-001"})
-        assert missing.status_code == 422, missing.text
+        assert missing.status_code == 403, missing.text
 
-        invalid = client.post("/api/educator/exams", headers={"Authorization": "Bearer test"},
-            json={"title": "Invalid institution exam", "case_id": "malaria-001",
-                  "institution_id": "missing-institution"})
-        assert invalid.status_code == 422, invalid.text
-
+        # Educator in active institution creates institutional exam properly.
+        monkeypatch.setattr(main, "current_identity_user",
+            lambda request: identity("educator-a", "institution-a", role="educator"))
         assigned = client.post("/api/educator/exams", headers={"Authorization": "Bearer test"},
-            json={"title": "Assigned admin exam", "case_id": "malaria-001",
+            json={"title": "Assigned faculty exam", "case_id": "malaria-001",
                   "institution_id": "institution-a"})
         assert assigned.status_code == 200, assigned.text
         assert assigned.json()["institution_id"] == "institution-a"
