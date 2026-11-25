@@ -54,7 +54,9 @@ export default function AnimatedAuthModal({
     // Load available institutions on mount
     useEffect(() => {
         let mounted = true;
-        fetch(API_BASE + '/auth/institutions')
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        fetch(API_BASE + '/auth/institutions', { signal: controller.signal })
             .then(res => res.ok ? res.json() : null)
             .then(data => {
                 if (mounted && data?.institutions?.length) {
@@ -65,8 +67,13 @@ export default function AnimatedAuthModal({
                     setInstitutions(instList);
                 }
             })
-            .catch(() => { /* fallback to defaults */ });
-        return () => { mounted = false; };
+            .catch(() => { /* fallback to defaults */ })
+            .finally(() => clearTimeout(timer));
+        return () => {
+            mounted = false;
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, []);
 
     const triggerShake = (errText) => {
@@ -123,7 +130,7 @@ export default function AnimatedAuthModal({
             setSuccessMsg(`Welcome back, ${data.user.display_name}! Initializing simulation...`);
             setTimeout(() => {
                 if (onAuthenticated) onAuthenticated(data.user, data.access_token);
-            }, 800);
+            }, 150);
         } catch (err) {
             triggerShake(err.message || 'Authentication error.');
         } finally {
@@ -170,7 +177,7 @@ export default function AnimatedAuthModal({
 
             setTimeout(() => {
                 if (onAuthenticated) onAuthenticated(data.user, data.access_token);
-            }, 1000);
+            }, 150);
         } catch (err) {
             triggerShake(err.message || 'Registration failed.');
         } finally {

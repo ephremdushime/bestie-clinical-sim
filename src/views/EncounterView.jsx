@@ -310,7 +310,7 @@ export default function EncounterView({
                                     <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
                                         {canAdminister && (
                                             <button type="button" className="primary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(true)}>
-                                                Prescribe & Administer STAT →
+                                                Prescribe & administer via eMAR STAT →
                                             </button>
                                         )}
                                         <button type="button" className="secondary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(false)}>

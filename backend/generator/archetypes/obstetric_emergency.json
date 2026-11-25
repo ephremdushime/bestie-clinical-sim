@@ -1,11 +1,12 @@
 {
   "archetype_id": "obstetric_emergency",
+  "archetype_version": "2.0.0",
   "title": "Severe Pre-Eclampsia & Eclampsia Risk",
   "specialty": "Obstetrics / Maternal-Fetal Medicine",
   "guidelines": ["WHO Recommendations on Pre-Eclampsia & Eclampsia", "ACOG Practice Bulletin No. 222"],
   "pathophysiology": "Endothelial dysfunction, severe vasospasm, maternal end-organ ischaemia, and uteroplacental insufficiency.",
-  "demographics_supported": ["black-female", "white-female"],
-  "typical_age_range": [19, 41],
+  "demographics_supported": ["black-female", "white-female", "south-asian-female", "east-asian-female", "hispanic-female", "middle-eastern-female"],
+  "typical_age_range": [18, 44],
   "baseline_vitals_rules": {
     "temp": 36.8,
     "hr": 106,

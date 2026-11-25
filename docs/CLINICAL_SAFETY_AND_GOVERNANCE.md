@@ -62,3 +62,12 @@ acceptable) must be set by qualified clinicians. Penicillin allergy entry in the
 Named clinician reviewer(s) per case; native-speaker reviewer per language; data-protection determination; security
 assessment; accessibility review; institutional approval. Record each as a dated, linked artefact in
 `docs/clinical-review/` (to be created when the first review occurs — do not pre-create empty "approved" records).
+
+
+---
+
+## 7. Case Factory 2.0 Governance Controls (Enforced)
+1. **Draft-Only Generation:** Every procedurally generated single candidate, batch candidate, and AI-assisted draft enters `Draft` in the unified `clinical_cases` governance ledger (`Draft → Clinical Review → Approved → Published → Retired`). Direct `auto_approve=True` publication shortcuts are disabled (`HTTP 403`).
+2. **Automated Linting ≠ Clinical Validity:** Medical Linter v2.0.0 (`backend/generator/medical_linter.py`) checks structural, mathematical, and rule-based plausibility across 17 dimensions. Every validation report carries an explicit disclaimer stating that passing the linter is **not** proof of clinical validity and never substitutes for qualified clinician review.
+3. **Institutional Family-Level Approval Envelopes:** An institution's clinical governance lead may approve a versioned archetype + permitted variation envelope (`approved_archetype_families`) with qualification, notes, expiry date, and SHA-256 hashes. Variants strictly inside an active, unexpired envelope with 0 linter errors may use explicit family approval (`approval_pathway = "family_approved"`). Any variant outside the envelope is blocked (`HTTP 422`) and requires individual independent clinical review (`approval_pathway = "individually_reviewed"`).
+4. **Truthful Catalog Reporting:** Analytics strictly separate **Generated Candidates**, **Automatically Validated Variants**, **Family-Approved Variants**, **Individually Clinically Reviewed Cases**, and **Published Cases** (with the 12 built-in reference cases counted separately). Generating 1,000 candidates must never be reported as 1,000 clinically validated cases.

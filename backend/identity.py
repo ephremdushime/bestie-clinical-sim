@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -137,6 +138,83 @@ def init_identity_schema(db: sqlite3.Connection) -> None:
       BEFORE DELETE ON audit_events
       BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END;
     """)
+
+
+DEV_MOCK_USERS = [
+    {
+        "user_id": "u-med-student-1",
+        "email": "med.student@teaching-hospital.edu",
+        "display_name": "Amara Okafor",
+        "role": "medical_student",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-medical_student",
+    },
+    {
+        "user_id": "u-nurs-student-1",
+        "email": "nurs.student@teaching-hospital.edu",
+        "display_name": "Grace Uwase",
+        "role": "nursing_student",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-nursing_student",
+    },
+    {
+        "user_id": "u-educator-1",
+        "email": "prof.claire@teaching-hospital.edu",
+        "display_name": "Prof. Claire Uwimana",
+        "role": "educator",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-educator",
+    },
+    {
+        "user_id": "u-doctor-1",
+        "email": "dr.david@teaching-hospital.edu",
+        "display_name": "Dr. David Mensah",
+        "role": "doctor",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-doctor",
+    },
+    {
+        "user_id": "u-hosp-admin-1",
+        "email": "admin@teaching-hospital.edu",
+        "display_name": "Samuel Habimana",
+        "role": "hospital_admin",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-hospital_admin",
+    },
+    {
+        "user_id": "u-pharm-1",
+        "email": "pharm@teaching-hospital.edu",
+        "display_name": "Dr. Jean-Luc Habimana",
+        "role": "pharmacist",
+        "institution_id": "inst-teaching-hospital",
+        "token": "mock-token-pharmacist",
+    },
+]
+
+
+def seed_development_identities(db: sqlite3.Connection) -> None:
+    """Seed test and development institution, users and tokens for local/e2e testing."""
+    now_text = utc_now()
+    exp_text = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat(timespec="seconds")
+    db.execute(
+        "INSERT OR IGNORE INTO institutions (institution_id, name, status, created_at) VALUES (?, ?, 'active', ?)",
+        ("inst-teaching-hospital", "University Teaching Hospital", now_text),
+    )
+    for u in DEV_MOCK_USERS:
+        salt = b"dev_salt_16_byte"
+        p_hash = hashlib.pbkdf2_hmac("sha256", b"DevPassword2026!", salt, 10_000).hex()
+        db.execute(
+            """INSERT OR IGNORE INTO users (user_id, institution_id, email_normalized, display_name, password_salt, password_hash, password_iterations, role, status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)""",
+            (u["user_id"], u["institution_id"], u["email"].casefold(), u["display_name"], salt.hex(), p_hash, 10_000, u["role"], now_text, now_text),
+        )
+        token_hash = hashlib.sha256(u["token"].encode("utf-8")).hexdigest()
+        db.execute(
+            """INSERT OR IGNORE INTO auth_sessions (token_hash, user_id, created_at, expires_at, last_seen_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (token_hash, u["user_id"], now_text, exp_text, now_text),
+        )
+    db.commit()
 
 
 def _password_record(password: str, salt: bytes, iterations: int = PASSWORD_ITERATIONS) -> str:

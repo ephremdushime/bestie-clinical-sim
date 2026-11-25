@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { apiRequest } from '../utils/api';
+import CaseFactoryWorkspace from '../components/CaseFactoryWorkspace';
 
 export default function EducatorConsoleView({
     account,
@@ -77,6 +78,7 @@ export default function EducatorConsoleView({
         ['evaluations', '⏱ OSCE Evaluations'],
         ['exams', '▣ Exam Codes'],
         ['cases', '📚 Case Library'],
+        ['case_factory', '🏭 Case Factory 2.0'],
         ['authoring', '✍️ Case Authoring'],
         ['sessions', '📋 Session Audits'],
     ];
@@ -434,6 +436,11 @@ export default function EducatorConsoleView({
                         <div className="empty-state">Loading structured case library…</div>
                     )}
                 </section>
+            )}
+
+            {/* TAB 4B: CASE FACTORY 2.0 WORKSPACE */}
+            {educatorTab === 'case_factory' && (
+                <CaseFactoryWorkspace account={account} onError={onError} />
             )}
 
             {/* TAB 5: CASE AUTHORING */}

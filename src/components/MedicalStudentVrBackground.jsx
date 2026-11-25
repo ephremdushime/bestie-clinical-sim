@@ -31,7 +31,7 @@ export default function MedicalStudentVrBackground({ className = '' }) {
         }
 
         renderer.setSize(width, height);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.15;
         container.appendChild(renderer.domElement);
@@ -94,7 +94,8 @@ export default function MedicalStudentVrBackground({ className = '' }) {
             color: 0x020617,
             roughness: 0.1,
             metalness: 0.85,
-            transmission: 0.2,
+            transparent: true,
+            opacity: 0.92,
             reflectivity: 0.9,
             clearcoat: 1.0,
             clearcoatRoughness: 0.1,

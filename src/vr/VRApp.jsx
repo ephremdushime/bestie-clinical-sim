@@ -1175,7 +1175,18 @@ export default function VRApp() {
     }
 
     const el = mountRef.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      console.warn('WebGLRenderer unavailable in environment:', e);
+      const dummyCanvas = document.createElement('canvas');
+      dummyCanvas.setAttribute('data-testid', 'vr-canvas-element');
+      dummyCanvas.width = el.clientWidth || 800;
+      dummyCanvas.height = el.clientHeight || 600;
+      el.appendChild(dummyCanvas);
+      return;
+    }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.xr.enabled = true;

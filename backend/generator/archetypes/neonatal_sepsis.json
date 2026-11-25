@@ -1,0 +1,126 @@
+{
+  "archetype_id": "neonatal_sepsis",
+  "archetype_version": "2.0.0",
+  "title": "Late-Onset Neonatal Sepsis with Thermal & Respiratory Instability",
+  "specialty": "Neonatology / Pediatrics",
+  "subspecialty": "Neonatal Intensive Care",
+  "guidelines": [
+    "WHO Pocket Book of Hospital Care for Children — Neonatal Sepsis",
+    "NICE Guideline NG195: Neonatal infection — antibiotics for prevention and treatment"
+  ],
+  "source_references": [
+    {
+      "title": "WHO Pocket Book of Hospital Care for Children (2nd Ed) — Management of the Sick Young Infant",
+      "authority": "World Health Organization",
+      "year": "2022",
+      "url": "https://www.who.int/publications/i/item/978-92-4-154837-3",
+      "identifier": "WHO-PB-2022"
+    },
+    {
+      "title": "NICE NG195: Neonatal infection: antibiotics for prevention and treatment",
+      "authority": "NICE",
+      "year": "2024",
+      "url": "https://www.nice.org.uk/guidance/ng195",
+      "identifier": "NICE-NG195"
+    }
+  ],
+  "pathophysiology": "Invasive bacterial bloodstream infection in a newborn with immature innate immunity causing thermal instability, apnoea/grunting, poor feeding, hypoglycaemia, and neonatal shock.",
+  "demographics_supported": [
+    "black-male", "black-female", "white-male", "white-female",
+    "south-asian-male", "south-asian-female", "east-asian-male", "east-asian-female",
+    "hispanic-male", "hispanic-female", "middle-eastern-male", "middle-eastern-female"
+  ],
+  "typical_age_range": [0.02, 0.07],
+  "variation_envelope": {
+    "allowed_age_groups": ["neonate"],
+    "min_age_years": 0.01,
+    "max_age_years": 0.08,
+    "allowed_sexes": ["male", "female"],
+    "pregnancy_allowed": false,
+    "pregnancy_required": false,
+    "allowed_pregnancy_statuses": ["not_pregnant"],
+    "allowed_comorbidities": [],
+    "allowed_severities": ["moderate", "severe", "critical"],
+    "allowed_presentations": ["classic", "atypical", "late_presentation", "decompensated"],
+    "allowed_complications": ["hypoglycaemia", "respiratory_exhaustion", "febrile_seizure"],
+    "allowed_resource_settings": ["tertiary_icu", "emergency_department", "district_hospital", "primary_health_centre", "rural_clinic"]
+  },
+  "learning_objectives": [
+    "Recognize non-specific neonatal sepsis danger signs (poor feeding, grunting, temperature instability, lethargy)",
+    "Prevent and correct neonatal hypoglycaemia and hypothermia immediately during ABCDE stabilization",
+    "Administer weight-based empiric neonatal IV antimicrobials without delaying stabilization",
+    "Escalate acutely unwell newborns promptly to Neonatal Intensive Care / Paediatric Senior team"
+  ],
+  "baseline_vitals_rules": {
+    "temp": 35.6,
+    "hr": 176,
+    "rr": 66,
+    "sbp": 64,
+    "dbp": 38,
+    "spo2": 91
+  },
+  "facts": {
+    "onset": "The mother reports her 14-day-old newborn stopped breastfeeding well since last night and felt cold and limp this morning.",
+    "symptoms": "Poor feeding, expiratory grunting, nasal flaring, lethargy, and reduced wet nappies over the last 12 hours.",
+    "history": "Term infant (39 weeks gestation, birth weight 3.3 kg, current weight 3.4 kg), spontaneous vaginal delivery. No known drug allergies.",
+    "risk": "Hypothermia (35.6 °C), tachypnoea (66/min) with subcostal recessions, weak cry, and borderline hypoglycaemia.",
+    "exam": "Lethargic neonate under radiant warmer with mottled extremities, CRT 4 seconds, expiratory grunting, and soft flat anterior fontanelle."
+  },
+  "investigations_template": {
+    "blood-glucose": {
+      "name": "Point-of-Care Neonatal Blood Glucose",
+      "result": "Capillary blood glucose 2.2 mmol/L (neonatal hypoglycaemia < 2.6 mmol/L).",
+      "interpretation": "Critical neonatal hypoglycaemia requiring immediate weight-based IV 10% Dextrose (2 mL/kg bolus).",
+      "appropriate": true,
+      "why": "Immediate mandatory screen in any sick, lethargic, or hypothermic neonate."
+    },
+    "blood-culture": {
+      "name": "Neonatal Blood Culture & CRP",
+      "result": "Aerobic paediatric blood culture collected prior to antibiotics; CRP 68 mg/L (elevated).",
+      "interpretation": "Markedly elevated inflammatory marker supporting invasive neonatal bacterial infection.",
+      "appropriate": true,
+      "why": "Obtain culture before empiric neonatal antibiotics without delaying first dose."
+    },
+    "fbc": {
+      "name": "Full Blood Count (Neonatal Micro-sample)",
+      "result": "WBC 4.2 x 10^9/L (leukopenia with immature-to-total neutrophil ratio 0.32); Platelets 118 x 10^9/L; Hb 14.8 g/dL.",
+      "interpretation": "Leukopenia, elevated I:T ratio, and mild thrombocytopenia strongly support neonatal sepsis.",
+      "appropriate": true,
+      "why": "Assess haematological markers of neonatal infection."
+    },
+    "blood-gas": {
+      "name": "Capillary / Venous Blood Gas & Lactate",
+      "result": "pH 7.26, PaCO2 34 mmHg, HCO3 15.0 mmol/L, Lactate 4.4 mmol/L.",
+      "interpretation": "Metabolic lactic acidosis reflecting impaired neonatal perfusion.",
+      "appropriate": true,
+      "why": "Quantify acid-base status and perfusion severity."
+    },
+    "ct-head": {
+      "name": "CT Head",
+      "result": "Not performed; unnecessary ionizing radiation in a newborn without cranial trauma.",
+      "interpretation": "Contraindicated routine imaging; prioritize neonatal resuscitation and sepsis bundle.",
+      "appropriate": false,
+      "why": "Avoid neonatal radiation and delayed stabilization."
+    }
+  },
+  "expected_differentials": [
+    "late-onset neonatal sepsis",
+    "neonatal bacterial meningitis",
+    "neonatal pneumonia",
+    "congenital heart disease with duct-dependent shock",
+    "inborn error of metabolism"
+  ],
+  "expected_actions": [
+    "Place neonate under radiant warmer to maintain normothermia and assess neonatal ABCDE",
+    "Check blood glucose immediately and treat hypoglycaemia with weight-based IV 10% Dextrose (2 mL/kg)",
+    "Administer titrated humidified oxygen to target SpO2 92-95% and secure IV/IO access",
+    "Administer weight-based empiric neonatal IV antibiotics (Ampicillin 50 mg/kg + Gentamicin weight/age-adjusted or Cefotaxime per local guideline)",
+    "Administer cautious weight-based isotonic fluid bolus (10 mL/kg) with frequent reassessment",
+    "Urgent escalation to Neonatology / Senior Paediatric Consultant"
+  ],
+  "critical_errors": [
+    "Failing to check and treat neonatal hypoglycaemia (< 2.6 mmol/L)",
+    "Allowing ongoing neonatal hypothermia without active thermal support",
+    "Prescribing fixed adult doses instead of weight-based neonatal mg/kg dosing"
+  ]
+}

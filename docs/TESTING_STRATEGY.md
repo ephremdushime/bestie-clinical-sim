@@ -64,3 +64,15 @@ On Windows, FastAPI/Starlette `TestClient` uses `anyio` + `asyncio.new_event_loo
 | **Phase 3 (Case-Grounded AI Standardized Patient)** | Disclosure rule tests (no leaked hidden diagnosis when directly asked), unknown-fact non-fabrication test, repeated-question consistency, per-encounter memory isolation, prompt-injection resistance, network failure graceful fallback. |
 | **Phase 4 (Physiology Engine v2 & Equipment Integration)** | Dose/parameter bounds, contraindicated intervention adverse-outcome progression, time-dependent pharmacokinetics/oxygen titration, deterministic replay seed test, ECG/Defibrillator/ABG backend event validation. |
 | **Phase 5–6 (Flagship End-to-End Journey & Evidence-Based OSCE)** | End-to-end automated test of `respiratory-severe-001` from registration/triage → history → physical exam → investigations → oxygen + safe antibiotic management → nurse/pharmacist teamwork → SBAR handover → ICU transfer → evidence-based OSCE rubric evaluation. |
+
+
+---
+
+## Case Factory 2.0 & CI Stabilization Test Coverage
+| Test Suite | Scope & Assertions |
+|---|---|
+| `tests/test_case_factory_v2.py` | Verifies canonical 6-entity packaging + playable paired `SimulationScenario`, deterministic seed reproducibility & SHA-256 cryptographic replay, all 17 Medical Linter v2.0.0 dimensions, `COMPAT-*` clinical compatibility rejection rules, deduplicated batch candidate generation across all 10 archetypes, `HTTP 403` blocking of `auto_approve`, institutional family-envelope approval vs outside-envelope block (`HTTP 422`), reviewer assignment separation of duties, side-by-side comparison, duplicate detection, and truthful 5-tier coverage analytics. |
+| `tests/test_compiler.py` | Backward-compatibility verification of procedural compiler and Henderson-Hasselbalch / hemodynamic / contraindication checks. |
+| `tests/test_case_lifecycle.py` | 5-state lifecycle transitions, separation of duties, immutable SHA-256 snapshots, and retirement session gates across all 12 built-in cases. |
+| `tests/browser/*.spec.js` | Frontend Playwright suite (10 tests) including 3D WebGL auth portal, VR bedside procedures (`vr-canvas` mount + IV/BVM/ECG modals), learner workflows, diversity, and responsive layouts run against the built Vite preview bundle. |
+| `e2e/clinical-workflows.spec.js` | Live FastAPI backend + frontend Playwright E2E workflows (3 tests) covering practice encounters, controlled exam code creation (`.created-code strong`) & hidden grading, hospital triage board (`Receive patient`), AI nurse & pharmacist eMAR, and hospital admin isolation. |
