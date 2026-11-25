@@ -90,8 +90,30 @@ export class ClinicalAdapter {
     if (!access) return null;
     try {
       const data = await this._request('/auth/me');
-      return data?.authenticated ? data.user : null;
-    } catch {
+      if (data?.authenticated && data?.user) {
+        if (this.storage) {
+          this.storage.setItem('bcsAccount', JSON.stringify(data.user));
+        }
+        return data.user;
+      }
+      if (this.storage) {
+        this.storage.removeItem('bcsAccessToken');
+        this.storage.removeItem('bcsAccount');
+      }
+      return null;
+    } catch (err) {
+      if (err?.status === 401 || err?.status === 403) {
+        if (this.storage) {
+          this.storage.removeItem('bcsAccessToken');
+          this.storage.removeItem('bcsAccount');
+        }
+        return null;
+      }
+      // Preserve saved session on transient network failure or 5xx outage.
+      try {
+        const cached = this.storage && this.storage.getItem('bcsAccount');
+        if (cached) return JSON.parse(cached);
+      } catch { /* ignore malformed cache */ }
       return null;
     }
   }

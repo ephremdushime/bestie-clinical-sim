@@ -15,9 +15,11 @@ from enterprise import (
     SCIM_ERROR_SCHEMA,
     SCIM_LIST_SCHEMA,
     SCIM_USER_SCHEMA,
+    SSO_VERIFIED_FEDERATION_ENABLED,
     complete_sso_callback,
     configure_sso,
     create_institution,
+    ensure_enterprise_schema,
     export_audit_logs_csv,
     generate_sp_metadata_xml,
     get_institution_usage,
@@ -36,15 +38,18 @@ from enterprise import (
     scim_list_users,
     scim_patch_user,
     suspend_institution,
+    update_institution_onboarding,
     verify_audit_log_chain,
     write_departmental_audit,
 )
 from identity import (
     ALLOWED_ROLES,
     INSTITUTION_SCOPED_ROLES,
+    create_institution_invitation,
     create_user,
     has_permission,
     init_identity_schema,
+    issue_password_reset_token,
     list_users_for_admin,
     resolve_session,
     update_user_by_admin,
@@ -58,11 +63,10 @@ router = APIRouter(tags=["enterprise"])
 
 
 def _db() -> sqlite3.Connection:
+    ensure_enterprise_schema(DB_PATH)
     db = sqlite3.connect(DB_PATH, timeout=20)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
-    init_identity_schema(db)
-    init_enterprise_schema(db)
     return db
 
 
@@ -104,14 +108,29 @@ def _require_scim_institution(request: Request, db: sqlite3.Connection) -> str:
 
 @router.get("/api/auth/sso/lookup")
 def sso_lookup_endpoint(email: str = Query(..., description="User email for domain-based SSO discovery")):
-    """Lookup institutional SSO provider matching the email domain."""
+    """Lookup institutional SSO status; reports unavailable until verified IdP token validation is enabled."""
     db = _db()
     try:
         cfg = lookup_sso_by_email_domain(db, email)
         if not cfg:
-            return {"sso_enabled": False, "message": "No institutional SSO configured for this email domain."}
+            return {
+                "sso_enabled": False,
+                "sso_available": False,
+                "message": "No institutional SSO configured for this email domain.",
+            }
+        if not SSO_VERIFIED_FEDERATION_ENABLED:
+            return {
+                "sso_enabled": False,
+                "sso_available": False,
+                "configured": True,
+                "institution_id": cfg["institution_id"],
+                "institution_name": cfg["institution_name"],
+                "idp_type": cfg["idp_type"],
+                "message": "Institutional SSO sign-in is disabled pending verified OIDC/SAML cryptographic validation. Please sign in with your institutional email and password.",
+            }
         return {
             "sso_enabled": True,
+            "sso_available": True,
             "institution_id": cfg["institution_id"],
             "institution_name": cfg["institution_name"],
             "idp_type": cfg["idp_type"],
@@ -129,6 +148,7 @@ def sso_config_endpoint(institution_id: str):
         cfg = get_sso_config(db, institution_id)
         if not cfg:
             raise HTTPException(404, f"SSO is not configured for institution {institution_id}")
+        cfg["sso_available"] = SSO_VERIFIED_FEDERATION_ENABLED
         return cfg
     finally:
         db.close()
@@ -141,10 +161,12 @@ class SsoInitiateRequest(BaseModel):
 
 @router.post("/api/auth/sso/login")
 def sso_login_endpoint(body: SsoInitiateRequest):
-    """Initiate enterprise SSO session with cryptographic state and nonce tokens."""
+    """Fail-closed until verified OIDC Authorization Code + PKCE + JWKS validation is implemented."""
     db = _db()
     try:
         return initiate_sso_login(db, institution_id=body.institution_id, redirect_uri=body.redirect_uri)
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     finally:
@@ -154,20 +176,21 @@ def sso_login_endpoint(body: SsoInitiateRequest):
 class SsoCallbackRequest(BaseModel):
     state_token: str = Field(min_length=1)
     code: str | None = None
-    assertion_claims: dict[str, Any] | None = None
 
 
 @router.post("/api/auth/sso/callback")
 def sso_callback_endpoint(body: SsoCallbackRequest):
-    """Process IdP callback, validate assertions, perform JIT provisioning, and return bearer session."""
+    """Fail-closed SSO callback: client-supplied identity claims are forbidden."""
     db = _db()
     try:
         return complete_sso_callback(
             db,
             state_token=body.state_token,
             code=body.code,
-            assertion_claims=body.assertion_claims,
+            assertion_claims=None,
         )
+    except PermissionError as e:
+        raise HTTPException(501, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
     finally:
@@ -581,9 +604,82 @@ class AdminCreateUserRequest(BaseModel):
     institution_id: str | None = None
 
 
+class InstitutionOnboardingRequest(BaseModel):
+    registration_policy: str = Field(pattern=r"^(approval_required|domain_verified|invite_only|closed)$")
+    allowed_domains: list[str] = Field(default_factory=list)
+
+
+class CreateInvitationRequest(BaseModel):
+    role: str = Field(default="medical_student", min_length=2, max_length=40)
+    max_uses: int = Field(default=1, ge=1, le=500)
+    lifetime_hours: int = Field(default=168, ge=1, le=2160)
+
+
+@router.patch("/api/admin/institutions/{institution_id}/onboarding")
+def update_institution_onboarding_endpoint(
+    institution_id: str,
+    body: InstitutionOnboardingRequest,
+    request: Request,
+):
+    """Configure controlled learner registration policy and verified email domains for an institution."""
+    db = _db()
+    try:
+        admin = _require_admin(request, db)
+        if admin["role"] != "platform_admin" and admin["institution_id"] != institution_id:
+            raise HTTPException(403, "Cannot modify onboarding policy for another institution.")
+        return update_institution_onboarding(
+            db,
+            institution_id=institution_id,
+            registration_policy=body.registration_policy,
+            allowed_domains=body.allowed_domains,
+            actor_user_id=admin["user_id"],
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        db.close()
+
+
+@router.post("/api/admin/institutions/{institution_id}/invitations")
+def create_institution_invitation_endpoint(
+    institution_id: str,
+    body: CreateInvitationRequest,
+    request: Request,
+):
+    """Issue a hashed institutional learner invitation code scoped strictly to the authorized tenant."""
+    db = _db()
+    try:
+        admin = _require_admin(request, db)
+        if admin["role"] != "platform_admin" and admin["institution_id"] != institution_id:
+            raise HTTPException(403, "Cannot issue invitation codes for another institution.")
+        invite = create_institution_invitation(
+            db,
+            institution_id=institution_id,
+            role=body.role,
+            created_by_user_id=admin["user_id"],
+            max_uses=body.max_uses,
+            lifetime_hours=body.lifetime_hours,
+        )
+        write_audit_event(
+            db,
+            actor_user_id=admin["user_id"],
+            institution_id=institution_id,
+            action="admin.invitation_created",
+            resource_type="institution_invitation",
+            resource_id=invite["invite_id"],
+            outcome="success",
+        )
+        db.commit()
+        return invite
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        db.close()
+
+
 class AdminUpdateUserRequest(BaseModel):
     role: str | None = Field(default=None, min_length=2, max_length=40)
-    status: str | None = Field(default=None, pattern=r"^(active|disabled|locked)$")
+    status: str | None = Field(default=None, pattern=r"^(active|disabled|locked|pending_approval)$")
     display_name: str | None = Field(default=None, min_length=2, max_length=100)
 
 
@@ -684,5 +780,39 @@ def update_admin_user_endpoint(user_id: str, body: AdminUpdateUserRequest, reque
         raise HTTPException(403, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
+    finally:
+        db.close()
+
+
+@router.post("/api/admin/users/{user_id}/password-reset")
+def admin_issue_password_reset_endpoint(user_id: str, request: Request):
+    """Issue a single-use password reset token for a user within strict tenant boundaries."""
+    db = _db()
+    try:
+        admin = _require_admin(request, db)
+        target = db.execute("SELECT user_id, institution_id, role, status FROM users WHERE user_id=?", (user_id,)).fetchone()
+        if not target:
+            raise HTTPException(404, "User account not found.")
+        if admin["role"] != "platform_admin":
+            if target["role"] == "platform_admin" or target["institution_id"] != admin["institution_id"]:
+                raise HTTPException(403, "Cannot issue password recovery tokens outside your institution.")
+        try:
+            issued = issue_password_reset_token(db, user_id=user_id, issued_by_user_id=admin["user_id"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        write_audit_event(
+            db,
+            actor_user_id=admin["user_id"],
+            institution_id=target["institution_id"],
+            action="admin.password_reset_issued",
+            resource_type="user",
+            resource_id=user_id,
+            outcome="success",
+        )
+        db.commit()
+        return {
+            **issued,
+            "notice": "Deliver this single-use reset token via an approved institutional channel. It expires in 30 minutes.",
+        }
     finally:
         db.close()

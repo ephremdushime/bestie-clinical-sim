@@ -17,6 +17,9 @@ export default function AnimatedAuthModal({
     onLaunchVr,
     defaultTab = 'login',
     canClose = true,
+    sessionNotice = '',
+    sessionVerifyError = '',
+    onRetrySession = null,
 }) {
     const [tab, setTab] = useState(defaultTab); // 'login' | 'register' | 'sso'
     const [shake, setShake] = useState(false);
@@ -171,6 +174,11 @@ export default function AnimatedAuthModal({
                 throw new Error(data.detail || `Registration failed (${resp.status})`);
             }
 
+            if (data.approval_required || !data.access_token) {
+                setSuccessMsg(data.message || 'Registration submitted and awaiting institutional administrator approval.');
+                return;
+            }
+
             sessionStorage.setItem('bcsAccessToken', data.access_token);
             sessionStorage.setItem('bcsAccount', JSON.stringify(data.user));
             setSuccessMsg(`Account created successfully! Welcome, ${data.user.display_name}.`);
@@ -322,6 +330,27 @@ export default function AnimatedAuthModal({
                 </div>
 
                 {/* Feedback Alerts */}
+                {sessionVerifyError && (
+                    <div className="auth-alert-error" role="alert" style={{ marginBottom: '1.1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <span>⚠️ {sessionVerifyError}</span>
+                        {onRetrySession && (
+                            <button
+                                type="button"
+                                className="auth-link"
+                                onClick={onRetrySession}
+                                style={{ whiteSpace: 'nowrap' }}
+                            >
+                                Retry verification
+                            </button>
+                        )}
+                    </div>
+                )}
+                {!sessionVerifyError && sessionNotice && !error && !successMsg && (
+                    <div className="auth-alert-error" role="alert" style={{ marginBottom: '1.1rem' }}>
+                        <span>ℹ️</span>
+                        <span>{sessionNotice}</span>
+                    </div>
+                )}
                 {error && (
                     <div className="auth-alert-error" role="alert" style={{ marginBottom: '1.1rem' }}>
                         <span>⚠️</span>

@@ -33,7 +33,7 @@ def llm_configured() -> bool:
  values=(LLM_BASE,LLM_KEY,LLM_MODEL)
  return all(v.strip() and 'replace_with' not in v.lower() and 'your_model_name' not in v.lower() for v in values)
 app=FastAPI(title='Bestie Clinical Sim API',version='1.3.0')
-app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token'])
+app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PATCH','DELETE','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token'])
 
 # Provisioned identity sessions guard protected production routes; development retains legacy demo compatibility.
 from auth_routes import router as auth_router
@@ -158,9 +158,6 @@ def init_db():
  init_case_factory_schema(c)
  init_department_transfer_schema(c)
  init_patient_dialogue_schema(c)
- if APP_ENV != 'production':
-  from identity import seed_development_identities
-  seed_development_identities(c)
  c.commit(); c.close()
  ensure_version_snapshots()
 init_db()
@@ -271,10 +268,11 @@ def current_identity_user(request:Request):
  authorization=request.headers.get('Authorization','')
  scheme, separator, token=authorization.partition(' ')
  if not separator or scheme.lower()!='bearer' or not token.strip(): return None
- from identity import init_identity_schema, resolve_session
+ from identity import ensure_identity_schema, resolve_session
+ ensure_identity_schema(DB_PATH)
  db=conn()
  try:
-  init_identity_schema(db); user=resolve_session(db,token.strip()); db.commit()
+  user=resolve_session(db,token.strip()); db.commit()
   return ({key:user[key] for key in ('user_id','institution_id','display_name','role')} if user else None)
  finally: db.close()
 

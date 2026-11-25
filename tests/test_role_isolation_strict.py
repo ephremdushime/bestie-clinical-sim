@@ -93,7 +93,7 @@ def _setup_multi_tenant_hospital(tmp_path, monkeypatch, env="development"):
 
 
 def test_public_registration_restricted_strictly_to_learners(tmp_path, monkeypatch):
-    _setup_multi_tenant_hospital(tmp_path, monkeypatch, env="development")
+    _, tokens, _ = _setup_multi_tenant_hospital(tmp_path, monkeypatch, env="development")
     with TestClient(main.app) as client:
         for role in ("educator", "clinical_supervisor", "doctor", "senior_doctor", "nurse", "pharmacist", "lab_scientist", "hospital_admin", "platform_admin"):
             resp = client.post(
@@ -109,7 +109,22 @@ def test_public_registration_restricted_strictly_to_learners(tmp_path, monkeypat
             assert resp.status_code == 400, f"Role {role} should be blocked from self-registration: {resp.text}"
             assert "not eligible" in resp.json()["detail"]
 
-        ok = client.post(
+        # Public registration against a nonexistent institution must be rejected (no self-created tenants)
+        bad_inst = client.post(
+            "/api/auth/register",
+            json={
+                "email": "spoof@fake-hospital.edu",
+                "password": "long-valid-password-123",
+                "display_name": "Spoof Tenant",
+                "role": "medical_student",
+                "institution_id": "inst-fake-self-created",
+                "institution_name": "Fake Trusted Hospital",
+            },
+        )
+        assert bad_inst.status_code == 400
+
+        # Default approval_required policy creates pending_approval user without minting a session
+        pending = client.post(
             "/api/auth/register",
             json={
                 "email": "legit-nursing-student@alpha.edu",
@@ -119,10 +134,43 @@ def test_public_registration_restricted_strictly_to_learners(tmp_path, monkeypat
                 "institution_id": "inst-alpha",
             },
         )
-        assert ok.status_code == 200, ok.text
-        assert ok.json()["user"]["role"] == "nursing_student"
-        assert "permissions" in ok.json()["user"]
-        assert ok.json()["user"]["institution_name"] == "Hospital Alpha"
+        assert pending.status_code == 202, pending.text
+        assert pending.json()["authenticated"] is False
+        assert pending.json()["access_token"] is None
+        assert pending.json()["approval_required"] is True
+        assert pending.json()["user"]["role"] == "nursing_student"
+        assert pending.json()["user"]["status"] == "pending_approval"
+        assert pending.json()["user"]["institution_name"] == "Hospital Alpha"
+        pending_uid = pending.json()["user"]["user_id"]
+
+        # Beta admin CANNOT approve Alpha's pending learner (cross-tenant approval bypass blocked)
+        cross_approve = client.patch(
+            f"/api/admin/users/{pending_uid}",
+            headers=tokens["instadmin_b"],
+            json={"status": "active"},
+        )
+        assert cross_approve.status_code == 403
+
+        # Alpha admin approves Alpha's pending learner
+        ok_approve = client.patch(
+            f"/api/admin/users/{pending_uid}",
+            headers=tokens["instadmin_a"],
+            json={"status": "active"},
+        )
+        assert ok_approve.status_code == 200, ok_approve.text
+        assert ok_approve.json()["user"]["status"] == "active"
+
+        # Alpha admin CANNOT issue invitations or password reset tokens for Beta
+        assert client.post(
+            "/api/admin/institutions/inst-beta/invitations",
+            headers=tokens["instadmin_a"],
+            json={"role": "medical_student", "max_uses": 1},
+        ).status_code == 403
+        assert client.patch(
+            "/api/admin/institutions/inst-beta/onboarding",
+            headers=tokens["instadmin_a"],
+            json={"registration_policy": "domain_verified", "allowed_domains": ["alpha.edu"]},
+        ).status_code == 403
 
 
 def test_unauthenticated_and_dev_token_bypass_blocked_everywhere(tmp_path, monkeypatch):

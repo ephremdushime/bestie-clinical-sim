@@ -139,6 +139,8 @@ export default function App() {
     // Auth & Session Verification
     const [account, setAccount] = useState(null);
     const [authChecking, setAuthChecking] = useState(true);
+    const [sessionNotice, setSessionNotice] = useState('');
+    const [sessionVerifyError, setSessionVerifyError] = useState('');
     const [authModalTab] = useState(() => {
         try {
             return window.location.search.includes('register=1') ? 'register' : 'login';
@@ -426,10 +428,91 @@ export default function App() {
 
     const handleAuthenticated = async (userData) => {
         setErr('');
+        setSessionNotice('');
+        setSessionVerifyError('');
         setAccount(userData);
         const defaultView = getDefaultViewForRole(userData);
         setView(defaultView);
-        await bootstrapRoleData(userData, defaultView);
+        bootstrapRoleData(userData, defaultView);
+    };
+
+    const verifySavedSession = async () => {
+        const token = sessionStorage.getItem('bcsAccessToken') || '';
+        if (!token) {
+            sessionStorage.removeItem('bcsAccount');
+            setAccount(null);
+            setSessionVerifyError('');
+            setAuthChecking(false);
+            return;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+            const res = await fetch('/api/auth/me', {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal,
+            });
+            if (res.status === 401 || res.status === 403) {
+                let detail = 'Your session has expired or is no longer valid. Please sign in again.';
+                try {
+                    const errBody = await res.json();
+                    if (errBody?.detail) detail = errBody.detail;
+                } catch { /* keep default */ }
+                sessionStorage.removeItem('bcsAccessToken');
+                sessionStorage.removeItem('bcsAccount');
+                sessionStorage.removeItem('bcsSessionToken');
+                setAccount(null);
+                setSessionNotice(detail);
+                setSessionVerifyError('');
+                return;
+            }
+            if (!res.ok) {
+                throw Object.assign(new Error(`Server temporarily unavailable (${res.status}).`), { status: res.status });
+            }
+            const data = await res.json();
+            if (!data?.authenticated || !data?.user) {
+                sessionStorage.removeItem('bcsAccessToken');
+                sessionStorage.removeItem('bcsAccount');
+                sessionStorage.removeItem('bcsSessionToken');
+                setAccount(null);
+                setSessionNotice('Your session could not be verified. Please sign in again.');
+                return;
+            }
+            sessionStorage.setItem('bcsAccount', JSON.stringify(data.user));
+            setAccount(data.user);
+            setSessionNotice('');
+            setSessionVerifyError('');
+
+            let nextView = getDefaultViewForRole(data.user);
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const reqView = params.get('view');
+                if (reqView && isViewAllowedForRole(data.user, reqView, false)) {
+                    nextView = reqView;
+                }
+            } catch { }
+            setView(nextView);
+            setAuthChecking(false);
+            bootstrapRoleData(data.user, nextView);
+        } catch (verifyErr) {
+            // Preserve valid saved session on transient network failure, timeout, or 5xx backend error.
+            let cachedUser = null;
+            try {
+                const raw = sessionStorage.getItem('bcsAccount');
+                if (raw) cachedUser = JSON.parse(raw);
+            } catch { /* ignore invalid cache */ }
+            const reason = verifyErr?.name === 'AbortError'
+                ? 'Session verification timed out while contacting the server.'
+                : (verifyErr?.message || 'Unable to reach the server to verify your session.');
+            setSessionVerifyError(`${reason} Your saved session has been preserved.`);
+            if (cachedUser) {
+                setAccount(cachedUser);
+                setView(getDefaultViewForRole(cachedUser));
+            }
+        } finally {
+            clearTimeout(timer);
+            setAuthChecking(false);
+        }
     };
 
     useEffect(() => {
@@ -437,45 +520,7 @@ export default function App() {
         sessionStorage.removeItem('bcsPilotToken');
         sessionStorage.removeItem('bcsEducatorToken');
         sessionStorage.removeItem('bcsAdminToken');
-
-        const verify = async () => {
-            const token = sessionStorage.getItem('bcsAccessToken') || '';
-            if (!token) {
-                sessionStorage.removeItem('bcsAccount');
-                setAccount(null);
-                setAuthChecking(false);
-                return;
-            }
-            try {
-                const res = await fetch('/api/auth/me', {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                if (!res.ok) throw new Error('Session invalid');
-                const data = await res.json();
-                if (!data?.authenticated || !data?.user) throw new Error('Unauthenticated');
-                sessionStorage.setItem('bcsAccount', JSON.stringify(data.user));
-                setAccount(data.user);
-
-                let nextView = getDefaultViewForRole(data.user);
-                try {
-                    const params = new URLSearchParams(window.location.search);
-                    const reqView = params.get('view');
-                    if (reqView && isViewAllowedForRole(data.user, reqView, false)) {
-                        nextView = reqView;
-                    }
-                } catch { }
-                setView(nextView);
-                await bootstrapRoleData(data.user, nextView);
-            } catch {
-                sessionStorage.removeItem('bcsAccessToken');
-                sessionStorage.removeItem('bcsAccount');
-                sessionStorage.removeItem('bcsSessionToken');
-                setAccount(null);
-            } finally {
-                setAuthChecking(false);
-            }
-        };
-        verify();
+        verifySavedSession();
     }, []);
 
     // Exam countdown timer
@@ -1136,6 +1181,9 @@ export default function App() {
                 isOpen={true}
                 canClose={false}
                 defaultTab={authModalTab}
+                sessionNotice={sessionNotice}
+                sessionVerifyError={sessionVerifyError}
+                onRetrySession={() => { setAuthChecking(true); verifySavedSession(); }}
                 onAuthenticated={handleAuthenticated}
                 onLaunchVr={() => { window.location.href = '/?vr=1'; }}
             />
@@ -1290,6 +1338,14 @@ export default function App() {
                 </aside>
 
                 <main className="main">
+                    {sessionVerifyError && (
+                        <div className="alert error-alert" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                            <span><b>Connection notice:</b> {sessionVerifyError}</span>
+                            <button type="button" className="secondary small-btn" onClick={() => { setAuthChecking(true); verifySavedSession(); }}>
+                                Retry connection
+                            </button>
+                        </div>
+                    )}
                     {err && (
                         <div className="alert error-alert">
                             <b>Action could not be completed:</b> {err}
