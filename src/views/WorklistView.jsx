@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../utils/api';
+import { EmptyState, LoadingSkeleton, PageHeader, StatusBadge } from '../components/ui/WorkspacePrimitives';
 
 export default function WorklistView({ account, onError }) {
     const role = account?.role;
@@ -76,25 +77,26 @@ export default function WorklistView({ account, onError }) {
 
     return (
         <div className="educator-page">
-            <div className="page-title">
-                <div className="eyebrow">{heading.eyebrow}</div>
-                <h1>{heading.title}</h1>
-                <p>{heading.sub}</p>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-                <button className="secondary small-btn" onClick={loadQueue} disabled={busy}>
-                    {busy ? 'Refreshing…' : '↻ Refresh Queue'}
-                </button>
-            </div>
+            <PageHeader
+                eyebrow={heading.eyebrow}
+                title={heading.title}
+                description={heading.sub}
+                actions={(
+                    <button type="button" className="secondary small-btn" onClick={loadQueue} disabled={busy}>
+                        {busy ? 'Refreshing…' : '↻ Refresh Queue'}
+                    </button>
+                )}
+            />
 
             {isPharmacy ? (
                 <section className="panel">
                     <div className="panel-heading">
                         <div><small>INSTITUTIONAL MEDICATION ORDERS</small><h2>Prescriptions Awaiting / Completed Verification</h2></div>
-                        <span className="count-chip">{prescriptions.length} orders</span>
+                        <StatusBadge variant="neutral">{prescriptions.length} orders</StatusBadge>
                     </div>
-                    {prescriptions.length ? (
+                    {busy && !prescriptions.length ? (
+                        <LoadingSkeleton lines={4} />
+                    ) : prescriptions.length ? (
                         <div style={{ display: 'grid', gap: '12px' }}>
                             {prescriptions.map(rx => (
                                 <article className="result-card" key={rx.prescription_id}>
@@ -127,16 +129,21 @@ export default function WorklistView({ account, onError }) {
                             ))}
                         </div>
                     ) : (
-                        <div className="empty-state">No prescriptions currently queued in your institution.</div>
+                        <EmptyState
+                            title="Pharmacy verification queue is clear"
+                            description="No prescriptions are currently queued in your institution."
+                        />
                     )}
                 </section>
             ) : (
                 <section className="panel">
                     <div className="panel-heading">
                         <div><small>INSTITUTIONAL DIAGNOSTIC WORKLIST</small><h2>Ordered Studies & Specimens</h2></div>
-                        <span className="count-chip">{orders.length} items</span>
+                        <StatusBadge variant="neutral">{orders.length} items</StatusBadge>
                     </div>
-                    {orders.length ? (
+                    {busy && !orders.length ? (
+                        <LoadingSkeleton lines={4} />
+                    ) : orders.length ? (
                         <div style={{ display: 'grid', gap: '12px' }}>
                             {orders.map(o => (
                                 <article className="result-card" key={o.order_id}>
@@ -167,7 +174,10 @@ export default function WorklistView({ account, onError }) {
                             ))}
                         </div>
                     ) : (
-                        <div className="empty-state">No pending diagnostic orders in your queue yet.</div>
+                        <EmptyState
+                            title="Diagnostic worklist is clear"
+                            description="No pending diagnostic orders are queued in your institution yet."
+                        />
                     )}
                 </section>
             )}

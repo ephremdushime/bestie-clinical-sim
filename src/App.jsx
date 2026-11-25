@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import AnimatedAuthModal from './components/AnimatedAuthModal';
+import AppHeader from './components/ui/AppHeader';
+import SidebarNav from './components/ui/SidebarNav';
+import { AlertBanner } from './components/ui/WorkspacePrimitives';
 import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
 import {
     ADMIN_ROLES,
@@ -149,6 +152,7 @@ export default function App() {
         }
     });
     const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [showPasswordModal, setShowPasswordModal] = useState(false);
     const [showGovernanceModal, setShowGovernanceModal] = useState(false);
     const [currentPassword, setCurrentPassword] = useState('');
@@ -1192,158 +1196,66 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            <header className="topbar">
-                <button className="brand" onClick={() => navigateView(getDefaultViewForRole(account))}>
-                    <span className="brand-icon">B</span>
-                    <span>
-                        <b>BESTIE CLINICAL SIM</b>
-                        <small>{account.institution_name || 'Clinical Reasoning · Simulation · Assessment'}</small>
-                    </span>
-                </button>
-                <div className="top-actions" style={{ position: 'relative' }}>
-                    <span
-                        style={{
-                            padding: '5px 11px',
-                            borderRadius: '999px',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            background: roleMeta.badgeBg,
-                            color: roleMeta.badgeColor,
-                        }}
-                    >
-                        {roleMeta.label}
-                    </span>
-
-                    {vrPermitted && (
-                        <button
-                            className="vr-launch-btn small-btn"
-                            onClick={() => {
-                                const c = session?.case_id || caseId;
-                                window.location.href = c ? `/?vr=1&case=${encodeURIComponent(c)}` : '/?vr=1';
-                            }}
-                        >
-                            🥽 Launch 3D / VR Bay
-                        </button>
-                    )}
-
-                    <button
-                        className="secondary small-btn"
-                        onClick={() => setAccountMenuOpen(o => !o)}
-                        title="Account & Settings"
-                    >
-                        {account.display_name} ▾
-                    </button>
-
-                    {accountMenuOpen && (
-                        <div
-                            style={{
-                                position: 'absolute',
-                                top: '115%',
-                                right: 0,
-                                width: '260px',
-                                background: '#ffffff',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '12px',
-                                boxShadow: '0 16px 36px rgba(15,23,42,0.16)',
-                                padding: '12px',
-                                zIndex: 1000,
-                                display: 'grid',
-                                gap: '8px',
-                            }}
-                        >
-                            <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
-                                <b style={{ display: 'block', fontSize: '13px', color: '#0f172a' }}>{account.display_name}</b>
-                                <small style={{ display: 'block', color: '#64748b' }}>{account.email}</small>
-                                <small style={{ display: 'block', color: '#0369a1', fontWeight: 600, marginTop: '2px' }}>
-                                    {account.institution_name || account.institution_id}
-                                </small>
-                            </div>
-                            <button
-                                className="secondary small-btn"
-                                onClick={() => { setAccountMenuOpen(false); setShowPasswordModal(true); }}
-                            >
-                                🔑 Change Password
-                            </button>
-                            <button
-                                className="secondary small-btn"
-                                onClick={() => { setAccountMenuOpen(false); setShowGovernanceModal(true); }}
-                            >
-                                ⚖️ AI Governance & Ethics
-                            </button>
-                            <button className="secondary small-btn" onClick={signOut} style={{ color: '#b91c1c' }}>
-                                Sign Out
-                            </button>
-                        </div>
-                    )}
-                </div>
-            </header>
+            <AppHeader
+                account={account}
+                roleMeta={roleMeta}
+                vrPermitted={vrPermitted}
+                vrTargetCaseId={session?.case_id || caseId}
+                mobileNavOpen={mobileNavOpen}
+                onToggleMobileNav={() => setMobileNavOpen((o) => !o)}
+                onBrandClick={() => {
+                    setMobileNavOpen(false);
+                    navigateView(getDefaultViewForRole(account));
+                }}
+                accountMenuOpen={accountMenuOpen}
+                setAccountMenuOpen={setAccountMenuOpen}
+                onOpenPasswordModal={() => setShowPasswordModal(true)}
+                onOpenGovernanceModal={() => setShowGovernanceModal(true)}
+                onSignOut={signOut}
+            />
 
             <div className="app-body">
-                <aside className="sidebar">
-                    <div className="side-caption">{roleMeta.track.toUpperCase()} WORKSPACE</div>
-                    <nav className="side-nav">
-                        {navItems.map(([k, icon, label]) => (
-                            <button
-                                key={k}
-                                className={view === k ? 'active' : ''}
-                                onClick={() => navigateView(k)}
-                            >
-                                <span>{icon}</span>
-                                {label}
-                            </button>
-                        ))}
-                    </nav>
-
-                    <div className="side-box">
-                        <label className="field-label">Active Institutional Profile</label>
-                        <div style={{ fontSize: '13px', lineHeight: 1.4 }}>
-                            <b>{account.display_name}</b>
-                            <div style={{ color: 'var(--color-text-subtle)', marginTop: '2px' }}>{roleMeta.label}</div>
-                            <div style={{ color: '#0f766e', fontSize: '11px', marginTop: '4px', fontWeight: 600 }}>
-                                {account.institution_name || account.institution_id}
-                            </div>
-                        </div>
-
-                        {session && (
-                            <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--color-border)' }}>
-                                <small style={{ display: 'block', fontWeight: 700, color: '#0369a1' }}>ACTIVE ENCOUNTER #{session.session_id}</small>
-                                <small style={{ display: 'block', marginTop: '2px' }}>{currentCase.title}</small>
-                                {simState?.news2 && (
-                                    <small style={{ display: 'block', color: simState.news2.total >= 5 ? '#dc2626' : '#059669', fontWeight: 700, marginTop: '2px' }}>
-                                        NEWS2: {simState.news2.total} · Clock T+{simState.clock}m
-                                    </small>
-                                )}
-                                <div style={{ display: 'grid', gap: '6px', marginTop: '8px' }}>
-                                    <button className="secondary small-btn" onClick={() => setView('encounter')}>
-                                        Open Chart →
-                                    </button>
-                                    {vrPermitted && (
-                                        <button
-                                            className="vr-launch-btn small-btn"
-                                            onClick={() => { window.location.href = `/?vr=1&case=${encodeURIComponent(session.case_id)}`; }}
-                                        >
-                                            🥽 Enter 3D / VR Bay
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </aside>
+                <SidebarNav
+                    account={account}
+                    roleMeta={roleMeta}
+                    navItems={navItems}
+                    activeView={view}
+                    onNavigate={navigateView}
+                    session={session}
+                    currentCase={currentCase}
+                    simState={simState}
+                    vrPermitted={vrPermitted}
+                    onOpenEncounter={() => setView('encounter')}
+                    mobileOpen={mobileNavOpen}
+                    onCloseMobile={() => setMobileNavOpen(false)}
+                />
 
                 <main className="main">
                     {sessionVerifyError && (
-                        <div className="alert error-alert" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                            <span><b>Connection notice:</b> {sessionVerifyError}</span>
-                            <button type="button" className="secondary small-btn" onClick={() => { setAuthChecking(true); verifySavedSession(); }}>
-                                Retry connection
-                            </button>
-                        </div>
+                        <AlertBanner
+                            variant="warning"
+                            title="Connection notice"
+                            action={(
+                                <button
+                                    type="button"
+                                    className="secondary small-btn"
+                                    onClick={() => { setAuthChecking(true); verifySavedSession(); }}
+                                >
+                                    Retry connection
+                                </button>
+                            )}
+                        >
+                            {sessionVerifyError}
+                        </AlertBanner>
                     )}
                     {err && (
-                        <div className="alert error-alert">
-                            <b>Action could not be completed:</b> {err}
-                        </div>
+                        <AlertBanner
+                            variant="error"
+                            title="Action could not be completed"
+                            onDismiss={() => setErr('')}
+                        >
+                            {err}
+                        </AlertBanner>
                     )}
 
                     {/* HOME: CLINICAL CASES (Learners & Attending Physicians) */}
