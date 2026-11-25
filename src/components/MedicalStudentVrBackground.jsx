@@ -532,11 +532,15 @@ export default function MedicalStudentVrBackground({ className = '' }) {
         window.addEventListener('pointermove', onPointerMove, { passive: true });
 
         // --- ANIMATION LOOP ---
-        let animId;
         const clock = new THREE.Clock();
+        let animId = null;
+        let isDisposed = false;
+        const prefersReducedMotion = typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        const animate = () => {
-            animId = requestAnimationFrame(animate);
+        const renderFrame = () => {
+            if (isDisposed) return;
             const elapsed = clock.getElapsedTime();
 
             // 1. Smooth Head Gaze Lerp
@@ -581,25 +585,63 @@ export default function MedicalStudentVrBackground({ className = '' }) {
             renderer.render(scene, camera);
         };
 
-        animate();
+        const animate = () => {
+            if (isDisposed || document.hidden || prefersReducedMotion) return;
+            animId = requestAnimationFrame(animate);
+            renderFrame();
+        };
+
+        if (prefersReducedMotion) {
+            renderer.render(scene, camera);
+        } else {
+            animate();
+        }
+
+        const onVisibilityChange = () => {
+            if (isDisposed || prefersReducedMotion) return;
+            if (document.hidden) {
+                if (animId !== null) {
+                    cancelAnimationFrame(animId);
+                    animId = null;
+                }
+            } else if (animId === null) {
+                animate();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         // --- RESIZE HANDLER ---
         const onResize = () => {
-            if (!container) return;
+            if (!container || isDisposed) return;
             width = container.clientWidth || window.innerWidth;
             height = container.clientHeight || window.innerHeight;
             camera.aspect = width / height;
             camera.updateProjectionMatrix();
             renderer.setSize(width, height);
+            if (prefersReducedMotion) renderer.render(scene, camera);
         };
 
         window.addEventListener('resize', onResize);
 
         // --- CLEANUP ---
         return () => {
-            cancelAnimationFrame(animId);
+            isDisposed = true;
+            if (animId !== null) cancelAnimationFrame(animId);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('resize', onResize);
+            scene.traverse((obj) => {
+                if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+                    obj.geometry.dispose();
+                }
+                if (obj.material) {
+                    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    mats.forEach((m) => {
+                        if (m?.map && typeof m.map.dispose === 'function') m.map.dispose();
+                        if (typeof m?.dispose === 'function') m.dispose();
+                    });
+                }
+            });
             if (renderer.domElement && renderer.domElement.parentNode) {
                 renderer.domElement.parentNode.removeChild(renderer.domElement);
             }

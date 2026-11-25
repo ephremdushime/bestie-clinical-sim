@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import AnimatedAuthModal from './components/AnimatedAuthModal';
-import { apiRequest } from './utils/api';
+import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
 import {
     ADMIN_ROLES,
     BEDSIDE_STAFF_ROLES,
@@ -436,7 +436,7 @@ export default function App() {
         bootstrapRoleData(userData, defaultView);
     };
 
-    const verifySavedSession = async () => {
+    const verifySavedSession = async (externalSignal = undefined) => {
         const token = sessionStorage.getItem('bcsAccessToken') || '';
         if (!token) {
             sessionStorage.removeItem('bcsAccount');
@@ -445,31 +445,12 @@ export default function App() {
             setAuthChecking(false);
             return;
         }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 10000);
         try {
-            const res = await fetch('/api/auth/me', {
-                headers: { Authorization: `Bearer ${token}` },
-                signal: controller.signal,
+            const { data } = await apiRequestWithMeta('/auth/me', {
+                timeoutMs: 10_000,
+                retries: 0,
+                signal: externalSignal,
             });
-            if (res.status === 401 || res.status === 403) {
-                let detail = 'Your session has expired or is no longer valid. Please sign in again.';
-                try {
-                    const errBody = await res.json();
-                    if (errBody?.detail) detail = errBody.detail;
-                } catch { /* keep default */ }
-                sessionStorage.removeItem('bcsAccessToken');
-                sessionStorage.removeItem('bcsAccount');
-                sessionStorage.removeItem('bcsSessionToken');
-                setAccount(null);
-                setSessionNotice(detail);
-                setSessionVerifyError('');
-                return;
-            }
-            if (!res.ok) {
-                throw Object.assign(new Error(`Server temporarily unavailable (${res.status}).`), { status: res.status });
-            }
-            const data = await res.json();
             if (!data?.authenticated || !data?.user) {
                 sessionStorage.removeItem('bcsAccessToken');
                 sessionStorage.removeItem('bcsAccount');
@@ -495,23 +476,34 @@ export default function App() {
             setAuthChecking(false);
             bootstrapRoleData(data.user, nextView);
         } catch (verifyErr) {
+            if (verifyErr instanceof ApiError && verifyErr.code === 'ABORTED') {
+                return;
+            }
+            if (verifyErr instanceof ApiError && (verifyErr.status === 401 || verifyErr.status === 403)) {
+                sessionStorage.removeItem('bcsAccessToken');
+                sessionStorage.removeItem('bcsAccount');
+                sessionStorage.removeItem('bcsSessionToken');
+                setAccount(null);
+                setSessionNotice(verifyErr.message || 'Your session has expired or is no longer valid. Please sign in again.');
+                setSessionVerifyError('');
+                return;
+            }
             // Preserve valid saved session on transient network failure, timeout, or 5xx backend error.
             let cachedUser = null;
             try {
                 const raw = sessionStorage.getItem('bcsAccount');
                 if (raw) cachedUser = JSON.parse(raw);
             } catch { /* ignore invalid cache */ }
-            const reason = verifyErr?.name === 'AbortError'
-                ? 'Session verification timed out while contacting the server.'
-                : (verifyErr?.message || 'Unable to reach the server to verify your session.');
+            const reason = verifyErr?.message || 'Unable to reach the server to verify your session.';
             setSessionVerifyError(`${reason} Your saved session has been preserved.`);
             if (cachedUser) {
                 setAccount(cachedUser);
                 setView(getDefaultViewForRole(cachedUser));
             }
         } finally {
-            clearTimeout(timer);
-            setAuthChecking(false);
+            if (!externalSignal?.aborted) {
+                setAuthChecking(false);
+            }
         }
     };
 
@@ -520,7 +512,9 @@ export default function App() {
         sessionStorage.removeItem('bcsPilotToken');
         sessionStorage.removeItem('bcsEducatorToken');
         sessionStorage.removeItem('bcsAdminToken');
-        verifySavedSession();
+        const controller = new AbortController();
+        verifySavedSession(controller.signal);
+        return () => controller.abort();
     }, []);
 
     // Exam countdown timer
@@ -1165,11 +1159,11 @@ export default function App() {
     // Unauthenticated Auth-First Portal
     if (authChecking) {
         return (
-            <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#07111a', color: '#e2e8f0', fontFamily: 'Inter, system-ui, sans-serif' }}>
-                <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '28px', marginBottom: '10px' }}>🩺</div>
-                    <b style={{ display: 'block', fontSize: '16px', marginBottom: '4px' }}>BESTIE CLINICAL SIM</b>
-                    <small style={{ color: '#94a3b8' }}>Verifying institutional clinical session…</small>
+            <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f7fa', color: '#10253d', fontFamily: 'Inter, system-ui, sans-serif', padding: '24px' }}>
+                <div style={{ textAlign: 'center', background: '#ffffff', border: '1px solid #d8e2ec', borderRadius: '14px', padding: '28px 32px', boxShadow: '0 8px 24px rgba(16, 37, 61, 0.06)' }}>
+                    <div style={{ width: '44px', height: '44px', margin: '0 auto 12px', borderRadius: '10px', background: '#147d85', color: '#ffffff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: '20px' }} aria-hidden="true">B</div>
+                    <b style={{ display: 'block', fontSize: '16px', marginBottom: '4px', letterSpacing: '0.02em' }}>BESTIE CLINICAL SIM</b>
+                    <small style={{ color: '#486581' }}>Verifying institutional clinical session…</small>
                 </div>
             </div>
         );

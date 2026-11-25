@@ -180,6 +180,7 @@ test('browser account sign-in uses bearer identity for protected workflows', asy
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
+        authenticated: true,
         access_token: 'individual-account-token',
         token_type: 'bearer',
         expires_in: 28800,
@@ -210,7 +211,7 @@ test('browser account sign-in uses bearer identity for protected workflows', asy
   await page.goto('/');
   await page.fill('#login-email', 'learner@example.test');
   await page.fill('#login-password', 'test-password-long');
-  await page.getByRole('button', { name: /Sign In to Role Workspace/i }).click();
+  await page.getByRole('button', { name: /Sign In to Workspace/i }).click();
   await expect(page.getByRole('button', { name: /Learner One/i })).toBeVisible();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.getByRole('button', { name: /Enter consultation room/ }).click();
