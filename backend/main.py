@@ -1,9 +1,11 @@
 """Bestie Clinical Sim v1.3.0 - educational simulation API. Fictional cases only."""
 from __future__ import annotations
 import json, os, sqlite3, secrets, hmac, hashlib, time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone
 import simulation
+from core.observability import METRICS, RequestObservabilityMiddleware, emit_structured_event
 from generator import compiler
 from typing import Any
 import httpx
@@ -32,8 +34,20 @@ LLM_BASE=os.getenv('LLM_BASE_URL','').rstrip('/'); LLM_KEY=os.getenv('LLM_API_KE
 def llm_configured() -> bool:
  values=(LLM_BASE,LLM_KEY,LLM_MODEL)
  return all(v.strip() and 'replace_with' not in v.lower() and 'your_model_name' not in v.lower() for v in values)
-app=FastAPI(title='Bestie Clinical Sim API',version='1.3.0')
-app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PATCH','DELETE','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token'])
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+ validate_production_configuration()
+ # The runtime database may be configured independently in tests and deployments.
+ # Ensure every known case has a durable initial snapshot in that active database.
+ init_db()
+ ensure_version_snapshots()
+ emit_structured_event('api_startup_complete', environment=APP_ENV, cases_loaded=len(CASES))
+ yield
+ emit_structured_event('api_shutdown', environment=APP_ENV)
+
+app=FastAPI(title='Bestie Clinical Sim API',version='1.3.0',lifespan=lifespan)
+app.add_middleware(RequestObservabilityMiddleware)
+app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PATCH','DELETE','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token','X-Request-ID'],expose_headers=['X-Request-ID'])
 
 # Provisioned identity sessions guard protected production routes; development retains legacy demo compatibility.
 from auth_routes import router as auth_router
@@ -54,21 +68,13 @@ def validate_production_configuration() -> None:
  if any(('localhost' in x or '127.0.0.1' in x) for x in origins): errors.append('Production CORS_ORIGINS must not contain localhost origins.')
  if errors: raise RuntimeError('Unsafe production configuration: '+' '.join(errors))
 
-@app.on_event('startup')
-def _production_startup_guard():
- validate_production_configuration()
- # The runtime database may be configured independently in tests and deployments.
- # Ensure every known case has a durable initial snapshot in that active database.
- init_db()
- ensure_version_snapshots()
-
 import case_lifecycle
 CASES=case_lifecycle.load_builtin_cases()
 
 # Keep patient dialogue facts and investigation results server-side. Public list excludes diagnosis/facts.
 
 def conn():
- c=sqlite3.connect(DB_PATH,timeout=20); c.row_factory=sqlite3.Row; return c
+ c=sqlite3.connect(DB_PATH,timeout=20); c.row_factory=sqlite3.Row; c.execute('PRAGMA busy_timeout = 10000'); return c
 
 RUBRIC_VERSION='heuristic-1.0.0'
 def canonical_json(value:dict) -> str:
@@ -352,7 +358,34 @@ class GenerateScenarioRequest(BaseModel):
  auto_approve: bool = Field(default=False)
 
 @app.get('/api/health')
-def health(): return {'status':'ok','version':'2.0.0','cases':len(CASES),'llm_configured':llm_configured(),'database':'sqlite','environment':APP_ENV,'auth_required':True,'xr':'WebXR compatibility is checked in browser; device support varies'}
+def health():
+ db_ok = False
+ db_latency_ms = None
+ started = time.perf_counter()
+ c = None
+ try:
+  c = conn()
+  c.execute('SELECT 1').fetchone()
+  db_ok = True
+  db_latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+ except Exception:
+  db_ok = False
+ finally:
+  if c is not None:
+   c.close()
+ return {
+  'status': 'ok' if db_ok else 'degraded',
+  'version': '2.0.0',
+  'cases': len(CASES),
+  'llm_configured': llm_configured(),
+  'database': 'sqlite',
+  'database_ok': db_ok,
+  'database_latency_ms': db_latency_ms,
+  'environment': APP_ENV,
+  'auth_required': True,
+  'observability': 'structured_json',
+  'xr': 'WebXR compatibility is checked in browser; device support varies',
+ }
 STT_BASE=os.getenv('STT_BASE_URL','').rstrip('/'); STT_KEY=os.getenv('STT_API_KEY',''); STT_MODEL=os.getenv('STT_MODEL','')
 def stt_configured() -> bool:
  return all(v.strip() and 'replace_with' not in v.lower() for v in (STT_BASE,STT_KEY,STT_MODEL))

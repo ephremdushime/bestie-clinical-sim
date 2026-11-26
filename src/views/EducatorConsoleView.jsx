@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { apiRequest } from '../utils/api';
-import CaseFactoryWorkspace from '../components/CaseFactoryWorkspace';
-import { AlertBanner, EmptyState, PageHeader, StatusBadge } from '../components/ui/WorkspacePrimitives';
+import { AlertBanner, EmptyState, LoadingSkeleton, PageHeader, StatusBadge } from '../components/ui/WorkspacePrimitives';
+
+const CaseFactoryWorkspace = lazy(() => import('../components/CaseFactoryWorkspace'));
 
 export default function EducatorConsoleView({
     account,
@@ -504,7 +505,9 @@ export default function EducatorConsoleView({
 
             {/* TAB 4B: CASE FACTORY 2.0 WORKSPACE */}
             {educatorTab === 'case_factory' && (
-                <CaseFactoryWorkspace account={account} onError={onError} />
+                <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={5} /></div>}>
+                    <CaseFactoryWorkspace account={account} onError={onError} />
+                </Suspense>
             )}
 
             {/* TAB 5: CASE AUTHORING */}

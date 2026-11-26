@@ -1187,26 +1187,41 @@ export default function VRApp() {
       el.appendChild(dummyCanvas);
       return;
     }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const gl = renderer.getContext?.();
+    const debugInfo = gl?.getExtension?.('WEBGL_debug_renderer_info');
+    const rendererInfoStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '') : '';
+    const isSoftwareWebGL = /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(rendererInfoStr);
+    const prefersReducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const lowOverheadMode = isSoftwareWebGL || prefersReducedMotion;
+
+    renderer.setPixelRatio(lowOverheadMode ? 1 : Math.min(devicePixelRatio, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.xr.enabled = true;
     renderer.xr.setFoveation?.(1);
 
-    // Photorealistic PBR Tone Mapping & Soft Directional Shadow Mapping
+    // Photorealistic PBR Tone Mapping & Soft Directional Shadow Mapping on hardware GPUs
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = !lowOverheadMode;
+    if (!lowOverheadMode) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
 
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0c1421);
 
-    // Image-Based Lighting (IBL) via RoomEnvironment for realistic vinyl, chrome, and skin specular reflections
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    pmremGenerator.compileEquirectangularShader();
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Image-Based Lighting (IBL) via RoomEnvironment on hardware GPUs; skipped on software WebGL
+    // renderers (e.g. SwiftShader/headless CI) so PBR shader precomputation never freezes the UI thread.
+    let pmremGenerator = null;
+    let envRenderTarget = null;
+    if (!lowOverheadMode) {
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremGenerator.compileEquirectangularShader();
+      envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = envRenderTarget.texture;
+    }
 
     const rig = new THREE.Group();
     scene.add(rig);
@@ -1565,7 +1580,16 @@ export default function VRApp() {
     };
 
     const clock = new THREE.Clock();
+    let lastLowOverheadRenderMs = 0;
     renderer.setAnimationLoop(() => {
+      if (!renderer.xr.isPresenting) {
+        if (document.hidden) return;
+        if (lowOverheadMode) {
+          const nowMs = performance.now();
+          if (lastLowOverheadRenderMs && nowMs - lastLowOverheadRenderMs < 250) return;
+          lastLowOverheadRenderMs = nowMs;
+        }
+      }
       const delta = Math.min(clock.getDelta(), 0.1);
       const t = clock.getElapsedTime();
       if (!renderer.xr.isPresenting) {
@@ -1666,8 +1690,21 @@ export default function VRApp() {
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       renderer.domElement.removeEventListener('click', onClick);
       removeEventListener('resize', onResize);
+      scene.traverse((obj) => {
+        if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (mat && typeof mat.dispose === 'function') mat.dispose();
+          }
+        }
+      });
+      if (envRenderTarget) envRenderTarget.dispose();
+      if (pmremGenerator) pmremGenerator.dispose();
+      scene.environment = null;
       renderer.dispose();
-      pmremGenerator.dispose();
       if (renderer.domElement.parentNode === el) {
         el.removeChild(renderer.domElement);
       }

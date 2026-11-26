@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import AnimatedAuthModal from './components/AnimatedAuthModal';
 import AppHeader from './components/ui/AppHeader';
 import SidebarNav from './components/ui/SidebarNav';
 import StudentDashboardPanel from './components/student/StudentDashboardPanel';
-import HospitalWorkspaceView from './components/hospital/HospitalWorkspaceView';
-import { AlertBanner } from './components/ui/WorkspacePrimitives';
+import { AlertBanner, LoadingSkeleton } from './components/ui/WorkspacePrimitives';
 import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
 import {
     ADMIN_ROLES,
@@ -19,10 +18,12 @@ import {
     hasPermission,
     isViewAllowedForRole,
 } from './config/roles';
-import EncounterView from './views/EncounterView';
-import EducatorConsoleView from './views/EducatorConsoleView';
-import AdminConsoleView from './views/AdminConsoleView';
-import WorklistView from './views/WorklistView';
+
+const HospitalWorkspaceView = lazy(() => import('./components/hospital/HospitalWorkspaceView'));
+const EncounterView = lazy(() => import('./views/EncounterView'));
+const EducatorConsoleView = lazy(() => import('./views/EducatorConsoleView'));
+const AdminConsoleView = lazy(() => import('./views/AdminConsoleView'));
+const WorklistView = lazy(() => import('./views/WorklistView'));
 
 const catalog = [
     { id: 'malaria-001', title: 'Fever and chills', specialty: 'Internal medicine', patient: 'Adult woman', visual: '🧑🏽‍⚕️', description: 'Fever, headache and myalgia; evaluate infectious causes.' },
@@ -1524,39 +1525,44 @@ export default function App() {
 
                     {/* HOSPITAL CENSUS & BEDS */}
                     {view === 'hospital' && isViewAllowedForRole(account, 'hospital', Boolean(session)) && (
-                        <HospitalWorkspaceView
-                            account={account}
-                            hospitalOverviewData={hospitalOverviewData}
-                            cases={cases}
-                            canStartSession={canStartSession}
-                            canRegisterPatient={canRegisterPatient}
-                            busy={busy}
-                            onRefresh={() => loadHospitalOverview(false)}
-                            onReceivePatient={(targetCaseId) => { setCaseId(targetCaseId); start('practice', targetCaseId); }}
-                            regName={regName}
-                            setRegName={setRegName}
-                            regAge={regAge}
-                            setRegAge={setRegAge}
-                            regSex={regSex}
-                            setRegSex={setRegSex}
-                            regCaseId={regCaseId}
-                            setRegCaseId={setRegCaseId}
-                            regPriority={regPriority}
-                            setRegPriority={setRegPriority}
-                            regComplaint={regComplaint}
-                            setRegComplaint={setRegComplaint}
-                            onRegisterPatient={registerNewPatient}
-                        />
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={5} /></div>}>
+                            <HospitalWorkspaceView
+                                account={account}
+                                hospitalOverviewData={hospitalOverviewData}
+                                cases={cases}
+                                canStartSession={canStartSession}
+                                canRegisterPatient={canRegisterPatient}
+                                busy={busy}
+                                onRefresh={() => loadHospitalOverview(false)}
+                                onReceivePatient={(targetCaseId) => { setCaseId(targetCaseId); start('practice', targetCaseId); }}
+                                regName={regName}
+                                setRegName={setRegName}
+                                regAge={regAge}
+                                setRegAge={setRegAge}
+                                regSex={regSex}
+                                setRegSex={setRegSex}
+                                regCaseId={regCaseId}
+                                setRegCaseId={setRegCaseId}
+                                regPriority={regPriority}
+                                setRegPriority={setRegPriority}
+                                regComplaint={regComplaint}
+                                setRegComplaint={setRegComplaint}
+                                onRegisterPatient={registerNewPatient}
+                            />
+                        </Suspense>
                     )}
 
                     {/* SPECIALIST QUEUE WORKLIST (Pharmacist, Lab Scientist, Radiologist) */}
                     {view === 'worklist' && SPECIALIST_QUEUE_ROLES.has(account.role) && (
-                        <WorklistView account={account} onError={setErr} />
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={5} /></div>}>
+                            <WorklistView account={account} onError={setErr} />
+                        </Suspense>
                     )}
 
                     {/* TABBED CLINICAL ENCOUNTER VIEW (Learners & Bedside Clinical Staff) */}
                     {view === 'encounter' && session && (
-                        <EncounterView
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <EncounterView
                             account={account}
                             session={session}
                             currentCase={currentCase}
@@ -1644,6 +1650,7 @@ export default function App() {
                             finish={finish}
                             busy={busy}
                         />
+                        </Suspense>
                     )}
 
                     {/* REPORT & OSCE REPORT */}
@@ -1884,7 +1891,8 @@ export default function App() {
 
                     {/* EDUCATOR CONSOLE (Strict Academic Faculty Roles Only) */}
                     {view === 'educator' && EDUCATOR_ROLES.has(account.role) && (
-                        <EducatorConsoleView
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <EducatorConsoleView
                             account={account}
                             educatorTab={educatorTab}
                             setEducatorTab={setEducatorTab}
@@ -1934,31 +1942,34 @@ export default function App() {
                             sessions={sessions}
                             onError={setErr}
                         />
+                        </Suspense>
                     )}
 
                     {/* INSTITUTION / HOSPITAL / PLATFORM ADMIN CONSOLE */}
                     {view === 'admin' && ADMIN_ROLES.has(account.role) && (
-                        <AdminConsoleView
-                            account={account}
-                            auditLogs={auditLogs}
-                            auditTotal={auditTotal}
-                            auditDept={auditDept}
-                            setAuditDept={setAuditDept}
-                            auditOutcome={auditOutcome}
-                            setAuditOutcome={setAuditOutcome}
-                            chainStatus={chainStatus}
-                            auditBusy={auditBusy}
-                            loadAuditLogs={loadAuditLogs}
-                            institutions={institutions}
-                            tenantBusy={tenantBusy}
-                            loadInstitutions={loadInstitutions}
-                            selectedTenantUsage={selectedTenantUsage}
-                            setSelectedTenantUsage={setSelectedTenantUsage}
-                            inspectTenantUsage={inspectTenantUsage}
-                            toggleTenantSuspension={toggleTenantSuspension}
-                            onOpenScimModal={(instId) => { setScimModalTenantId(instId); setScimGeneratedToken(null); }}
-                            onError={setErr}
-                        />
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <AdminConsoleView
+                                account={account}
+                                auditLogs={auditLogs}
+                                auditTotal={auditTotal}
+                                auditDept={auditDept}
+                                setAuditDept={setAuditDept}
+                                auditOutcome={auditOutcome}
+                                setAuditOutcome={setAuditOutcome}
+                                chainStatus={chainStatus}
+                                auditBusy={auditBusy}
+                                loadAuditLogs={loadAuditLogs}
+                                institutions={institutions}
+                                tenantBusy={tenantBusy}
+                                loadInstitutions={loadInstitutions}
+                                selectedTenantUsage={selectedTenantUsage}
+                                setSelectedTenantUsage={setSelectedTenantUsage}
+                                inspectTenantUsage={inspectTenantUsage}
+                                toggleTenantSuspension={toggleTenantSuspension}
+                                onOpenScimModal={(instId) => { setScimModalTenantId(instId); setScimGeneratedToken(null); }}
+                                onError={setErr}
+                            />
+                        </Suspense>
                     )}
                 </main>
             </div>
