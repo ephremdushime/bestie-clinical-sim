@@ -397,7 +397,44 @@ def cases(request: Request):
    available=[item for item in available if not case_lifecycle.is_case_retired(c,item['id'],actor.get('institution_id'))]
  finally:
   c.close()
- return {'cases':[{'id':item['id'],'title':item['title'],'specialty':item['specialty'],'level':item.get('level','Clinical-year student'),'version':item.get('version','1.0.0'),'appearance':item.get('appearance','Fictional patient'),'age':item.get('age',''),'sex':item.get('sex',''),'phenotype':item.get('phenotype',''),'generated':item['id'].startswith('generated-') or item['id'].startswith('gen-')} for item in available]}
+ try:
+  import osce_engine as _osce_catalog_mod
+  osce_case_ids={str(st.get('case_id')) for st in _osce_catalog_mod.OSCE_STATIONS_CATALOGUE.values()}
+ except Exception:
+  osce_case_ids=set()
+
+ def _public_case_summary(item: dict) -> dict:
+  cid=item['id']
+  specialty=str(item.get('specialty') or 'General Medicine')
+  level=str(item.get('level') or 'Clinical-year student')
+  high_acuity=any(tok in cid for tok in ('severe','trauma','burn','stemi','dka','pph','sepsis'))
+  objectives=item.get('learning_objectives')
+  if not isinstance(objectives,list) or not objectives:
+   objectives=[
+    'Conduct focused history-taking and ABCDE bedside assessment',
+    'Formulate prioritized differentials and justify targeted investigations',
+    'Execute safe initial management, reassessment, and structured SBAR handover',
+   ]
+  modes=['practice','osce'] if cid in osce_case_ids else ['practice']
+  return {
+   'id':cid,
+   'title':item['title'],
+   'specialty':specialty,
+   'level':level,
+   'difficulty':'High Acuity' if high_acuity else 'Core Clinical',
+   'estimated_duration_minutes':20 if high_acuity else 15,
+   'available_modes':modes,
+   'learning_objectives':[str(x) for x in objectives[:4]],
+   'is_flagship_programme':cid=='respiratory-severe-001',
+   'version':item.get('version','1.0.0'),
+   'appearance':item.get('appearance','Fictional patient'),
+   'age':item.get('age',''),
+   'sex':item.get('sex',''),
+   'phenotype':item.get('phenotype',''),
+   'generated':cid.startswith('generated-') or cid.startswith('gen-'),
+  }
+
+ return {'cases':[_public_case_summary(item) for item in available]}
 @app.post('/api/sessions')
 def create_session(body:StartSession,request:Request):
  identity=require_permissions(request,'session:create')

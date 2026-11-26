@@ -105,6 +105,60 @@ export default function EncounterView({
         ['handover_submit', '📋 SBAR & Plan Submission'],
     ];
 
+    const doneInterventions = Array.isArray(simState?.interventions)
+        ? simState.interventions
+        : Array.isArray(simState?.done)
+            ? simState.done
+            : Object.keys(simState?.done || {});
+    const hasStudentHistory = messages.some((m) => m.role === 'student');
+    const hasInterventions = Boolean(
+        doneInterventions.length > 0
+        || String(simState?.status || '').includes('improv')
+        || prescriptions.length > 0
+        || management.length > 0
+    );
+    const isHighAcuity = Boolean(
+        (simState?.news2?.total ?? 0) >= 5
+        || session.case_id === 'respiratory-severe-001'
+        || String(simState?.status || '').includes('critical')
+        || String(simState?.status || '').includes('deteriorat')
+    );
+
+    const encounterSteps = [
+        { id: 'overview', num: 1, label: 'Overview & Vitals', tab: 'interview', required: true, completed: Boolean(vitals || examFindings.length > 0) },
+        { id: 'history', num: 2, label: 'History', tab: 'interview', required: true, completed: hasStudentHistory },
+        { id: 'exam', num: 3, label: 'Physical Exam', tab: 'interview', required: true, completed: examFindings.length > 0 },
+        { id: 'reasoning', num: 4, label: 'Differential', tab: 'handover_submit', required: true, completed: Boolean(differential.trim() || diagnosis.trim()) },
+        { id: 'investigations', num: 5, label: 'Investigations', tab: canOrderTests ? 'diagnostics' : 'interview', required: canOrderTests, completed: results.length > 0 },
+        { id: 'management', num: 6, label: 'Management', tab: 'medications', required: true, completed: hasInterventions },
+        { id: 'handover', num: 7, label: 'Referral & SBAR', tab: 'handover_submit', required: isHighAcuity, completed: handoverHistory.length > 0 },
+        { id: 'reflection', num: 8, label: 'Reflection', tab: 'handover_submit', required: true, completed: Boolean(reflection.trim()) },
+    ];
+    const completedRequiredCount = encounterSteps.filter((s) => s.required && s.completed).length;
+    const totalRequiredCount = encounterSteps.filter((s) => s.required).length;
+
+    const safetyAlerts = [];
+    if (simState?.vitals?.spo2 !== undefined && Number(simState.vitals.spo2) < 90 && !doneInterventions.includes('oxygen')) {
+        safetyAlerts.push(`Uncorrected hypoxaemia (SpO₂ ${simState.vitals.spo2}%) — initiate supplemental oxygen immediately.`);
+    }
+    if (
+        (simState?.news2?.total ?? 0) >= 7
+        && !doneInterventions.includes('escalate')
+        && simState?.termination_condition?.outcome !== 'stabilized_ready_for_disposition'
+    ) {
+        safetyAlerts.push(`High NEWS2 acuity (${simState.news2.total}) — urgent senior clinician escalation indicated.`);
+    }
+    (simState?.adverse_events || []).forEach((ev) => {
+        if (ev?.message) safetyAlerts.push(ev.message);
+    });
+    const blockedRx = prescriptions.filter((rx) => rx.status === 'blocked_contraindicated');
+    if (blockedRx.length > 0) {
+        safetyAlerts.push(`Medication safety alert: ${blockedRx.map((r) => r.medication_name).join(', ')} blocked due to clinical contraindication / allergy.`);
+    }
+    if (workflowState?.safety_gates?.discharge_block_reason) {
+        safetyAlerts.push(workflowState.safety_gates.discharge_block_reason);
+    }
+
     return (
         <>
             {osceTimeLeft !== null && (
@@ -171,6 +225,49 @@ export default function EncounterView({
                     <p style={{ margin: '8px 0 0', fontSize: '13px', lineHeight: 1.5 }}>{activeOsceStation.candidate_instructions}</p>
                 </details>
             )}
+
+            <section className="encounter-journey-panel" aria-label="Structured 8-stage clinical encounter progression">
+                <div className="encounter-journey-head">
+                    <div>
+                        <small className="student-dash-kicker">STRUCTURED ENCOUNTER PROGRESSION</small>
+                        <b>{completedRequiredCount} of {totalRequiredCount} required clinical steps completed</b>
+                    </div>
+                    <div className="encounter-journey-legend">
+                        <span className="ui-badge ui-badge--success">✓ Completed</span>
+                        <span className="ui-badge ui-badge--info">Required</span>
+                        <span className="ui-badge ui-badge--neutral">Optional</span>
+                    </div>
+                </div>
+                <div className="encounter-journey-steps">
+                    {encounterSteps.map((step) => {
+                        const isTabActive = chartTab === step.tab && !step.completed;
+                        return (
+                            <button
+                                key={step.id}
+                                type="button"
+                                className={`journey-step-btn ${step.completed ? 'completed' : isTabActive ? 'active' : ''}`}
+                                onClick={() => setChartTab(step.tab)}
+                            >
+                                <span className="journey-step-num" aria-hidden="true">
+                                    {step.completed ? '✓' : step.num}
+                                </span>
+                                <span className="journey-step-meta">
+                                    <span className="journey-step-label">{step.label}</span>
+                                    <span className="journey-step-req">{step.required ? 'Required' : 'Optional'}</span>
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+                {safetyAlerts.length > 0 && (
+                    <div className="journey-safety-banner" role="alert">
+                        <b>Critical Safety Attention Required:</b>
+                        <ul>
+                            {safetyAlerts.map((msg, idx) => <li key={idx}>{msg}</li>)}
+                        </ul>
+                    </div>
+                )}
+            </section>
 
             <div className="sub-nav-tabs" role="tablist">
                 {tabs.map(([id, label]) => (
@@ -262,7 +359,7 @@ export default function EncounterView({
                     {chartTab === 'diagnostics' && canOrderTests && (
                         <>
                             <div className="panel-heading compact"><div><small>DIAGNOSTIC WORKUP</small><h3>Order Investigation</h3></div><span>🔬</span></div>
-                            <p className="helper">Every investigation order requires a clinical indication answering a diagnostic question.</p>
+                            <p className="helper">Every investigation order requires a clinical indication answering a diagnostic question. All returned lab and imaging findings are simulated educational data.</p>
                             <label className="field-label">Investigation</label>
                             <select value={investigation} onChange={e => setInvestigation(e.target.value)}>
                                 {tests.map(([id, t]) => <option value={id} key={id}>{t}</option>)}

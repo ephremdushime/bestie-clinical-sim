@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import AnimatedAuthModal from './components/AnimatedAuthModal';
 import AppHeader from './components/ui/AppHeader';
 import SidebarNav from './components/ui/SidebarNav';
+import StudentDashboardPanel from './components/student/StudentDashboardPanel';
 import { AlertBanner } from './components/ui/WorkspacePrimitives';
 import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
 import {
@@ -427,6 +428,7 @@ export default function App() {
         } else if (LEARNER_ROLES.has(role)) {
             if (targetView === 'osce') await loadOsceStations(true);
             else if (targetView === 'portfolio') await loadStudentPortfolio(true);
+            else loadStudentPortfolio(false);
         }
     };
 
@@ -1294,6 +1296,26 @@ export default function App() {
                                 </div>
                             </div>
 
+                            {LEARNER_ROLES.has(account.role) && (
+                                <StudentDashboardPanel
+                                    account={account}
+                                    cases={cases}
+                                    session={session}
+                                    currentCase={currentCase}
+                                    studentPortfolioData={studentPortfolioData}
+                                    portfolioData={portfolioData}
+                                    onResumeEncounter={() => setView('encounter')}
+                                    onStartRecommended={(recommendedId) => {
+                                        setCaseId(recommendedId);
+                                        setMode('practice');
+                                        setView('practice-setup');
+                                    }}
+                                    onOpenOsce={() => loadOsceStations(true)}
+                                    onOpenPortfolio={() => loadStudentPortfolio(true)}
+                                    onJoinExam={() => navigateView('exam')}
+                                />
+                            )}
+
                             <div className="section-head">
                                 <div>
                                     <div className="eyebrow">CURATED CASE LIBRARY</div>
@@ -1304,32 +1326,65 @@ export default function App() {
                             </div>
 
                             <div className="case-grid">
-                                {cases.map(c => (
-                                    <article className={`case-card ${caseId === c.id ? 'chosen' : ''}`} key={c.id} onClick={() => setCaseId(c.id)}>
-                                        <div className="case-card-top">
-                                            <span className="case-emoji">{c.visual || '🩺'}</span>
-                                            <span className="case-status">
-                                                {c.reviewed_status === 'draft' ? 'DRAFT · REVIEW PENDING' : (c.specialty || 'CLINICAL SCENARIO').toUpperCase()}
-                                            </span>
-                                        </div>
-                                        <h3>{c.title}</h3>
-                                        <p>{c.description || c.specialty}</p>
-                                        <div className="case-meta"><span>{c.specialty}</span><span>{c.patient || 'Simulated patient'}</span></div>
-                                        {canStartSession && (
-                                            <button
-                                                className="text-action"
-                                                onClick={e => {
-                                                    e.stopPropagation();
-                                                    setCaseId(c.id);
-                                                    setMode('practice');
-                                                    setView('practice-setup');
-                                                }}
-                                            >
-                                                Practise this case <span>→</span>
-                                            </button>
-                                        )}
-                                    </article>
-                                ))}
+                                {cases.map(c => {
+                                    const completedCaseIds = new Set([
+                                        ...(portfolioData?.recent_sessions || []).map(s => s.case_id),
+                                        ...(studentPortfolioData?.recent_evaluations || []).map(ev => ev.case_id).filter(Boolean),
+                                    ]);
+                                    const isActiveCase = session?.case_id === c.id;
+                                    const isCompleted = completedCaseIds.has(c.id);
+                                    const durationMins = c.estimated_duration_minutes || (c.id.includes('severe') || c.id.includes('trauma') ? 20 : 15);
+                                    const difficultyLabel = c.difficulty || (c.id.includes('severe') || c.id.includes('trauma') ? 'High Acuity' : 'Core Clinical');
+                                    const modesLabel = Array.isArray(c.available_modes) && c.available_modes.includes('osce')
+                                        ? 'Practice · OSCE'
+                                        : 'Practice';
+                                    const firstObjective = Array.isArray(c.learning_objectives) && c.learning_objectives.length
+                                        ? c.learning_objectives[0]
+                                        : null;
+                                    return (
+                                        <article className={`case-card ${caseId === c.id ? 'chosen' : ''}`} key={c.id} onClick={() => setCaseId(c.id)}>
+                                            <div className="case-card-top">
+                                                <span className="case-emoji">{c.visual || '🩺'}</span>
+                                                <span className="case-status">
+                                                    {c.reviewed_status === 'draft' ? 'DRAFT · REVIEW PENDING' : (c.specialty || 'CLINICAL SCENARIO').toUpperCase()}
+                                                </span>
+                                            </div>
+                                            <h3>{c.title}</h3>
+                                            <p>{c.description || c.specialty}</p>
+                                            <div className="case-badges-row">
+                                                <span className={`ui-badge ${difficultyLabel === 'High Acuity' ? 'ui-badge--warning' : 'ui-badge--info'}`}>
+                                                    {difficultyLabel}
+                                                </span>
+                                                <span className="ui-badge ui-badge--neutral">~{durationMins} min</span>
+                                                <span className="ui-badge ui-badge--neutral">{modesLabel}</span>
+                                                {isActiveCase ? (
+                                                    <span className="ui-badge ui-badge--warning">In Progress</span>
+                                                ) : isCompleted ? (
+                                                    <span className="ui-badge ui-badge--success">Completed</span>
+                                                ) : null}
+                                            </div>
+                                            {firstObjective && (
+                                                <div className="case-objective-note">
+                                                    <b>Objective:</b> {firstObjective}
+                                                </div>
+                                            )}
+                                            <div className="case-meta"><span>{c.specialty}</span><span>{c.patient || 'Simulated patient'}</span></div>
+                                            {canStartSession && (
+                                                <button
+                                                    className="text-action"
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        setCaseId(c.id);
+                                                        setMode('practice');
+                                                        setView('practice-setup');
+                                                    }}
+                                                >
+                                                    Practise this case <span>→</span>
+                                                </button>
+                                            )}
+                                        </article>
+                                    );
+                                })}
                             </div>
 
                             <div className="feature-strip">
