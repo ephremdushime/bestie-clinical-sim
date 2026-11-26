@@ -3,6 +3,7 @@ import AnimatedAuthModal from './components/AnimatedAuthModal';
 import AppHeader from './components/ui/AppHeader';
 import SidebarNav from './components/ui/SidebarNav';
 import StudentDashboardPanel from './components/student/StudentDashboardPanel';
+import HospitalWorkspaceView from './components/hospital/HospitalWorkspaceView';
 import { AlertBanner } from './components/ui/WorkspacePrimitives';
 import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
 import {
@@ -940,7 +941,7 @@ export default function App() {
         setExamCode('');
         await start('practice', station.case_id);
         setActiveOsceStation(station);
-        setOsceTimeLeft((station.duration_minutes || 8) * 60);
+        setOsceTimeLeft((station.time_allowed_minutes || station.duration_minutes || 15) * 60);
         setOsceWarningBell(false);
         setActiveOsceEvaluation(null);
     };
@@ -1492,7 +1493,7 @@ export default function App() {
                                     <article className="osce-card" key={st.station_id}>
                                         <div className="osce-card-header">
                                             <span className="osce-badge">{st.specialty}</span>
-                                            <span className="osce-time-badge">⏱ {st.duration_minutes || 8} min</span>
+                                            <span className="osce-time-badge">⏱ {st.time_allowed_minutes || st.duration_minutes || 15} min</span>
                                         </div>
                                         <h3 style={{ margin: '8px 0 4px', fontSize: '18px', fontWeight: 700 }}>{st.title}</h3>
                                         <small style={{ color: 'var(--color-text-subtle)', display: 'block', marginBottom: '8px' }}>Station ID: {st.station_id}</small>
@@ -1523,115 +1524,29 @@ export default function App() {
 
                     {/* HOSPITAL CENSUS & BEDS */}
                     {view === 'hospital' && isViewAllowedForRole(account, 'hospital', Boolean(session)) && (
-                        <div className="educator-page">
-                            <div className="page-title">
-                                <div className="eyebrow">TEACHING HOSPITAL OPERATIONS</div>
-                                <h1>Hospital Census, Triage & Bed Board</h1>
-                                <p>Real-time emergency queue, department bed allocation, clinical safety escalations, and patient intake.</p>
-                            </div>
-                            {hospitalOverviewData && (
-                                <>
-                                    <div className="feature-strip" style={{ marginBottom: '16px' }}>
-                                        <div><span>🛏️</span><b>{hospitalOverviewData.metrics?.occupied_beds}/{hospitalOverviewData.metrics?.total_beds} Beds Occupied ({hospitalOverviewData.metrics?.occupancy_rate_percent}%)</b><small>{hospitalOverviewData.metrics?.available_beds} beds available across wards</small></div>
-                                        <div><span>🚨</span><b>{hospitalOverviewData.metrics?.emergency_department_active} Resus Bays Active</b><small>{hospitalOverviewData.metrics?.patients_awaiting_triage} patients awaiting triage</small></div>
-                                        <div><span>🧪</span><b>{hospitalOverviewData.metrics?.investigations_processed} Diagnostic Orders</b><small>{hospitalOverviewData.metrics?.critical_results_count} priority/critical findings</small></div>
-                                        <div><span>💊</span><b>{hospitalOverviewData.metrics?.prescriptions_total} eMAR Orders</b><small>{hospitalOverviewData.metrics?.pharmacist_safety_interceptions} safety checks flagged</small></div>
-                                    </div>
-                                    {hospitalOverviewData.alerts?.length > 0 && (
-                                        <div className="alert critical-alert" style={{ marginBottom: '16px' }}>
-                                            <div>
-                                                <b>Active Clinical Escalation Alerts</b>
-                                                <ul>{hospitalOverviewData.alerts.map(a => <li key={a.id}><b>[{a.department}] {a.title}:</b> {a.detail}</li>)}</ul>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <section className="panel" style={{ marginBottom: '16px' }}>
-                                        <div className="panel-heading">
-                                            <div><small>EMERGENCY & INPATIENT CENSUS</small><h2>Registered patients & triage queue</h2></div>
-                                            <span className="count-chip">{hospitalOverviewData.patients?.length || 0} patients</span>
-                                        </div>
-                                        {hospitalOverviewData.patients?.length ? (
-                                            <div className="table-wrap">
-                                                <table>
-                                                    <thead><tr><th>MRN</th><th>Patient</th><th>Age / Sex</th><th>Chief Complaint</th><th>Allergies</th><th>Triage Priority</th><th>Location</th><th>Action</th></tr></thead>
-                                                    <tbody>
-                                                        {hospitalOverviewData.patients.map(pt => (
-                                                            <tr key={pt.patient_id}>
-                                                                <td><b>{pt.mrn}</b></td>
-                                                                <td>{pt.full_name}</td>
-                                                                <td>{pt.age} · {pt.sex}</td>
-                                                                <td>{pt.chief_complaint}</td>
-                                                                <td>{pt.allergies}</td>
-                                                                <td><span className={pt.triage_priority.includes('P1') ? 'warn-tag' : 'good-tag'}>{pt.triage_priority}</span></td>
-                                                                <td>{pt.assigned_bed_id || pt.current_department.toUpperCase()}</td>
-                                                                <td>
-                                                                    {canStartSession ? (
-                                                                        <button className="text-action" onClick={() => { setCaseId(pt.case_id); start('practice', pt.case_id); }}>
-                                                                            Receive patient →
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span style={{ color: '#64748b', fontSize: '12px' }}>Census view only</span>
-                                                                    )}
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        ) : (
-                                            <div className="empty-state">No registered patients in this institution's active queue yet.</div>
-                                        )}
-                                    </section>
-                                    <div className="educator-grid">
-                                        <section className="panel">
-                                            <div className="panel-heading"><div><small>BED ALLOCATION BOARD</small><h2>Ward & Resus Beds</h2></div></div>
-                                            <div className="table-wrap">
-                                                <table>
-                                                    <thead><tr><th>Bed ID</th><th>Department</th><th>Status</th><th>Assigned Case</th></tr></thead>
-                                                    <tbody>
-                                                        {(hospitalOverviewData.beds || []).map(b => (
-                                                            <tr key={b.bed_id}>
-                                                                <td><b>{b.bed_id}</b></td>
-                                                                <td>{b.department_name}</td>
-                                                                <td><span className={b.status === 'available' ? 'good-tag' : 'warn-tag'}>{b.status.toUpperCase()}</span></td>
-                                                                <td>{b.case_id || 'Available'}</td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </section>
-                                        {canRegisterPatient && (
-                                            <section className="panel">
-                                                <div className="panel-heading"><div><small>PATIENT INTAKE DESK</small><h2>Register patient arrival</h2></div></div>
-                                                <label className="field-label">Patient full name</label>
-                                                <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="e.g. Samuel Kamanzi" />
-                                                <div className="two-fields">
-                                                    <div><label className="field-label">Age</label><input type="number" value={regAge} onChange={e => setRegAge(e.target.value)} /></div>
-                                                    <div><label className="field-label">Sex</label><input value={regSex} onChange={e => setRegSex(e.target.value)} /></div>
-                                                </div>
-                                                <label className="field-label">Linked scenario</label>
-                                                <select value={regCaseId} onChange={e => setRegCaseId(e.target.value)}>
-                                                    {cases.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-                                                </select>
-                                                <label className="field-label">Triage priority</label>
-                                                <select value={regPriority} onChange={e => setRegPriority(e.target.value)}>
-                                                    <option value="P1 - Immediate (Red)">P1 - Immediate (Red)</option>
-                                                    <option value="P2 - Very Urgent (Orange)">P2 - Very Urgent (Orange)</option>
-                                                    <option value="P3 - Urgent (Yellow)">P3 - Urgent (Yellow)</option>
-                                                    <option value="P4 - Standard (Green)">P4 - Standard (Green)</option>
-                                                </select>
-                                                <label className="field-label">Presenting chief complaint</label>
-                                                <input value={regComplaint} onChange={e => setRegComplaint(e.target.value)} placeholder="Acute dyspnoea and fever" />
-                                                <button className="primary full" disabled={busy || !regName.trim() || !regComplaint.trim()} onClick={registerNewPatient}>
-                                                    Register patient arrival →
-                                                </button>
-                                            </section>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </div>
+                        <HospitalWorkspaceView
+                            account={account}
+                            hospitalOverviewData={hospitalOverviewData}
+                            cases={cases}
+                            canStartSession={canStartSession}
+                            canRegisterPatient={canRegisterPatient}
+                            busy={busy}
+                            onRefresh={() => loadHospitalOverview(false)}
+                            onReceivePatient={(targetCaseId) => { setCaseId(targetCaseId); start('practice', targetCaseId); }}
+                            regName={regName}
+                            setRegName={setRegName}
+                            regAge={regAge}
+                            setRegAge={setRegAge}
+                            regSex={regSex}
+                            setRegSex={setRegSex}
+                            regCaseId={regCaseId}
+                            setRegCaseId={setRegCaseId}
+                            regPriority={regPriority}
+                            setRegPriority={setRegPriority}
+                            regComplaint={regComplaint}
+                            setRegComplaint={setRegComplaint}
+                            onRegisterPatient={registerNewPatient}
+                        />
                     )}
 
                     {/* SPECIALIST QUEUE WORKLIST (Pharmacist, Lab Scientist, Radiologist) */}
@@ -2065,6 +1980,9 @@ export default function App() {
                             </p>
                             <div style={{ padding: '10px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '14px', fontSize: '13px' }}>
                                 <b>Attesting Reviewer:</b> {account.display_name} ({roleMeta.label})
+                                <div style={{ fontSize: '12px', color: '#486581', marginTop: '4px' }}>
+                                    All score adjustments and certification attestations are sealed with a SHA-256 verification hash and logged in the append-only institutional audit trail.
+                                </div>
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="field-label">Domain Score Adjustments (Optional Faculty Override)</label>

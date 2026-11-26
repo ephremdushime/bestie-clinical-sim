@@ -963,9 +963,11 @@ def generate_case_package(
         if eff_preg_status != "not_pregnant":
             lo_a, hi_a = max(18, lo_a), min(42, hi_a)
         if hi_a < 1:
-            resolved_age = round(rng.uniform(lo_a, hi_a), 2)
+            resolved_age = max(0.01, round(rng.uniform(lo_a, hi_a), 2))
         else:
-            resolved_age = float(rng.randint(int(lo_a), int(hi_a)))
+            lo_int = int(math.ceil(lo_a))
+            hi_int = max(lo_int, int(math.floor(hi_a)))
+            resolved_age = float(rng.randint(lo_int, hi_int))
         resolved_group = infer_age_group(resolved_age)
 
     age_display = format_age_display(resolved_age, resolved_group)

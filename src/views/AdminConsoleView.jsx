@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest, downloadAuthenticatedCsv } from '../utils/api';
 import { getRoleMeta } from '../config/roles';
+import { AlertBanner, EmptyState, PageHeader, StatusBadge } from '../components/ui/WorkspacePrimitives';
 
 const PROVISIONABLE_ROLES_INST = [
     'medical_student',
@@ -65,6 +66,17 @@ export default function AdminConsoleView({
     const [ssoDomainHint, setSsoDomainHint] = useState('');
     const [ssoDefaultRole, setSsoDefaultRole] = useState('medical_student');
     const [ssoStatusMsg, setSsoStatusMsg] = useState('');
+
+    // WP1/WP5 Controlled Institutional Onboarding, Invitations & Password Recovery state
+    const [policyInstId, setPolicyInstId] = useState(account?.institution_id || 'inst-teaching-hospital');
+    const [regPolicy, setRegPolicy] = useState('approval_required');
+    const [allowedDomainsText, setAllowedDomainsText] = useState('');
+    const [policyStatusMsg, setPolicyStatusMsg] = useState('');
+    const [inviteRole, setInviteRole] = useState('medical_student');
+    const [inviteMaxUses, setInviteMaxUses] = useState(25);
+    const [inviteLifetimeHours, setInviteLifetimeHours] = useState(168);
+    const [generatedInvite, setGeneratedInvite] = useState(null);
+    const [issuedReset, setIssuedReset] = useState(null);
 
     const loadUsers = async () => {
         setUserBusy(true);
@@ -176,25 +188,104 @@ export default function AdminConsoleView({
                     is_active: true,
                 }),
             });
-            setSsoStatusMsg('Enterprise SSO configuration updated and activated.');
+            setSsoStatusMsg('IdP metadata saved. Note: Interactive SSO login remains fail-closed (HTTP 501) until cryptographic OIDC/SAML IdP verification is enabled.');
         } catch (err) {
             onError?.(err.message);
         }
     };
 
+    const handleApprovePendingUser = async (u) => {
+        setUserBusy(true);
+        try {
+            await apiRequest(`/admin/users/${u.user_id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ status: 'active' }),
+            });
+            await loadUsers();
+        } catch (err) {
+            onError?.(err.message);
+        } finally {
+            setUserBusy(false);
+        }
+    };
+
+    const handleIssuePasswordReset = async (u) => {
+        setUserBusy(true);
+        setIssuedReset(null);
+        try {
+            const data = await apiRequest(`/admin/users/${u.user_id}/password-reset`, {
+                method: 'POST',
+            });
+            setIssuedReset({
+                email: u.email,
+                displayName: u.display_name,
+                token: data.reset_token,
+                expiresAt: data.expires_at,
+            });
+        } catch (err) {
+            onError?.(err.message);
+        } finally {
+            setUserBusy(false);
+        }
+    };
+
+    const handleSaveOnboardingPolicy = async (e) => {
+        e.preventDefault();
+        setPolicyStatusMsg('');
+        const targetInst = isPlatformAdmin ? policyInstId : account?.institution_id;
+        if (!targetInst) return;
+        const domains = allowedDomainsText
+            .split(/[,\n]/)
+            .map((d) => d.trim().toLowerCase())
+            .filter(Boolean);
+        try {
+            await apiRequest(`/admin/institutions/${targetInst}/onboarding`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    registration_policy: regPolicy,
+                    allowed_domains: domains,
+                }),
+            });
+            setPolicyStatusMsg(`Onboarding policy updated to "${regPolicy}" for ${targetInst}.`);
+            await loadInstitutions();
+        } catch (err) {
+            onError?.(err.message);
+        }
+    };
+
+    const handleGenerateInviteCode = async (e) => {
+        e.preventDefault();
+        setGeneratedInvite(null);
+        const targetInst = isPlatformAdmin ? policyInstId : account?.institution_id;
+        if (!targetInst) return;
+        try {
+            const data = await apiRequest(`/admin/institutions/${targetInst}/invitations`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    role: inviteRole,
+                    max_uses: Number(inviteMaxUses) || 1,
+                    lifetime_hours: Number(inviteLifetimeHours) || 168,
+                }),
+            });
+            setGeneratedInvite(data);
+        } catch (err) {
+            onError?.(err.message);
+        }
+    };
+
+    const pendingUsers = users.filter((u) => u.status === 'pending_approval');
     const assignableRoles = isPlatformAdmin ? [...PROVISIONABLE_ROLES_INST, 'platform_admin'] : PROVISIONABLE_ROLES_INST;
 
     return (
         <div className="educator-page">
-            <div className="page-title">
-                <div className="eyebrow">{isPlatformAdmin ? 'PLATFORM MULTI-TENANT GOVERNANCE' : 'INSTITUTIONAL ADMINISTRATION'}</div>
-                <h1>{isPlatformAdmin ? 'Platform Governance Console' : `${account?.institution_name || 'Institution'} Administration`}</h1>
-                <p>
-                    {isPlatformAdmin
-                        ? 'Provision and govern institutional tenants, directory SCIM tokens, global user rosters, and cryptographic audit verification.'
-                        : 'Provision role-isolated faculty, clinical staff, and learners within your institution, configure SSO/SCIM, and audit departmental events.'}
-                </p>
-            </div>
+            <PageHeader
+                eyebrow={isPlatformAdmin ? 'PLATFORM MULTI-TENANT GOVERNANCE' : 'INSTITUTIONAL ADMINISTRATION'}
+                title={isPlatformAdmin ? 'Platform Governance Console' : `${account?.institution_name || 'Institution'} Administration`}
+                description={isPlatformAdmin
+                    ? 'Provision and govern institutional tenants, onboarding policies, learner invite codes, global user rosters, and cryptographic audit verification.'
+                    : 'Approve pending learners, issue password recovery tokens, manage onboarding invitations, provision staff, and audit departmental events.'}
+                actions={pendingUsers.length > 0 ? <StatusBadge variant="warning">{pendingUsers.length} pending approval</StatusBadge> : null}
+            />
 
             <div className="sub-nav-tabs">
                 {[
@@ -218,7 +309,34 @@ export default function AdminConsoleView({
             </div>
 
             {tab === 'users' && (
-                <div className="educator-grid">
+                <div style={{ display: 'grid', gap: '16px' }}>
+                    {pendingUsers.length > 0 && (
+                        <AlertBanner variant="warning" title={`${pendingUsers.length} learner registration(s) awaiting institutional approval`}>
+                            Review pending accounts in the roster below and select <b>Approve</b> to activate workspace access.
+                        </AlertBanner>
+                    )}
+
+                    {issuedReset && (
+                        <AlertBanner
+                            variant="info"
+                            title={`Single-use recovery token issued for ${issuedReset.displayName} (${issuedReset.email})`}
+                            onDismiss={() => setIssuedReset(null)}
+                            action={(
+                                <button
+                                    type="button"
+                                    className="secondary small-btn"
+                                    onClick={() => navigator.clipboard?.writeText(issuedReset.token)}
+                                >
+                                    Copy Token
+                                </button>
+                            )}
+                        >
+                            Share securely out-of-band (shown once, expires {issuedReset.expiresAt}):{' '}
+                            <code style={{ userSelect: 'all', fontWeight: 700 }}>{issuedReset.token}</code>
+                        </AlertBanner>
+                    )}
+
+                    <div className="educator-grid">
                     <section className="panel">
                         <div className="panel-heading">
                             <div><small>ACCOUNT PROVISIONING</small><h2>Provision Faculty, Staff, or Learners</h2></div>
@@ -300,13 +418,39 @@ export default function AdminConsoleView({
                                                 </td>
                                                 <td>
                                                     {u.user_id !== account?.user_id && (
-                                                        <button
-                                                            className="text-action"
-                                                            style={{ color: u.status === 'active' ? '#dc2626' : '#059669' }}
-                                                            onClick={() => handleToggleUserStatus(u)}
-                                                        >
-                                                            {u.status === 'active' ? 'Disable' : 'Activate'}
-                                                        </button>
+                                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                                            {u.status === 'pending_approval' ? (
+                                                                <button
+                                                                    type="button"
+                                                                    className="text-action"
+                                                                    style={{ color: '#067647' }}
+                                                                    disabled={userBusy}
+                                                                    onClick={() => handleApprovePendingUser(u)}
+                                                                >
+                                                                    ✓ Approve
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    className="text-action"
+                                                                    style={{ color: u.status === 'active' ? '#b42318' : '#067647' }}
+                                                                    disabled={userBusy}
+                                                                    onClick={() => handleToggleUserStatus(u)}
+                                                                >
+                                                                    {u.status === 'active' ? 'Disable' : 'Activate'}
+                                                                </button>
+                                                            )}
+                                                            {u.status === 'active' && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="text-action"
+                                                                    disabled={userBusy}
+                                                                    onClick={() => handleIssuePasswordReset(u)}
+                                                                >
+                                                                    Reset Token
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </td>
                                             </tr>
@@ -315,9 +459,10 @@ export default function AdminConsoleView({
                                 </table>
                             </div>
                         ) : (
-                            <div className="empty-state">No provisioned accounts found in scope.</div>
+                            <EmptyState title="No provisioned accounts" description="Provision faculty, clinical staff, or learners in your institutional scope." />
                         )}
                     </section>
+                    </div>
                 </div>
             )}
 
@@ -419,11 +564,99 @@ export default function AdminConsoleView({
                         )}
                     </section>
 
+                    <div className="educator-grid">
+                        <section className="panel">
+                            <div className="panel-heading">
+                                <div><small>CONTROLLED LEARNER ONBOARDING</small><h2>Registration Policy & Verified Domains</h2></div>
+                            </div>
+                            {policyStatusMsg && <AlertBanner variant="success">{policyStatusMsg}</AlertBanner>}
+                            <form onSubmit={handleSaveOnboardingPolicy} style={{ display: 'grid', gap: '10px' }}>
+                                {isPlatformAdmin && (
+                                    <div>
+                                        <label className="field-label" htmlFor="policy-inst-select">Target Institution</label>
+                                        <select id="policy-inst-select" value={policyInstId} onChange={(e) => setPolicyInstId(e.target.value)}>
+                                            {institutions.map((inst) => (
+                                                <option key={inst.institution_id} value={inst.institution_id}>{inst.name} ({inst.institution_id})</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                                <div>
+                                    <label className="field-label" htmlFor="reg-policy-select">Onboarding Policy</label>
+                                    <select id="reg-policy-select" value={regPolicy} onChange={(e) => setRegPolicy(e.target.value)}>
+                                        <option value="approval_required">Administrator approval required</option>
+                                        <option value="domain_verified">Verified institutional email domain</option>
+                                        <option value="invite_only">Invitation code required</option>
+                                        <option value="closed">Closed (admin provisioning only)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label" htmlFor="allowed-domains-input">Verified email domains (comma-separated, e.g. ur.ac.rw, chuk.rw)</label>
+                                    <input
+                                        id="allowed-domains-input"
+                                        value={allowedDomainsText}
+                                        onChange={(e) => setAllowedDomainsText(e.target.value)}
+                                        placeholder="ur.ac.rw, teaching-hospital.edu"
+                                    />
+                                </div>
+                                <button type="submit" className="primary">Save Onboarding Policy →</button>
+                            </form>
+                        </section>
+
+                        <section className="panel">
+                            <div className="panel-heading">
+                                <div><small>COHORT INVITATIONS</small><h2>Generate Learner Invitation Code</h2></div>
+                            </div>
+                            <form onSubmit={handleGenerateInviteCode} style={{ display: 'grid', gap: '10px' }}>
+                                <div>
+                                    <label className="field-label" htmlFor="invite-role-select">Learner Track</label>
+                                    <select id="invite-role-select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+                                        <option value="medical_student">Medical Student</option>
+                                        <option value="nursing_student">Nursing Student</option>
+                                        <option value="learner">Clinical Learner</option>
+                                    </select>
+                                </div>
+                                <div className="two-fields">
+                                    <div>
+                                        <label className="field-label" htmlFor="invite-max-uses">Max Uses</label>
+                                        <input id="invite-max-uses" type="number" min="1" max="500" value={inviteMaxUses} onChange={(e) => setInviteMaxUses(e.target.value)} />
+                                    </div>
+                                    <div>
+                                        <label className="field-label" htmlFor="invite-hours">Valid Hours</label>
+                                        <input id="invite-hours" type="number" min="1" max="2160" value={inviteLifetimeHours} onChange={(e) => setInviteLifetimeHours(e.target.value)} />
+                                    </div>
+                                </div>
+                                <button type="submit" className="primary">Generate Invitation Code →</button>
+                            </form>
+                            {generatedInvite && (
+                                <div style={{ marginTop: '12px', padding: '12px', borderRadius: '8px', background: 'var(--status-success-bg)', border: '1px solid var(--status-success-border)' }}>
+                                    <small style={{ display: 'block', fontWeight: 700, color: 'var(--status-success-text)' }}>
+                                        INVITATION CODE (SHOWN ONCE · {generatedInvite.role} · {generatedInvite.max_uses} uses)
+                                    </small>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+                                        <code style={{ fontWeight: 800, fontSize: '15px', userSelect: 'all' }}>{generatedInvite.invite_code}</code>
+                                        <button
+                                            type="button"
+                                            className="secondary small-btn"
+                                            onClick={() => navigator.clipboard?.writeText(generatedInvite.invite_code)}
+                                        >
+                                            Copy Code
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </section>
+                    </div>
+
                     <section className="panel">
                         <div className="panel-heading">
-                            <div><small>FEDERATED IDENTITY (OIDC / SAML 2.0)</small><h2>Configure Institutional SSO</h2></div>
+                            <div><small>FEDERATED IDENTITY (OIDC / SAML 2.0)</small><h2>Institutional SSO Metadata</h2></div>
+                            <StatusBadge variant="warning">Disabled Pending Verified IdP</StatusBadge>
                         </div>
-                        {ssoStatusMsg && <div className="notice" style={{ marginBottom: '12px' }}>{ssoStatusMsg}</div>}
+                        <AlertBanner variant="warning" title="Security Hardening Active">
+                            Interactive SSO callback sign-in is disabled fail-closed (HTTP 501) until cryptographic OIDC Authorization Code + PKCE + JWKS signature verification is configured against your institutional IdP.
+                        </AlertBanner>
+                        {ssoStatusMsg && <AlertBanner variant="info">{ssoStatusMsg}</AlertBanner>}
                         <form onSubmit={handleConfigureSso} style={{ display: 'grid', gap: '10px' }}>
                             <div className="two-fields">
                                 {isPlatformAdmin && (
