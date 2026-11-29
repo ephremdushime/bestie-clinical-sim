@@ -1,21 +1,19 @@
-# Bestie Clinical Sim — Hardened Development Release 1.3.0
+# Bestie Clinical Sim — Technical Pilot Candidate (v1.3.0 / Modernized)
 
-Bestie Clinical Sim is a clinical education simulation platform for medical and health-sciences learners. It combines guided practice, controlled teacher-created examinations, indication-based simulated investigations, an educator console, bounded AI patient dialogue/case drafting, and an early VR/AR compatibility workspace.
+Bestie Clinical Sim is a web-first virtual clinical teaching hospital and simulation platform for medical and health-sciences learners, educators, and hospital teams. It combines guided practice encounters, controlled faculty-created examinations, indication-based investigations, structured OSCE assessment, educator and hospital workspaces, institutional administration, bounded AI patient dialogue/case drafting, and a separate WebXR/3D desktop ward capability.
 
-**Important:** This is a development release for controlled technical evaluation, not a clinically validated or production-approved product. The six bundled cases are fictional teaching scenarios and require review by qualified clinical educators against current Rwanda-relevant guidance before student use. The scoring logic is illustrative and must not be used alone for high-stakes decisions. Never enter real patient-identifiable data.
+**Important:** This is a hardened technical pilot candidate for controlled evaluation, **not** a clinically validated, independently penetration-tested, institutionally approved, or production-certified product. All bundled clinical cases are fictional teaching scenarios and require qualified clinical faculty review against current Rwanda Ministry of Health and WHO guidance before real student cohort use (`docs/CLINICAL_FACULTY_VALIDATION_PACK.md` and `docs/PRODUCTION_RELEASE_GATE.md`). Scoring logic is formative and unvalidated; never use it alone for high-stakes progression or clinical care, and never enter real patient-identifiable data.
 
 ## Included capabilities
 
-- **Practice mode:** patient dialogue, adjustable browser speech synthesis, optional browser dictation where supported, hints, investigations with a required clinical indication, case-configured results, management checklist, reflection and formative report.
-- **Examination mode:** an educator creates an institution-scoped exam with a hidden case and join code; in production, provisioned learner accounts must belong to that institution. The API enforces exam time limits, one attempt per learner account, and pinned case/rubric versions. The student-facing submission response does not reveal the hidden diagnosis, score, rubric decisions or threshold result. Full reports remain in the authorized educator dashboard.
-- **Case library:** malaria, severe respiratory presentation, burns with possible inhalation injury, road-traffic trauma, pregnancy with severe headache, and pediatric fever/fast breathing.
-- **Investigations:** case-specific fixed results for configured tests; unsupported tests do not receive invented findings. A test's indication is recorded. Synthetic imaging schematics are explicitly labeled as illustrations, not diagnostic-quality images.
-- **Educator console:** exam builder, exam codes, close-exam control, recent sessions, reports and event/decision logs.
-- **AI case drafting:** educator-only draft endpoint. If an OpenAI-compatible model is configured, it can propose a structured case draft; otherwise it returns a structured template. Drafts are never automatically published and must be source-checked and educator-approved.
-- **AI patient role-play:** optional OpenAI-compatible chat-completions endpoint; the model receives case facts but not the hidden diagnosis. Case results remain controlled by the API.
-- **Collaboration:** basic WebSocket text room. It does not synchronize clinical case state or exam actions.
-- **VR/AR roadmap:** browser capability check for WebXR and a headset-oriented interface scaffold. There is no production 3D avatar, controller/haptic integration, spatial tracking, or real WebXR session implementation yet. The Uniport headset collaboration is intended for compatibility testing.
-- **Privacy:** SQLite stores learner display names, fictional-case activity, and assessment event logs. Do not use real patient records.
+- **Student Learning Lab & Practice Mode:** Flagship severe respiratory presentation (`respiratory-severe-001`) plus 11 additional fictional clinical cases (`12` built-in cases total), structured 8-stage encounter progression, patient dialogue, live physiological deterioration & clinical safety alerts, indication-based investigations, prescriptions & bedside interventions, management planning, reflection, and formative debriefing.
+- **Examination & OSCE Mode:** Institution-scoped faculty exams with hidden cases, join codes, enforced exam time limits, one attempt per learner account, pinned case/rubric versions, and SHA-256 tamper-evident faculty certification. Student exam submission receipts withhold hidden diagnoses and rubric answers.
+- **Role-Isolated Workspaces:** 14 distinct RBAC roles across learners, educators/supervisors, bedside clinicians, specialist queues (pharmacy/lab/radiology), hospital census/triage/bed-board, and institutional/platform administrators — strictly isolated by `institution_id`.
+- **Institutional Identity & Onboarding:** PBKDF2-SHA256 (`310,000` iterations) password hashing, revocable bearer sessions, per-institution onboarding policies (`approval_required`, `domain_verified`, `invite_only`, `closed`), single-use SHA-256 admin-issued password resets with session revocation, and fail-closed unverified SSO (`HTTP 501`) pending verified IdP integration.
+- **Case Authoring & Case Factory 2.0:** Evidence-assisted drafting and deterministic procedural scenario generation (strictly entering `draft` state, enforcing author != reviewer separation of duties and 17-dimension medical linting). Drafts require faculty review before publication.
+- **Observability & Containerization:** Structured JSON request/auth-failure logging with `X-Request-ID` propagation and automatic credential/token redaction, live DB `/api/health` checks, unprivileged backend container execution (`appuser`), container `HEALTHCHECK` definitions, and Nginx security headers/CSP.
+- **Separate 3D / VR Clinical Ward (`/?vr=1`):** Isolated lazy-loaded 3D clinical ward with desktop compatibility mode and WebXR capability detection. Physical headset compatibility (Meta Quest 2/3) has **not** been certified on hardware; the primary institutional entry format is web-based.
+- **Privacy:** SQLite stores synthetic/fictional encounter data, learner account metadata, and tamper-evident hash-chained audit logs. Never enter real patient records or PHI.
 
 ## Local development
 
@@ -88,16 +86,16 @@ Copy `.env.example` to `.env`, replace all example secrets, configure the exact 
 
 ## Known limitations and next steps
 
-1. Individual provisioned accounts, password changes, revocable bearer sessions, and per-user audit attribution are implemented. Institutional SSO, self-service account recovery, verified identity onboarding, MFA, and centralized account lifecycle management are not implemented; accounts must be provisioned through the trusted server shell.
-2. Scoring is based on transparent but limited demonstration checks; it is not validated against faculty marking or OSCE performance.
-3. Exam settings include duration and pass mark; pass/fail decisions must be reviewed and formally validated before operational use.
-4. The case registry is loaded from built-in cases plus educator-approved cases persisted in SQLite. Case approval/publishing remains an educator attestation and is not independent clinical certification.
-5. The source workflow accepts references and notes but does not crawl Google or external platforms, perform retrieval-augmented generation, verify URLs, or establish clinical evidence automatically.
-6. Imaging schematics are not real radiographs/CTs/ultrasounds. A validated synthetic image library and specialist review are required.
-7. The current VR/AR workspace is a compatibility scaffold, not a functional immersive clinical environment.
-8. CI currently passes the backend regression suite, frontend production build/browser workflows, live backend browser workflows, Docker image builds, Docker Compose validation, and Nginx configuration checks. This is not a substitute for a deployment rehearsal, TLS/domain configuration, external security assessment, load testing, backup restoration drill, monitoring/alerting, incident-response procedures, or institutional approval. No production deployment or clinical validation is claimed.
+1. Individual provisioned accounts, per-institution learner onboarding policies (`approval_required`, `domain_verified`, `invite_only`, `closed`), single-use SHA-256 admin-issued password resets with session revocation, and hash-chained audit attribution are implemented. Institutional SSO remains disabled fail-closed (`HTTP 501`) pending verified OIDC/SAML code exchange and signature validation; MFA is not yet implemented.
+2. Scoring and OSCE domain metrics are formative educational feedback only; they are not validated against faculty marking or high-stakes clinical competence benchmarks.
+3. Exam settings include duration and pass mark; pass/fail thresholds require formal institutional review before operational use.
+4. Built-in and educator-authored cases require signed qualified clinical faculty review (`docs/CLINICAL_FACULTY_VALIDATION_PACK.md`) before student cohort deployment; Kinyarwanda (`rw`) and French (`fr`) dialogue packs remain `draft_pending_native_clinical_review`.
+5. Evidence-assisted case drafting queries PubMed / Europe PMC for leads only; it does not establish clinical truth automatically.
+6. Imaging schematics are educational illustrations, not diagnostic radiographs/CTs/ultrasounds.
+7. The separate 3D / WebXR clinical ward (`/?vr=1`) is verified in desktop browsers only; physical headset compatibility (Meta Quest 2/3) has not been certified on hardware.
+8. Automated backend, frontend, E2E, and local isolated DR checks do **not** replace external staging deployment rehearsal, TLS/domain hardening, off-host encrypted backups, an independent third-party penetration test, or institutional/ethics sign-off (`docs/PRODUCTION_RELEASE_GATE.md` and `RELEASE_STATUS.md`).
 
-See `docs/PRODUCT_SPECIFICATION.md`, `docs/AI_SOURCE_GOVERNANCE.md`, `docs/UNIPORT_VR_AR_TEST_PLAN.md`, and `docs/TEST_RESULTS.md`.
+See `docs/PRODUCT_SPECIFICATION.md`, `docs/AI_SOURCE_GOVERNANCE.md`, `docs/PRODUCTION_RELEASE_GATE.md`, and `docs/TEST_RESULTS.md`.
 
 
 ## AI Clinical Scenario Engine (1.1.1)

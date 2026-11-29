@@ -143,9 +143,12 @@ test('hospital overview, bedside pharmacy eMAR, and institutional admin isolatio
 
   const adminCtx = await browser.newContext();
   const adminPage = await adminCtx.newPage();
-  await authenticateLiveUser(adminPage, 'hosp.admin@teaching-hospital.edu');
+  const adminLogin = await authenticateLiveUser(adminPage, 'hosp.admin@teaching-hospital.edu');
+  expect(adminLogin.user.institution_name).toBeTruthy();
   await adminPage.goto('/');
-  await expect(adminPage.getByRole('heading', { name: /Apex Teaching Hospital.*Administration/i })).toBeVisible({ timeout: 15000 });
+  await expect(
+    adminPage.getByRole('heading', { name: `${adminLogin.user.institution_name} Administration` })
+  ).toBeVisible({ timeout: 15000 });
   await expect(adminPage.getByRole('button', { name: /Educator Console/ })).toHaveCount(0);
   await adminCtx.close();
 });
