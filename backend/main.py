@@ -56,6 +56,8 @@ from enterprise_routes import router as enterprise_router
 app.include_router(enterprise_router)
 from case_factory_routes import router as case_factory_router
 app.include_router(case_factory_router)
+from voice_routes import router as voice_router
+app.include_router(voice_router)
 
 def validate_production_configuration() -> None:
  """Fail closed on common unsafe production configuration mistakes."""
@@ -389,12 +391,18 @@ def health():
 STT_BASE=os.getenv('STT_BASE_URL','').rstrip('/'); STT_KEY=os.getenv('STT_API_KEY',''); STT_MODEL=os.getenv('STT_MODEL','')
 def stt_configured() -> bool:
  return all(v.strip() and 'replace_with' not in v.lower() for v in (STT_BASE,STT_KEY,STT_MODEL))
-MAX_AUDIO_BYTES=5*1024*1024
+MAX_AUDIO_BYTES=25*1024*1024
+MAX_TRANSCRIPT_CHARS=12000
 @app.post('/api/voice/transcribe')
-async def transcribe_voice(request: Request):
- """Server-side speech-to-text for the VR client (OpenAI-compatible /audio/transcriptions). Keys never reach the headset. Returns text only; clinical logic stays in /chat."""
+async def transcribe_voice(request: Request, language: str = 'en'):
+ """Server-side speech-to-text for web & VR clients (BVIE + legacy OpenAI-compatible STT). Keys never reach clients. Returns text only; clinical logic stays in /chat."""
  check_access(request)
- if not stt_configured(): raise HTTPException(503,'Speech transcription is not configured on the server. Use the text fallback.')
+ from voice.config import get_voice_settings
+ from voice.providers import VoiceProviderError, VoiceProviderUnavailableError, get_voice_service
+ bvie_settings=get_voice_settings()
+ has_legacy=stt_configured()
+ has_bvie=bool(bvie_settings.available_stt_providers())
+ if not has_legacy and not has_bvie: raise HTTPException(503,'Speech transcription is not configured on the server. Use the text fallback.')
  ctype=(request.headers.get('content-type') or 'audio/webm').split(';')[0].strip().lower()
  if not ctype.startswith('audio/') and ctype!='video/webm': raise HTTPException(415,'Audio content type required.')
  declared=request.headers.get('content-length')
@@ -402,14 +410,25 @@ async def transcribe_voice(request: Request):
  data=await request.body()
  if not data: raise HTTPException(400,'Empty audio clip.')
  if len(data)>MAX_AUDIO_BYTES: raise HTTPException(413,'Audio clip too large.')
- ext={'audio/webm':'webm','video/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3'}.get(ctype,'webm')
- url=STT_BASE if STT_BASE.endswith('/audio/transcriptions') else STT_BASE+'/audio/transcriptions'
+ lang_clean=(language or 'en').strip().lower()
+ if has_legacy:
+  ext={'audio/webm':'webm','video/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3','audio/flac':'flac'}.get(ctype,'webm')
+  url=STT_BASE if STT_BASE.endswith('/audio/transcriptions') else STT_BASE+'/audio/transcriptions'
+  form_data={'model':STT_MODEL}
+  if lang_clean and lang_clean!='auto' and len(lang_clean)==2: form_data['language']=lang_clean
+  try:
+   async with httpx.AsyncClient(timeout=45) as client:
+    r=await client.post(url,headers={'Authorization':f'Bearer {STT_KEY}'},data=form_data,files={'file':(f'speech.{ext}',data,ctype)}); r.raise_for_status()
+    text=str(r.json().get('text','')).strip()[:MAX_TRANSCRIPT_CHARS]
+  except Exception: raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.')
+  return {'text':text}
  try:
-  async with httpx.AsyncClient(timeout=15) as client:
-   r=await client.post(url,headers={'Authorization':f'Bearer {STT_KEY}'},data={'model':STT_MODEL,'language':'en'},files={'file':(f'speech.{ext}',data,ctype)}); r.raise_for_status()
-   text=str(r.json().get('text','')).strip()[:1000]
- except Exception: raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.')
- return {'text':text}
+  res=await get_voice_service().transcribe_chunks(chunks=[(data,ctype)],language=lang_clean)
+ except VoiceProviderUnavailableError as exc:
+  raise HTTPException(503,str(exc)) from exc
+ except VoiceProviderError as exc:
+  raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.') from exc
+ return {'text':res.text}
 @app.get('/api/cases')
 def cases(request: Request):
  actor=require_permissions(request,'session:create','case:draft','case:review','hospital:read_institution','hospital:manage_institution','hospital:manage_all')

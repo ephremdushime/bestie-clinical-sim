@@ -5,6 +5,7 @@ import SidebarNav from './components/ui/SidebarNav';
 import StudentDashboardPanel from './components/student/StudentDashboardPanel';
 import { AlertBanner, LoadingSkeleton } from './components/ui/WorkspacePrimitives';
 import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
+import { sharedVoicePlayer } from './services/voiceService';
 import {
     ADMIN_ROLES,
     BEDSIDE_STAFF_ROLES,
@@ -643,14 +644,18 @@ export default function App() {
         setNotePlan('');
     };
 
-    const speak = (text) => {
-        if (voice && window.speechSynthesis) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.lang = 'en-US';
-            u.rate = Number(speed);
-            window.speechSynthesis.speak(u);
-        }
+    const speak = (text, options = {}) => {
+        if (!voice || !text) return;
+        const parsedSpeed = Number(speed);
+        const safeSpeed = Number.isFinite(parsedSpeed) ? Math.max(0.75, Math.min(1.25, parsedSpeed)) : 0.96;
+        sharedVoicePlayer.speak(text, {
+            caseId: options.role ? null : (options.caseId || session?.case_id || caseId || null),
+            role: options.role || null,
+            emotion: options.emotion || 'calm',
+            speed: safeSpeed,
+            sessionId: session?.session_id || null,
+            ...options,
+        }).catch(() => {});
     };
 
     const applySimState = (st) => {
