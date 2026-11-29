@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { hasPermission } from '../config/roles';
+import ClinicalDictationControl from '../components/voice/ClinicalDictationControl';
 
 export default function EncounterView({
     account,
@@ -313,8 +314,16 @@ export default function EncounterView({
                                     placeholder="Ask a history question, explain an examination, or address symptoms…"
                                     rows={3}
                                 />
+                                <ClinicalDictationControl
+                                    clinicalContext="patient_question"
+                                    sessionId={session.session_id}
+                                    mode={session.mode}
+                                    disabled={busy || examExpired}
+                                    label="Dictate question"
+                                    onApprove={(approvedText) => setDraft((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
+                                />
                                 <div className="composer-bottom">
-                                    <span>{voice ? 'Voice playback active' : 'Text mode'}</span>
+                                    <span>{voice ? 'Neural voice playback active (with fallback)' : 'Text mode'}</span>
                                     <div className="composer-buttons">
                                         {session.mode === 'practice' && (
                                             <button className="secondary" onClick={() => setHintVisible(v => !v)}>{hintVisible ? 'Hide hint' : 'Clinical guide'}</button>
@@ -366,6 +375,15 @@ export default function EncounterView({
                             </select>
                             <label className="field-label">Clinical indication <span className="required">Required</span></label>
                             <textarea value={indication} onChange={e => setIndication(e.target.value)} placeholder="State why this investigation is clinically indicated…" rows={3} />
+                            <ClinicalDictationControl
+                                compact
+                                clinicalContext="investigation_indication"
+                                sessionId={session.session_id}
+                                mode={session.mode}
+                                disabled={busy || examExpired}
+                                label="Dictate indication"
+                                onApprove={(approvedText) => setIndication((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
+                            />
                             <button className="primary full" style={{ marginTop: '8px' }} disabled={busy || examExpired} onClick={orderTest}>Request Investigation →</button>
                             {results.length > 0 && (
                                 <div className="result-list" style={{ marginTop: '14px' }}>
@@ -482,9 +500,13 @@ export default function EncounterView({
                                 <option value="senior_review_note">Senior Review Note</option>
                             </select>
                             <label className="field-label">S — Subjective</label><input value={noteSubj} onChange={e => setNoteSubj(e.target.value)} placeholder="Presenting symptoms, onset, allergies" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_subjective" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate S" onApprove={(t) => setNoteSubj((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">O — Objective</label><input value={noteObj} onChange={e => setNoteObj(e.target.value)} placeholder="Vitals, NEWS2, physical exam & lab findings" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_objective" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate O" onApprove={(t) => setNoteObj((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">A — Assessment</label><input value={noteAss} onChange={e => setNoteAss(e.target.value)} placeholder="Working diagnosis & severity assessment" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_assessment" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate A" onApprove={(t) => setNoteAss((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">P — Plan</label><input value={notePlan} onChange={e => setNotePlan(e.target.value)} placeholder="Stabilization, medications, escalation & monitoring" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_plan" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate P" onApprove={(t) => setNotePlan((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button type="button" className="primary full" style={{ marginTop: '8px' }} disabled={busy} onClick={submitClinicalNote}>Save Clinical Note →</button>
                             {clinicalNotes.length > 0 && (
                                 <div className="result-list" style={{ marginTop: '10px' }}>
@@ -507,9 +529,13 @@ export default function EncounterView({
                                 <div><label className="field-label">Target department</label><select value={sbarTargetDept} onChange={e => setSbarTargetDept(e.target.value)}><option value="icu">Intensive Care (ICU)</option><option value="medical">Acute Medical Ward</option><option value="obs">Maternity & Obstetrics</option><option value="peds">Pediatric Unit</option><option value="resus">Emergency Resus</option></select></div>
                             </div>
                             <label className="field-label">S — Situation</label><input value={sbarSit} onChange={e => setSbarSit(e.target.value)} placeholder="Patient identity, NEWS2 & escalation reason" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_situation" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate S" onApprove={(t) => setSbarSit((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">B — Background</label><input value={sbarBg} onChange={e => setSbarBg(e.target.value)} placeholder="Presenting history & allergies" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_background" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate B" onApprove={(t) => setSbarBg((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">A — Assessment</label><input value={noteAss || sbarAss} onChange={e => setSbarAss(e.target.value)} placeholder="ABCDE, vitals & diagnostic findings" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_assessment" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate A" onApprove={(t) => setSbarAss((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">R — Recommendation</label><input value={sbarRec} onChange={e => setSbarRec(e.target.value)} placeholder="Urgent senior review & bed request" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_recommendation" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate R" onApprove={(t) => setSbarRec((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button type="button" className="secondary full" style={{ marginTop: '8px', marginBottom: '16px' }} disabled={busy} onClick={submitHandover}>Record SBAR Handover →</button>
                             {handoverHistory.length > 0 && (
                                 <div className="result-list" style={{ marginBottom: '16px' }}>
@@ -520,12 +546,15 @@ export default function EncounterView({
                             <div className="subhead">Final Clinical Plan & Encounter Submission</div>
                             <label className="field-label">Differential diagnoses <small>(comma-separated)</small></label>
                             <textarea value={differential} onChange={e => setDifferential(e.target.value)} rows={2} placeholder="Diagnosis A, diagnosis B, diagnosis C" />
+                            <ClinicalDictationControl compact clinicalContext="differential" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate differentials" onApprove={(t) => setDifferential((p) => (p ? `${p.trim()}, ${t}` : t))} />
                             <label className="field-label">Final diagnosis</label>
                             <input value={diagnosis} onChange={e => setDiagnosis(e.target.value)} placeholder="Your best-supported working diagnosis" />
+                            <ClinicalDictationControl compact clinicalContext="final_diagnosis" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate diagnosis" onApprove={(t) => setDiagnosis(t)} />
                             <label className="field-label">Management plan checklist</label>
                             <div className="checklist">{managementOptions.map(m => <label key={m}><input type="checkbox" checked={management.includes(m)} onChange={() => toggleManagement(m)} /><span>{m}</span></label>)}</div>
                             <label className="field-label">Clinical reasoning summary</label>
                             <textarea value={reflection} onChange={e => setReflection(e.target.value)} rows={3} placeholder="Summarize how history, bedside findings, and investigations support your plan…" />
+                            <ClinicalDictationControl clinicalContext="clinical_report" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate clinical summary" onApprove={(t) => setReflection((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button className="primary full" style={{ marginTop: '10px' }} disabled={busy} onClick={finish}>
                                 {busy ? 'Submitting…' : session.mode === 'exam' ? 'Submit Controlled Examination →' : 'Complete Encounter & View Feedback →'}
                             </button>

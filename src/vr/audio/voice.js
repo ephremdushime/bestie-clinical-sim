@@ -57,6 +57,7 @@ export class VoiceController {
     }
     this.startedAt = Date.now();
     this.timer = setTimeout(() => this.end(), this.maxMs);
+    this.timer?.unref?.();
     this._set('listening');
   }
 

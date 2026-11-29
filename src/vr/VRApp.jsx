@@ -138,6 +138,8 @@ export default function VRApp() {
   const [vrAuthChecking, setVrAuthChecking] = useState(true);
   const [hudTab, setHudTab] = useState('examine');
   const [xr, setXr] = useState({ checked: false, vr: false });
+  const [pendingDictation, setPendingDictation] = useState(null);
+  const [vrDictationLang, setVrDictationLang] = useState('en');
   const [ui, setUi] = useState({
     page: 'start',
     voice: 'idle',
@@ -1010,12 +1012,31 @@ export default function VRApp() {
     eng.current.renderer?.xr.getSession()?.end();
   }, []);
 
-  // Voice toggle
+  // Stage transcribed speech for mandatory student review & approval (NEVER auto-submit!)
+  const queueDictationForApproval = useCallback(async (target, rawTranscript) => {
+    const clean = String(rawTranscript || '').trim();
+    if (!clean) return;
+    setPendingDictation({
+      target,
+      originalTranscript: clean,
+      editedTranscript: clean,
+      materialChanges: [],
+      uncertainTerms: [],
+      language: vrDictationLang,
+    });
+    patch({ caption: `Review dictated transcript before submitting (${target}).` });
+    eng.current.voice?.idle?.();
+  }, [patch, vrDictationLang]);
+
+  const queueDictationRef = useRef(queueDictationForApproval);
+  queueDictationRef.current = queueDictationForApproval;
+
+  // Voice toggle (long-form capture -> mandatory approval gate)
   const voiceToggle = useCallback(async (target = 'ask') => {
     const v = eng.current.voice;
     if (v.state === 'listening') {
       const t = await v.end();
-      if (t) await handleSpeech(target, t);
+      if (t) await queueDictationRef.current(target, t);
       else if (v.state === 'listening') v.idle();
       return;
     }
@@ -1400,7 +1421,7 @@ export default function VRApp() {
       });
       c.addEventListener('squeezeend', async () => {
         const t = await eng.current.voice.end();
-        if (t) handleSpeechRef.current('ask', t);
+        if (t) queueDictationRef.current('ask', t);
       });
     }
 
@@ -2312,6 +2333,86 @@ export default function VRApp() {
         {ui.error && (
           <div role="alert" style={{ color: '#ff8a80', fontSize: '14px' }}>
             {ui.error} <button onClick={() => eng.current.retry?.()}>Retry</button>
+          </div>
+        )}
+
+        {pendingDictation && (
+          <div
+            role="region"
+            aria-label="VR dictated transcript approval required"
+            data-testid="vr-transcript-approval"
+            style={{
+              background: '#1e293b',
+              border: '1px solid #14b8a6',
+              borderRadius: 8,
+              padding: '10px 12px',
+              display: 'grid',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#5eead4', letterSpacing: '0.04em' }}>
+                REVIEW DICTATED TRANSCRIPT BEFORE SUBMITTING ({pendingDictation.target.toUpperCase()})
+              </span>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>Not submitted until you click Approve</span>
+            </div>
+            {pendingDictation.uncertainTerms?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
+                {pendingDictation.uncertainTerms.map((u, idx) => (
+                  <span key={idx} style={{ background: 'rgba(245, 158, 11, 0.2)', border: '1px solid #f59e0b', color: '#fde68a', padding: '2px 7px', borderRadius: 999 }}>
+                    ⚠️ {u.term} ({u.category})
+                  </span>
+                ))}
+              </div>
+            )}
+            <textarea
+              aria-label="Edit VR transcript before approval"
+              rows={2}
+              value={pendingDictation.editedTranscript}
+              onChange={(e) => setPendingDictation((prev) => (prev ? { ...prev, editedTranscript: e.target.value } : prev))}
+              style={{
+                width: '100%',
+                background: '#0f172a',
+                color: '#f8fafc',
+                border: '1px solid #334155',
+                borderRadius: 6,
+                padding: '6px 8px',
+                fontSize: 13,
+              }}
+            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={async () => {
+                  const approved = pendingDictation.editedTranscript.trim();
+                  const target = pendingDictation.target;
+                  setPendingDictation(null);
+                  if (approved) await handleSpeechRef.current(target, approved);
+                }}
+                disabled={!pendingDictation.editedTranscript.trim()}
+                style={{ background: '#0d9488', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                ✓ Approve & Submit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingDictation.target;
+                  setPendingDictation(null);
+                  voiceToggle(target);
+                }}
+                style={{ background: '#334155', color: '#f8fafc', border: '1px solid #475569', borderRadius: 6, padding: '6px 12px', cursor: 'pointer' }}
+              >
+                ↻ Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDictation(null)}
+                style={{ background: 'transparent', color: '#cbd5e1', border: '1px solid #475569', borderRadius: 6, padding: '6px 12px', cursor: 'pointer' }}
+              >
+                ✕ Discard
+              </button>
+            </div>
           </div>
         )}
 
