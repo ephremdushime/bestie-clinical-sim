@@ -6,6 +6,7 @@ import { buildRoom } from './scene/room.js';
 import { Panel } from './scene/panel.js';
 import { ClinicalAdapter, VR_TESTS, VR_EXAMINATIONS, VR_INTERVENTIONS, VR_MANAGEMENT } from './clinical/adapter.js';
 import { VoiceController, transcribeViaServer, speakRole } from './audio/voice.js';
+import { requestClinicalCorrection } from '../services/dictationController.js';
 import { StethoscopeAudio } from './audio/stethoscopeAudio.js';
 import { PATIENT_PHENOTYPES } from './scene/patientModel.js';
 import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
@@ -1012,16 +1013,33 @@ export default function VRApp() {
     eng.current.renderer?.xr.getSession()?.end();
   }, []);
 
-  // Stage transcribed speech for mandatory student review & approval (NEVER auto-submit!)
+  // Stage transcribed speech for WP3 clinical correction + mandatory student approval (NEVER auto-submit!)
   const queueDictationForApproval = useCallback(async (target, rawTranscript) => {
     const clean = String(rawTranscript || '').trim();
     if (!clean) return;
-    setPendingDictation({
-      target,
+    let corrected = {
       originalTranscript: clean,
-      editedTranscript: clean,
+      correctedTranscript: clean,
       materialChanges: [],
       uncertainTerms: [],
+    };
+    try {
+      corrected = await requestClinicalCorrection({
+        rawTranscript: clean,
+        language: vrDictationLang,
+        clinicalContext: target === 'ask' ? 'patient_question' : target,
+        mode: 'practice',
+        sessionId: eng.current.adapter?.sessionId || null,
+      });
+    } catch {
+      // Preserve raw transcript safely for manual review
+    }
+    setPendingDictation({
+      target,
+      originalTranscript: corrected.originalTranscript,
+      editedTranscript: corrected.correctedTranscript,
+      materialChanges: corrected.materialChanges || [],
+      uncertainTerms: corrected.uncertainTerms || [],
       language: vrDictationLang,
     });
     patch({ caption: `Review dictated transcript before submitting (${target}).` });

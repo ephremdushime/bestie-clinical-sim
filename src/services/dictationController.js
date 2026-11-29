@@ -16,6 +16,44 @@ export const SUPPORTED_DICTATION_LANGUAGES = [
   { code: 'fr', label: 'French (Draft pathway)', status: 'draft' },
 ];
 
+/**
+ * Invoke backend WP3 Clinical Transcription Correction Service (`/api/voice/correct`).
+ * Never submits to clinical endpoints; returns corrected text, material changes, and
+ * medication/dosage/negation confirmation flags for explicit student approval.
+ */
+export async function requestClinicalCorrection({
+  rawTranscript,
+  language = 'en',
+  clinicalContext = 'patient_question',
+  mode = 'practice',
+  sessionId = null,
+  fetchImpl = (...a) => fetch(...a),
+}) {
+  const res = await fetchImpl('/api/voice/correct', {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      raw_transcript: rawTranscript,
+      language,
+      clinical_context: clinicalContext,
+      mode,
+      session_id: sessionId,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Clinical correction failed (${res.status})`);
+  }
+  return {
+    originalTranscript: data.original_transcript || rawTranscript,
+    correctedTranscript: data.corrected_transcript || rawTranscript,
+    materialChanges: data.material_changes || [],
+    uncertainTerms: data.uncertain_terms || [],
+    safetyChecks: data.safety_checks || null,
+    approvalRequired: true,
+  };
+}
+
 export async function blobToBase64(blob) {
   if (blob && typeof blob.arrayBuffer === 'function') {
     const buf = await blob.arrayBuffer();

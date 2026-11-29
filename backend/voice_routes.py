@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from voice.config import get_voice_settings
+from voice.correction import correct_clinical_transcript
 from voice.profiles import VOICE_PROFILES, resolve_voice_profile
 from voice.providers import (
     VoiceProviderError,
@@ -252,3 +253,30 @@ async def transcribe_long_form_dictation(body: LongFormDictationRequest, request
         "approval_required": True,
         "audio_retained": False,
     }
+
+
+class CorrectTranscriptRequest(BaseModel):
+    raw_transcript: str = Field(min_length=1, max_length=12000)
+    language: str = Field(default="en", max_length=12)
+    clinical_context: str = Field(default="patient_question", max_length=64)
+    mode: str = Field(default="practice", max_length=24)
+    session_id: int | None = None
+
+
+@router.post("/correct")
+def correct_transcript_endpoint(body: CorrectTranscriptRequest, request: Request) -> dict[str, Any]:
+    """Refine clinical dictation grammar/ASR spelling while enforcing strict semantic preservation.
+
+    Never submits to clinical endpoints and never injects clinical advice or diagnoses.
+    """
+    _require_voice_auth(request)
+    _check_optional_session_scope(request, body.session_id)
+    try:
+        return correct_clinical_transcript(
+            raw_transcript=body.raw_transcript,
+            language=body.language,
+            clinical_context=body.clinical_context,
+            mode=body.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

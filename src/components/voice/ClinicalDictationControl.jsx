@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DictationController, SUPPORTED_DICTATION_LANGUAGES } from '../../services/dictationController';
+import {
+    DictationController,
+    SUPPORTED_DICTATION_LANGUAGES,
+    requestClinicalCorrection,
+} from '../../services/dictationController';
 
 /**
- * Reusable Clinical Speech Dictation Control (WP2 + WP3 approval hook ready).
+ * Reusable Clinical Speech Dictation Control (WP2 + WP3 mandatory approval gate).
  *
  * SAFETY INVARIANT:
- * Captured speech is NEVER automatically sent to any clinical API. It opens an
- * explicit review stage (EDIT / APPROVE / RETRY / DISCARD); only APPROVE calls
- * `onApprove(finalText)`.
+ * Captured speech is NEVER automatically sent to any clinical API. It runs clinical
+ * ASR correction (`/api/voice/correct`) and opens an explicit review stage
+ * (EDIT / APPROVE / RETRY / DISCARD); only APPROVE calls `onApprove(finalText)`.
  */
 export default function ClinicalDictationControl({
     clinicalContext = 'patient_question',
@@ -17,7 +21,7 @@ export default function ClinicalDictationControl({
     compact = false,
     label = 'Dictate',
     onApprove,
-    onReviewTranscript = null, // Optional WP3 clinical correction enhancer
+    onReviewTranscript = requestClinicalCorrection,
 }) {
     const [status, setStatus] = useState('idle');
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
