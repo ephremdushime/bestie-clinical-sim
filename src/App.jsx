@@ -1589,6 +1589,16 @@ export default function App() {
                             draft={draft}
                             setDraft={setDraft}
                             send={send}
+                            onRealtimeTurn={(turnData) => {
+                                if (!turnData) return;
+                                setMessages((m) => [
+                                    ...m,
+                                    { role: 'student', content: turnData.student_transcript },
+                                    { role: 'patient', content: turnData.patient_reply },
+                                ]);
+                                if (turnData.vitals) setVitals(turnData.vitals);
+                                if (turnData.sim_state) applySimState(turnData.sim_state);
+                            }}
                             voice={voice}
                             speak={speak}
                             hintVisible={hintVisible}

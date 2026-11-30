@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { hasPermission } from '../config/roles';
 import ClinicalDictationControl from '../components/voice/ClinicalDictationControl';
+import { RealtimeVoiceClient } from '../services/realtimeVoiceClient';
 
 export default function EncounterView({
     account,
@@ -24,6 +25,7 @@ export default function EncounterView({
     draft,
     setDraft,
     send,
+    onRealtimeTurn = null,
     voice,
     speak,
     hintVisible,
@@ -91,6 +93,40 @@ export default function EncounterView({
     busy,
 }) {
     const [chartTab, setChartTab] = useState('interview');
+    const [inputMode, setInputMode] = useState('text'); // text | dictation | live_voice
+    const [liveState, setLiveState] = useState('idle');
+    const [liveCaption, setLiveCaption] = useState('');
+    const [liveError, setLiveError] = useState('');
+    const [liveTransport, setLiveTransport] = useState('');
+    const liveClientRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            liveClientRef.current?.disconnect?.();
+            liveClientRef.current = null;
+        };
+    }, [session?.session_id]);
+
+    const ensureLiveClient = () => {
+        if (!liveClientRef.current || liveClientRef.current.sessionId !== session.session_id) {
+            liveClientRef.current?.disconnect?.();
+            liveClientRef.current = new RealtimeVoiceClient({
+                sessionId: session.session_id,
+                caseId: session.case_id,
+                language: 'en',
+                onState: (st, detail = {}) => {
+                    setLiveState(st);
+                    if (detail.transport) setLiveTransport(detail.transport);
+                },
+                onCaption: (cap) => {
+                    if (cap?.text) setLiveCaption(`${cap.speaker === 'patient' ? 'Patient' : cap.speaker === 'student' ? 'You' : 'System'}: ${cap.text}`);
+                },
+                onTurnComplete: (turnData) => onRealtimeTurn?.(turnData),
+                onError: (msg) => setLiveError(msg || 'Live voice unavailable; switch to text fallback.'),
+            });
+        }
+        return liveClientRef.current;
+    };
 
     const canOrderTests = hasPermission(account, 'investigation:order');
     const canPrescribe = hasPermission(account, 'prescription:draft') || hasPermission(account, 'prescription:create') || hasPermission(account, 'prescription:approve');
@@ -307,30 +343,133 @@ export default function EncounterView({
                                 ))}
                             </div>
                             <div className="composer" style={{ marginBottom: '16px' }}>
-                                <textarea
-                                    value={draft}
-                                    onChange={e => setDraft(e.target.value)}
-                                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-                                    placeholder="Ask a history question, explain an examination, or address symptoms…"
-                                    rows={3}
-                                />
-                                <ClinicalDictationControl
-                                    clinicalContext="patient_question"
-                                    sessionId={session.session_id}
-                                    mode={session.mode}
-                                    disabled={busy || examExpired}
-                                    label="Dictate question"
-                                    onApprove={(approvedText) => setDraft((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
-                                />
+                                <div className="bvie-mode-switcher" role="group" aria-label="Student input mode">
+                                    {[
+                                        ['text', '⌨ Text'],
+                                        ['dictation', '🎙️ Dictation (Review)'],
+                                        ['live_voice', '🔊 Live Voice'],
+                                    ].map(([mId, mLabel]) => (
+                                        <button
+                                            key={mId}
+                                            type="button"
+                                            className={`bvie-mode-btn ${inputMode === mId ? 'active' : ''}`}
+                                            aria-pressed={inputMode === mId}
+                                            onClick={() => {
+                                                if (inputMode === 'live_voice' && mId !== 'live_voice') {
+                                                    liveClientRef.current?.disconnect?.();
+                                                    setLiveState('idle');
+                                                }
+                                                setInputMode(mId);
+                                            }}
+                                        >
+                                            {mLabel}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {inputMode === 'live_voice' ? (
+                                    <div className="bvie-live-panel" data-testid="live-voice-panel" aria-live="polite">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                            <div>
+                                                <small className="bvie-approval-kicker">LIVE TWO-WAY VOICE · CASE-GROUNDED PATIENT</small>
+                                                <b>
+                                                    {liveState === 'listening'
+                                                        ? 'Listening to your question…'
+                                                        : liveState === 'thinking'
+                                                            ? 'Patient processing response…'
+                                                            : liveState === 'speaking'
+                                                                ? 'Patient speaking… (interrupt anytime)'
+                                                                : 'Ready for live spoken conversation'}
+                                                </b>
+                                            </div>
+                                            {liveTransport && <span className="case-status">{liveTransport}</span>}
+                                        </div>
+                                        {liveCaption && (
+                                            <div className="bvie-original-box" data-testid="live-voice-caption">
+                                                <small>LIVE CAPTIONS</small>
+                                                <p>{liveCaption}</p>
+                                            </div>
+                                        )}
+                                        {liveError && (
+                                            <div className="bvie-dictation-error" role="alert">
+                                                <span>{liveError}</span>
+                                                <button type="button" className="text-action" onClick={() => setInputMode('text')}>Switch to Text Fallback</button>
+                                            </div>
+                                        )}
+                                        <div className="bvie-approval-actions">
+                                            {liveState !== 'listening' ? (
+                                                <button
+                                                    type="button"
+                                                    className="primary small-btn"
+                                                    disabled={busy || examExpired || liveState === 'connecting' || liveState === 'thinking'}
+                                                    onClick={async () => {
+                                                        setLiveError('');
+                                                        await ensureLiveClient().startTurnListening();
+                                                    }}
+                                                >
+                                                    🎙️ {liveState === 'speaking' ? 'Interrupt & Speak' : 'Start Speaking Turn'}
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    className="primary small-btn"
+                                                    onClick={() => ensureLiveClient().finishTurnAndRespond()}
+                                                >
+                                                    ⏹ Finish Turn & Hear Patient
+                                                </button>
+                                            )}
+                                            {(liveState === 'speaking' || liveState === 'thinking') && (
+                                                <button
+                                                    type="button"
+                                                    className="secondary small-btn"
+                                                    onClick={() => ensureLiveClient().interrupt()}
+                                                >
+                                                    ✋ Interrupt Patient
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className="secondary small-btn"
+                                                onClick={() => {
+                                                    liveClientRef.current?.disconnect?.();
+                                                    setLiveState('idle');
+                                                    setInputMode('text');
+                                                }}
+                                            >
+                                                ⌨ Text Fallback
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <textarea
+                                            value={draft}
+                                            onChange={e => setDraft(e.target.value)}
+                                            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+                                            placeholder="Ask a history question, explain an examination, or address symptoms…"
+                                            rows={3}
+                                        />
+                                        <ClinicalDictationControl
+                                            clinicalContext="patient_question"
+                                            sessionId={session.session_id}
+                                            mode={session.mode}
+                                            disabled={busy || examExpired}
+                                            label="Dictate question"
+                                            onApprove={(approvedText) => setDraft((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
+                                        />
+                                    </>
+                                )}
                                 <div className="composer-bottom">
                                     <span>{voice ? 'Neural voice playback active (with fallback)' : 'Text mode'}</span>
                                     <div className="composer-buttons">
                                         {session.mode === 'practice' && (
                                             <button className="secondary" onClick={() => setHintVisible(v => !v)}>{hintVisible ? 'Hide hint' : 'Clinical guide'}</button>
                                         )}
-                                        <button className="primary" disabled={busy || !draft.trim() || examExpired} onClick={send}>
-                                            {busy ? 'Sending…' : 'Send ↗'}
-                                        </button>
+                                        {inputMode !== 'live_voice' && (
+                                            <button className="primary" disabled={busy || !draft.trim() || examExpired} onClick={send}>
+                                                {busy ? 'Sending…' : 'Send ↗'}
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                                 {hintVisible && session.mode === 'practice' && (

@@ -23,6 +23,7 @@ from voice.providers import (
     VoiceProviderUnavailableError,
     get_voice_service,
 )
+from voice.realtime import broker_openai_realtime_session
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -280,3 +281,183 @@ def correct_transcript_endpoint(body: CorrectTranscriptRequest, request: Request
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class RealtimeSessionRequest(BaseModel):
+    session_id: int
+    language: str = Field(default="en", max_length=12)
+
+
+class RealtimeVoiceTurnRequest(BaseModel):
+    session_id: int
+    turn_id: str | None = Field(default=None, max_length=64)
+    text: str | None = Field(default=None, max_length=4000)
+    audio_base64: str | None = None
+    content_type: str = Field(default="audio/webm", max_length=80)
+    language: str = Field(default="en", max_length=12)
+    synthesize_reply: bool = True
+    include_alignment: bool = True
+    interrupted_previous: bool = False
+
+
+class RealtimeInterruptRequest(BaseModel):
+    session_id: int
+    interrupted_turn_id: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/realtime/session")
+async def create_realtime_voice_session(body: RealtimeSessionRequest, request: Request) -> dict[str, Any]:
+    """Negotiate a real-time conversational voice session (OpenAI WebRTC or authoritative turn-streaming)."""
+    import main as app_main
+    import encounter_ledger
+    import simulation
+
+    app_main.require_permissions(request, "patient:assess", "patient:observe", "patient:triage")
+    c = app_main.conn()
+    try:
+        s = c.execute("SELECT * FROM sessions WHERE id=?", (body.session_id,)).fetchone()
+        if not s:
+            raise HTTPException(status_code=404, detail="Session not found.")
+        app_main.check_session_access(request, s, clinical_write=True)
+        if s["status"] != "active":
+            raise HTTPException(status_code=409, detail="Session is no longer active.")
+        if app_main.session_expired(c, s):
+            raise HTTPException(status_code=409, detail="Examination time has expired. Submit your current work.")
+        case = app_main.case_for_session(c, s)
+        events = encounter_ledger.get_events(c, body.session_id)
+        scn = simulation.resolve_scenario(s["case_id"], case)
+        sim_state = simulation.current_state(scn, simulation.replay(scn, events)) if scn else {}
+    finally:
+        c.close()
+
+    try:
+        return await broker_openai_realtime_session(
+            case=case,
+            sim_state=sim_state,
+            session_id=body.session_id,
+            language=body.language,
+        )
+    except VoiceProviderError:
+        # Fail safely to authoritative backend turn-streaming instead of crashing conversation
+        profile = resolve_voice_profile(case_id=str(case.get("id") or ""))
+        return {
+            "transport": "turn_streaming_fallback",
+            "webrtc_available": False,
+            "reason": "Realtime WebRTC broker temporarily unavailable; switched automatically to authoritative backend turn-streaming.",
+            "session_id": body.session_id,
+            "voice_profile_id": profile.profile_id,
+            "language": body.language,
+            "turn_endpoint": "/api/voice/realtime/turn",
+            "interrupt_endpoint": "/api/voice/realtime/interrupt",
+            "clinical_authority": "backend_patient_engine",
+            "captions_enabled": True,
+            "text_fallback_available": True,
+        }
+
+
+@router.post("/realtime/turn")
+async def execute_realtime_voice_turn(body: RealtimeVoiceTurnRequest, request: Request) -> dict[str, Any]:
+    """Execute one authoritative conversational turn: (optional audio -> STT) -> patient_engine -> neural TTS.
+
+    Preserves all clinical safeguards: disclosure tiers, prompt-injection refusal, hidden diagnosis
+    confidentiality, dialogue memory, encounter ledger auditing, and exam expiry enforcement.
+    """
+    import main as app_main
+
+    _require_voice_auth(request)
+    _check_optional_session_scope(request, body.session_id)
+
+    student_text = (body.text or "").strip()
+    stt_provider = "text_direct"
+    if not student_text and body.audio_base64:
+        try:
+            raw_audio = base64.b64decode(body.audio_base64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 audio payload.") from exc
+        if not raw_audio:
+            raise HTTPException(status_code=400, detail="Empty audio turn.")
+        service = get_voice_service()
+        try:
+            stt_res = await service.transcribe_chunks(
+                chunks=[(raw_audio, body.content_type)],
+                language=body.language,
+            )
+            student_text = stt_res.text.strip()
+            stt_provider = stt_res.provider
+        except VoiceProviderUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except VoiceProviderError as exc:
+            raise HTTPException(status_code=502, detail="Speech recognition temporarily unavailable. Use text fallback.") from exc
+
+    if not student_text:
+        raise HTTPException(status_code=400, detail="Provide spoken audio or text for the conversation turn.")
+
+    # Delegate directly to the authoritative `/api/sessions/{sid}/chat` clinical handler!
+    chat_payload = app_main.Message(message=student_text, language=body.language)
+    chat_res = await app_main.chat(body.session_id, chat_payload, request)
+
+    # Resolve case_id for consistent neural character voice synthesis
+    c = app_main.conn()
+    try:
+        row = c.execute("SELECT case_id FROM sessions WHERE id=?", (body.session_id,)).fetchone()
+        case_id = str(row["case_id"]) if row else None
+    finally:
+        c.close()
+
+    audio_b64 = None
+    mime_type = None
+    tts_provider = "browser_fallback"
+    voice_profile_id = resolve_voice_profile(case_id=case_id).profile_id
+    alignment = None
+    fallback_mode = None
+
+    if body.synthesize_reply and chat_res.get("reply"):
+        service = get_voice_service()
+        try:
+            synth = await service.synthesize(
+                text=str(chat_res["reply"]),
+                case_id=case_id,
+                emotion=str(chat_res.get("emotion") or "calm"),
+                include_alignment=body.include_alignment,
+            )
+            audio_b64 = base64.b64encode(synth.audio_bytes).decode("ascii")
+            mime_type = synth.mime_type
+            tts_provider = synth.provider
+            voice_profile_id = synth.profile_id
+            alignment = synth.character_alignment
+        except (VoiceProviderUnavailableError, VoiceProviderError):
+            fallback_mode = "browser_tts"
+
+    return {
+        "turn_id": body.turn_id or f"turn-{chat_res.get('turn_index', 1)}",
+        "interrupted_previous": body.interrupted_previous,
+        "student_transcript": student_text,
+        "stt_provider": stt_provider,
+        "patient_reply": chat_res.get("reply", ""),
+        "emotion": chat_res.get("emotion", "calm"),
+        "disclosure_tier": chat_res.get("disclosure_tier"),
+        "language": chat_res.get("language", body.language),
+        "viseme_timeline": chat_res.get("viseme_timeline", []),
+        "vitals": chat_res.get("vitals"),
+        "sim_state": chat_res.get("sim_state"),
+        "audio_base64": audio_b64,
+        "mime_type": mime_type,
+        "voice_provider": tts_provider,
+        "voice_profile_id": voice_profile_id,
+        "alignment": alignment,
+        "fallback": fallback_mode,
+        "clinical_authority": "backend_patient_engine",
+        "audio_retained": False,
+    }
+
+
+@router.post("/realtime/interrupt")
+def interrupt_realtime_voice_turn(body: RealtimeInterruptRequest, request: Request) -> dict[str, Any]:
+    """Acknowledge a student barge-in interruption for an active clinical encounter session."""
+    _require_voice_auth(request)
+    _check_optional_session_scope(request, body.session_id)
+    return {
+        "interrupted": True,
+        "session_id": body.session_id,
+        "interrupted_turn_id": body.interrupted_turn_id,
+    }
