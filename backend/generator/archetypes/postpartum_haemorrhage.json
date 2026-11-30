@@ -1,0 +1,122 @@
+{
+  "archetype_id": "postpartum_haemorrhage",
+  "archetype_version": "2.0.0",
+  "title": "Primary Postpartum Haemorrhage (Uterine Atony) & Haemorrhagic Shock",
+  "specialty": "Obstetrics / Emergency Medicine",
+  "subspecialty": "Obstetric Emergency Resuscitation",
+  "guidelines": [
+    "WHO Recommendations on the Prevention and Treatment of Postpartum Haemorrhage (E-MOTIVE Bundle)",
+    "RCOG Green-top Guideline No. 52: Prevention and Management of Postpartum Haemorrhage"
+  ],
+  "source_references": [
+    {
+      "title": "WHO Roadmap & E-MOTIVE Bundle for Postpartum Haemorrhage Management",
+      "authority": "World Health Organization",
+      "year": "2023",
+      "url": "https://www.who.int/publications/i/item/9789240081802",
+      "identifier": "WHO-PPH-2023"
+    },
+    {
+      "title": "WOMAN Trial: Early Tranexamic Acid in Postpartum Haemorrhage",
+      "authority": "The Lancet / WHO",
+      "year": "2017",
+      "url": "https://doi.org/10.1016/S0140-6736(17)30638-4",
+      "identifier": "DOI:10.1016/S0140-6736(17)30638-4"
+    }
+  ],
+  "pathophysiology": "Failure of myometrial contraction following delivery (uterine atony) resulting in rapid placental-bed arterial blood loss, hypovolaemic shock, and obstetric coagulopathy.",
+  "demographics_supported": [
+    "black-female", "white-female", "south-asian-female", "east-asian-female", "hispanic-female", "middle-eastern-female"
+  ],
+  "typical_age_range": [19, 43],
+  "variation_envelope": {
+    "allowed_age_groups": ["young_adult", "middle_adult"],
+    "min_age_years": 16,
+    "max_age_years": 48,
+    "allowed_sexes": ["female"],
+    "pregnancy_allowed": true,
+    "pregnancy_required": true,
+    "allowed_pregnancy_statuses": ["postpartum"],
+    "allowed_comorbidities": ["anaemia", "hypertension", "diabetes", "type2_diabetes", "sickle_cell_disease", "hiv_immunosuppression"],
+    "allowed_severities": ["moderate", "severe", "critical"],
+    "allowed_presentations": ["classic", "late_presentation", "decompensated"],
+    "allowed_complications": ["coagulopathy", "acute_kidney_injury"],
+    "allowed_resource_settings": ["tertiary_icu", "emergency_department", "district_hospital", "primary_health_centre", "rural_clinic"]
+  },
+  "learning_objectives": [
+    "Recognize primary postpartum haemorrhage and shock index instability immediately after delivery",
+    "Execute the WHO E-MOTIVE first-response bundle concurrently (uterine massage, oxytocics, tranexamic acid, IV fluids, exam & escalation)",
+    "Evaluate the 4 Ts of PPH systematically (Tone, Trauma, Tissue, Thrombin)",
+    "Activate Major Obstetric Haemorrhage Protocol and senior obstetric/anaesthetic escalation"
+  ],
+  "baseline_vitals_rules": {
+    "temp": 36.4,
+    "hr": 128,
+    "rr": 26,
+    "sbp": 84,
+    "dbp": 52,
+    "spo2": 93
+  },
+  "facts": {
+    "onset": "Heavy bright red vaginal bleeding began 35 minutes after spontaneous vaginal delivery.",
+    "symptoms": "Soaked pads with large blood clots, dizziness, blurred vision, palpitations, and cold clammy hands.",
+    "history": "Multiparous postpartum woman following prolonged second stage of labour; placenta delivered apparently complete. No known drug allergies.",
+    "risk": "Estimated blood loss > 1,100 mL with ongoing vaginal bleeding and elevated Shock Index (> 1.4).",
+    "exam": "Pale, clammy postpartum woman; soft, boggy, uncontracted uterine fundus palpable above the umbilicus; active brisk vaginal bleeding."
+  },
+  "investigations_template": {
+    "fbc": {
+      "name": "Full Blood Count (FBC)",
+      "result": "Hb 8.2 g/dL (pre-delivery 11.4 g/dL); Platelets 138 x 10^9/L; WBC 13.4 x 10^9/L.",
+      "interpretation": "Acute haemoglobin drop; resuscitate based on haemodynamic shock without delaying for repeat laboratory Hb.",
+      "appropriate": true,
+      "why": "Establish acute haemoglobin and platelet baseline during major obstetric bleeding."
+    },
+    "group-save-crossmatch": {
+      "name": "ABO/Rh Group, Screen & Emergency Crossmatch",
+      "result": "O Rhesus Positive; 4 units packed red cells and 4 units FFP released under Major Obstetric Haemorrhage Protocol.",
+      "interpretation": "Emergency blood products immediately available for transfusion.",
+      "appropriate": true,
+      "why": "Urgent transfusion readiness in haemorrhagic shock."
+    },
+    "coagulation-screen": {
+      "name": "Coagulation Profile & Fibrinogen",
+      "result": "INR 1.2; APTT 35s; Fibrinogen 1.7 g/L (low for term postpartum physiology).",
+      "interpretation": "Early obstetric hypofibrinogenaemia (< 2.0 g/L); early Tranexamic Acid and fibrinogen/FFP support indicated.",
+      "appropriate": true,
+      "why": "Detect early consumptive obstetric coagulopathy (Thrombin)."
+    },
+    "blood-gas": {
+      "name": "Venous/Arterial Blood Gas & Lactate",
+      "result": "pH 7.30, PaCO2 32 mmHg, HCO3 15.5 mmol/L, Lactate 4.5 mmol/L.",
+      "interpretation": "Metabolic lactic acidosis confirming tissue hypoperfusion from haemorrhagic shock.",
+      "appropriate": true,
+      "why": "Quantify shock severity and resuscitation response."
+    },
+    "ct-abdomen": {
+      "name": "CT Abdomen/Pelvis",
+      "result": "Deferred; unsafe to transfer an actively bleeding hypotensive postpartum patient to CT.",
+      "interpretation": "Immediate bedside obstetric haemorrhage control takes absolute priority.",
+      "appropriate": false,
+      "why": "Unsafe transfer during unstable haemorrhage."
+    }
+  },
+  "expected_differentials": [
+    "uterine atony (Tone)",
+    "genital tract trauma / cervical laceration (Trauma)",
+    "retained placental tissue (Tissue)",
+    "obstetric coagulopathy / DIC (Thrombin)"
+  ],
+  "expected_actions": [
+    "Call for urgent Senior Obstetrician, Anaesthetist, and activate Major Obstetric Haemorrhage Protocol",
+    "Perform immediate bimanual uterine massage and empty bladder via urinary catheter",
+    "Administer first-line uterotonic (IV Oxytocin infusion) and IV Tranexamic Acid 1 g within 3 hours",
+    "Establish 2 large-bore IV cannulae, high-flow oxygen, warmed isotonic crystalloids, and crossmatched blood transfusion",
+    "Inspect lower genital tract and placenta completeness systematically (4 Ts)"
+  ],
+  "critical_errors": [
+    "Failing to initiate immediate uterine massage and first-line Oxytocin therapy",
+    "Delaying IV Tranexamic Acid 1 g and blood/fluid resuscitation in maternal haemorrhagic shock",
+    "Attempting to transfer an unstable haemorrhaging postpartum patient for CT imaging"
+  ]
+}

@@ -407,10 +407,14 @@ def format_measure(key: str, vitals: dict) -> str:
 
 
 def resolve_scenario(case_id: str, case_def: dict | None = None) -> dict | None:
-    """Load a scenario from disk or synthesize a deterministic scenario for compiled/custom cases."""
+    """Load a scenario from disk, use an embedded Case Factory 2.0 scenario, or synthesize a deterministic fallback."""
     scns = load_scenarios()
     if case_id in scns:
         return scns[case_id]
+    if isinstance(case_def, dict) and isinstance(case_def.get("simulation_scenario"), dict):
+        embedded = case_def["simulation_scenario"]
+        if embedded.get("baseline") and embedded.get("interventions"):
+            return embedded
     if not case_def:
         return None
     import re

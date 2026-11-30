@@ -1,0 +1,112 @@
+/* Bestie Clinical Sim — Shared Healthcare SaaS Design Tokens (WP3.1)
+ * Single source of truth for palette, typography, spacing, radii, elevation,
+ * form controls, layout geometry, and clinical status indicators.
+ */
+
+:root {
+  /* Brand Palette (Healthcare SaaS) */
+  --color-navy: #10253d;
+  --color-navy-deep: #0b1b2e;
+  --color-navy-700: #1e3a5f;
+  --color-teal: #147d85;
+  --color-teal-hover: #0f646b;
+  --color-teal-soft: #eaf6f7;
+  --color-teal-border: #b8e6ea;
+
+  /* Semantic Aliases (preserves compatibility across legacy & new stylesheets) */
+  --color-brand-primary: var(--color-teal);
+  --color-brand-hover: var(--color-teal-hover);
+  --color-brand-light: var(--color-teal-soft);
+  --color-brand-border: var(--color-teal-border);
+
+  --color-accent-blue: #1d6fa5;
+  --color-accent-blue-light: #eef6fc;
+  --color-accent-teal: var(--color-teal);
+
+  /* Neutrals */
+  --color-bg-app: #f4f7fa;
+  --color-bg-surface: #ffffff;
+  --color-surface: #ffffff;
+  --color-bg-elevated: #eef3f7;
+  --color-text-main: #10253d;
+  --color-text: #10253d;
+  --color-text-muted: #486581;
+  --color-text-subtle: #627d98;
+  --color-border: #d8e2ec;
+  --color-border-hover: #bcccdc;
+
+  /* Status Indicators */
+  --status-success-bg: #ecfdf3;
+  --status-success-border: #abefc6;
+  --status-success-text: #067647;
+
+  --status-warn-bg: #fffaeb;
+  --status-warn-border: #fedf89;
+  --status-warn-text: #93370d;
+
+  --status-danger-bg: #fef3f2;
+  --status-danger-border: #fecdca;
+  --status-danger-text: #b42318;
+
+  --status-info-bg: #ecfafb;
+  --status-info-border: #b8e6ea;
+  --status-info-text: #0e5a6d;
+
+  --status-neutral-bg: #f0f4f8;
+  --status-neutral-border: #d8e2ec;
+  --status-neutral-text: #334e68;
+
+  --color-danger: #b42318;
+  --color-danger-light: #fef3f2;
+  --color-warning: #b54708;
+  --color-warning-light: #fffaeb;
+
+  /* Typography */
+  --font-main: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 13.5px;
+  --text-base: 15px;
+  --text-lg: 17px;
+  --text-xl: 21px;
+  --text-2xl: 28px;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Restrained Elevation */
+  --shadow-xs: 0 1px 2px rgba(16, 37, 61, 0.04);
+  --shadow-sm: 0 1px 3px rgba(16, 37, 61, 0.06), 0 1px 2px rgba(16, 37, 61, 0.04);
+  --shadow-md: 0 6px 16px rgba(16, 37, 61, 0.07), 0 2px 4px rgba(16, 37, 61, 0.04);
+  --shadow-lg: 0 14px 32px rgba(16, 37, 61, 0.10), 0 4px 10px rgba(16, 37, 61, 0.05);
+  --shadow-card: 0 2px 10px rgba(16, 37, 61, 0.05);
+
+  /* Form Controls & Surfaces */
+  --control-height-sm: 36px;
+  --control-height-md: 42px;
+  --control-height-lg: 46px;
+  --card-padding: 22px;
+  --card-padding-sm: 16px;
+
+  /* Navigation & Breakpoint Geometry */
+  --topbar-height: 68px;
+  --sidebar-width: 264px;
+  --bp-tablet: 1024px;
+  --bp-mobile: 900px;
+}

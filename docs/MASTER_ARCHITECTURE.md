@@ -188,3 +188,13 @@ Change:
 
 
 
+
+
+---
+
+## Case Factory 2.0 Architecture Addendum (`CF2-SPEC-001`)
+Bestie Virtual Teaching Hospital implements **Case Factory 2.0** (`backend/generator/models.py`, `variation.py`, `medical_linter.py`, `factory.py`, `case_factory_routes.py`, and `src/components/CaseFactoryWorkspace.jsx`) to scale clinically coherent scenario authoring toward ~1,000 institutional cases:
+- **Canonical Separation:** `ClinicalCaseBlueprint`, `PatientVariant`, `SimulationScenario`, `AssessmentBlueprint`, `EvidenceBundle`, and `GeneratedCaseInstance`. Every generated case is atomically paired 1:1 with its authoritative `SimulationScenario` (persisted in `case_scenarios` and embedded in immutable `case_versions` snapshots).
+- **Deterministic Reproducibility & Audit:** Explicit seed, versioned archetypes (`v2.0.0`), generator (`v2.0.0`), clinical ruleset (`v0.2.0`), medical linter (`v2.0.0`), SHA-256 content hashes, persisted `case_generation_operations` audit log, and cryptographic replay verification (`/api/case-factory/operations/{generation_id}/replay`).
+- **Expanded Variation & Compatibility Engine:** 10 versioned archetypes, 10 physiological age groups (neonate to geriatric), 12 Fitzpatrick I–VI demographic profiles, pregnancy/trimester/postpartum context, 12+ comorbidities, 6 allergy profiles, 4 severities, 5 presentations, 10 pathology-mapped complications, 4 treatment responses, 4 progression profiles, and 5 resource settings guarded by explicit `COMPAT-*` clinical compatibility rules.
+- **Strict Governance:** Direct `auto_approve` bypasses are disabled (`HTTP 403`). Every procedural, batch, and AI-drafted case enters `Draft` in `clinical_cases` (`Draft → Clinical Review → Approved → Published → Retired`), with optional institutional family-level approval envelopes (`approved_archetype_families`) strictly bounded to approved parameters. See `docs/CASE_FACTORY_2.0_SPECIFICATION.md`.

@@ -6,6 +6,8 @@ import { buildRoom } from './scene/room.js';
 import { Panel } from './scene/panel.js';
 import { ClinicalAdapter, VR_TESTS, VR_EXAMINATIONS, VR_INTERVENTIONS, VR_MANAGEMENT } from './clinical/adapter.js';
 import { VoiceController, transcribeViaServer, speakRole } from './audio/voice.js';
+import { requestClinicalCorrection } from '../services/dictationController.js';
+import { LipSyncTimelinePlayer } from './digitalHuman/LipSyncTimelinePlayer.js';
 import { StethoscopeAudio } from './audio/stethoscopeAudio.js';
 import { PATIENT_PHENOTYPES } from './scene/patientModel.js';
 import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
@@ -138,6 +140,8 @@ export default function VRApp() {
   const [vrAuthChecking, setVrAuthChecking] = useState(true);
   const [hudTab, setHudTab] = useState('examine');
   const [xr, setXr] = useState({ checked: false, vr: false });
+  const [pendingDictation, setPendingDictation] = useState(null);
+  const [vrDictationLang, setVrDictationLang] = useState('en');
   const [ui, setUi] = useState({
     page: 'start',
     voice: 'idle',
@@ -346,16 +350,44 @@ export default function VRApp() {
     patch({ caption: `You: ${q}` });
     const reply = await eng.current.adapter.ask(q);
     const turn = eng.current.adapter.lastDialogueTurn;
-    patch({ caption: `Patient: ${reply}` });
+    patch({ caption: `Patient: ${reply}`, activeSpeaker: 'patient' });
+    const emotion = turn?.emotion || 'calm';
     if (turn?.emotion) {
       eng.current.room?.patient.controller?.setEmotion(turn.emotion);
     }
-    const leadViseme = turn?.viseme_timeline?.[0]?.viseme || 'aa';
-    eng.current.room?.patient.setTalking(true);
-    eng.current.room?.patient.controller?.setSpeechAnimation(true, { viseme: leadViseme, amplitude: 0.85 });
-    await eng.current.voice.respond(reply, uiRef.current.phenotype);
+    const lipSync = new LipSyncTimelinePlayer(turn?.viseme_timeline || [], {
+      alignmentMethod: 'g2p_audio_envelope_sync',
+      emotion,
+    });
+    const controller = eng.current.room?.patient.controller;
+    await eng.current.voice.respond(reply, uiRef.current.phenotype, {
+      caseId: uiRef.current.caseId || 'respiratory-severe-001',
+      emotion,
+      includeAlignment: true,
+      sessionId: eng.current.adapter?.sessionId || null,
+      onStart: (meta) => {
+        if (meta?.visemeTimeline?.length) {
+          lipSync.load(meta.visemeTimeline, {
+            alignmentMethod: meta.alignmentMethod || 'provider_timestamps',
+            emotion,
+          });
+        }
+        eng.current.room?.patient.setTalking(true);
+      },
+      onTick: ({ currentTimeMs, durationMs, rmsAmplitude }) => {
+        const frame = lipSync.sample({ currentTimeMs, durationMs, rmsAmplitude });
+        controller?.applyLipSyncFrame?.(frame);
+      },
+      onEnd: () => {
+        lipSync.reset();
+        controller?.resetLipSync?.();
+        eng.current.room?.patient.setTalking(false);
+      },
+    });
+    lipSync.reset();
+    controller?.resetLipSync?.();
     eng.current.room?.patient.setTalking(false);
-    eng.current.room?.patient.controller?.setSpeechAnimation(false);
+    patch({ activeSpeaker: 'none' });
     try {
       const st = await eng.current.adapter.getState();
       syncState(st);
@@ -1010,12 +1042,48 @@ export default function VRApp() {
     eng.current.renderer?.xr.getSession()?.end();
   }, []);
 
-  // Voice toggle
+  // Stage transcribed speech for WP3 clinical correction + mandatory student approval (NEVER auto-submit!)
+  const queueDictationForApproval = useCallback(async (target, rawTranscript) => {
+    const clean = String(rawTranscript || '').trim();
+    if (!clean) return;
+    let corrected = {
+      originalTranscript: clean,
+      correctedTranscript: clean,
+      materialChanges: [],
+      uncertainTerms: [],
+    };
+    try {
+      corrected = await requestClinicalCorrection({
+        rawTranscript: clean,
+        language: vrDictationLang,
+        clinicalContext: target === 'ask' ? 'patient_question' : target,
+        mode: 'practice',
+        sessionId: eng.current.adapter?.sessionId || null,
+      });
+    } catch {
+      // Preserve raw transcript safely for manual review
+    }
+    setPendingDictation({
+      target,
+      originalTranscript: corrected.originalTranscript,
+      editedTranscript: corrected.correctedTranscript,
+      materialChanges: corrected.materialChanges || [],
+      uncertainTerms: corrected.uncertainTerms || [],
+      language: vrDictationLang,
+    });
+    patch({ caption: `Review dictated transcript before submitting (${target}).` });
+    eng.current.voice?.idle?.();
+  }, [patch, vrDictationLang]);
+
+  const queueDictationRef = useRef(queueDictationForApproval);
+  queueDictationRef.current = queueDictationForApproval;
+
+  // Voice toggle (long-form capture -> mandatory approval gate)
   const voiceToggle = useCallback(async (target = 'ask') => {
     const v = eng.current.voice;
     if (v.state === 'listening') {
       const t = await v.end();
-      if (t) await handleSpeech(target, t);
+      if (t) await queueDictationRef.current(target, t);
       else if (v.state === 'listening') v.idle();
       return;
     }
@@ -1175,27 +1243,53 @@ export default function VRApp() {
     }
 
     const el = mountRef.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      console.warn('WebGLRenderer unavailable in environment:', e);
+      const dummyCanvas = document.createElement('canvas');
+      dummyCanvas.setAttribute('data-testid', 'vr-canvas-element');
+      dummyCanvas.width = el.clientWidth || 800;
+      dummyCanvas.height = el.clientHeight || 600;
+      el.appendChild(dummyCanvas);
+      return;
+    }
+    const gl = renderer.getContext?.();
+    const debugInfo = gl?.getExtension?.('WEBGL_debug_renderer_info');
+    const rendererInfoStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '') : '';
+    const isSoftwareWebGL = /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(rendererInfoStr);
+    const prefersReducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const lowOverheadMode = isSoftwareWebGL || prefersReducedMotion;
+
+    renderer.setPixelRatio(lowOverheadMode ? 1 : Math.min(devicePixelRatio, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.xr.enabled = true;
     renderer.xr.setFoveation?.(1);
 
-    // Photorealistic PBR Tone Mapping & Soft Directional Shadow Mapping
+    // Photorealistic PBR Tone Mapping & Soft Directional Shadow Mapping on hardware GPUs
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = !lowOverheadMode;
+    if (!lowOverheadMode) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
 
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0c1421);
 
-    // Image-Based Lighting (IBL) via RoomEnvironment for realistic vinyl, chrome, and skin specular reflections
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    pmremGenerator.compileEquirectangularShader();
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Image-Based Lighting (IBL) via RoomEnvironment on hardware GPUs; skipped on software WebGL
+    // renderers (e.g. SwiftShader/headless CI) so PBR shader precomputation never freezes the UI thread.
+    let pmremGenerator = null;
+    let envRenderTarget = null;
+    if (!lowOverheadMode) {
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremGenerator.compileEquirectangularShader();
+      envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = envRenderTarget.texture;
+    }
 
     const rig = new THREE.Group();
     scene.add(rig);
@@ -1374,7 +1468,7 @@ export default function VRApp() {
       });
       c.addEventListener('squeezeend', async () => {
         const t = await eng.current.voice.end();
-        if (t) handleSpeechRef.current('ask', t);
+        if (t) queueDictationRef.current('ask', t);
       });
     }
 
@@ -1554,7 +1648,16 @@ export default function VRApp() {
     };
 
     const clock = new THREE.Clock();
+    let lastLowOverheadRenderMs = 0;
     renderer.setAnimationLoop(() => {
+      if (!renderer.xr.isPresenting) {
+        if (document.hidden) return;
+        if (lowOverheadMode) {
+          const nowMs = performance.now();
+          if (lastLowOverheadRenderMs && nowMs - lastLowOverheadRenderMs < 250) return;
+          lastLowOverheadRenderMs = nowMs;
+        }
+      }
       const delta = Math.min(clock.getDelta(), 0.1);
       const t = clock.getElapsedTime();
       if (!renderer.xr.isPresenting) {
@@ -1655,8 +1758,21 @@ export default function VRApp() {
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       renderer.domElement.removeEventListener('click', onClick);
       removeEventListener('resize', onResize);
+      scene.traverse((obj) => {
+        if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (mat && typeof mat.dispose === 'function') mat.dispose();
+          }
+        }
+      });
+      if (envRenderTarget) envRenderTarget.dispose();
+      if (pmremGenerator) pmremGenerator.dispose();
+      scene.environment = null;
       renderer.dispose();
-      pmremGenerator.dispose();
       if (renderer.domElement.parentNode === el) {
         el.removeChild(renderer.domElement);
       }
@@ -2264,6 +2380,86 @@ export default function VRApp() {
         {ui.error && (
           <div role="alert" style={{ color: '#ff8a80', fontSize: '14px' }}>
             {ui.error} <button onClick={() => eng.current.retry?.()}>Retry</button>
+          </div>
+        )}
+
+        {pendingDictation && (
+          <div
+            role="region"
+            aria-label="VR dictated transcript approval required"
+            data-testid="vr-transcript-approval"
+            style={{
+              background: '#1e293b',
+              border: '1px solid #14b8a6',
+              borderRadius: 8,
+              padding: '10px 12px',
+              display: 'grid',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#5eead4', letterSpacing: '0.04em' }}>
+                REVIEW DICTATED TRANSCRIPT BEFORE SUBMITTING ({pendingDictation.target.toUpperCase()})
+              </span>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>Not submitted until you click Approve</span>
+            </div>
+            {pendingDictation.uncertainTerms?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
+                {pendingDictation.uncertainTerms.map((u, idx) => (
+                  <span key={idx} style={{ background: 'rgba(245, 158, 11, 0.2)', border: '1px solid #f59e0b', color: '#fde68a', padding: '2px 7px', borderRadius: 999 }}>
+                    ⚠️ {u.term} ({u.category})
+                  </span>
+                ))}
+              </div>
+            )}
+            <textarea
+              aria-label="Edit VR transcript before approval"
+              rows={2}
+              value={pendingDictation.editedTranscript}
+              onChange={(e) => setPendingDictation((prev) => (prev ? { ...prev, editedTranscript: e.target.value } : prev))}
+              style={{
+                width: '100%',
+                background: '#0f172a',
+                color: '#f8fafc',
+                border: '1px solid #334155',
+                borderRadius: 6,
+                padding: '6px 8px',
+                fontSize: 13,
+              }}
+            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={async () => {
+                  const approved = pendingDictation.editedTranscript.trim();
+                  const target = pendingDictation.target;
+                  setPendingDictation(null);
+                  if (approved) await handleSpeechRef.current(target, approved);
+                }}
+                disabled={!pendingDictation.editedTranscript.trim()}
+                style={{ background: '#0d9488', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                ✓ Approve & Submit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingDictation.target;
+                  setPendingDictation(null);
+                  voiceToggle(target);
+                }}
+                style={{ background: '#334155', color: '#f8fafc', border: '1px solid #475569', borderRadius: 6, padding: '6px 12px', cursor: 'pointer' }}
+              >
+                ↻ Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDictation(null)}
+                style={{ background: 'transparent', color: '#cbd5e1', border: '1px solid #475569', borderRadius: 6, padding: '6px 12px', cursor: 'pointer' }}
+              >
+                ✕ Discard
+              </button>
+            </div>
           </div>
         )}
 

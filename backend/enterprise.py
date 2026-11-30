@@ -16,22 +16,28 @@ import json
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Iterable
 
 from identity import (
+    ALLOWED_REGISTRATION_POLICIES,
     ALLOWED_ROLES,
     INSTITUTION_SCOPED_ROLES,
     LEARNER_ROLES,
     PASSWORD_ITERATIONS,
     ROLE_PERMISSIONS,
+    _db_identity_key,
     _password_record,
     create_user,
+    ensure_identity_schema,
     init_identity_schema,
     issue_session,
     utc_now,
 )
 
 GENESIS_HASH = "0" * 64
+SSO_VERIFIED_FEDERATION_ENABLED = False
+_INITIALIZED_ENTERPRISE_DBS: set[tuple[str, int, int]] = set()
 SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
 SCIM_LIST_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 SCIM_CONFIG_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"
@@ -98,6 +104,25 @@ def init_enterprise_schema(db: sqlite3.Connection) -> None:
     CREATE INDEX IF NOT EXISTS idx_scim_tokens_inst ON scim_tokens(institution_id);
     """)
     db.commit()
+
+
+def ensure_enterprise_schema(db_path: Path | str) -> None:
+    """Initialize enterprise schema once per database file (startup / first touch)."""
+    ensure_identity_schema(db_path)
+    key = _db_identity_key(db_path)
+    if key is not None and key in _INITIALIZED_ENTERPRISE_DBS:
+        return
+    db = sqlite3.connect(db_path, timeout=20)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        init_enterprise_schema(db)
+        db.commit()
+    finally:
+        db.close()
+    final_key = _db_identity_key(db_path)
+    if final_key is not None:
+        _INITIALIZED_ENTERPRISE_DBS.add(final_key)
 
 
 # =============================================================================
@@ -489,52 +514,21 @@ def initiate_sso_login(
     institution_id: str,
     redirect_uri: str,
 ) -> dict[str, Any]:
-    """Generate state, nonce, and target authorization URL for enterprise SSO redirect."""
-    cfg = db.execute(
-        """SELECT s.*, i.status AS institution_status
-           FROM sso_configs s
-           JOIN institutions i ON i.institution_id = s.institution_id
-           WHERE s.institution_id = ? AND s.is_active = 1""",
-        (institution_id,),
-    ).fetchone()
-    if not cfg:
-        raise ValueError(f"Active SSO configuration not found for institution {institution_id}")
-    if cfg["institution_status"] != "active":
-        raise ValueError(f"Institution {institution_id} is currently suspended.")
-
-    state_token = secrets.token_urlsafe(32)
-    nonce = secrets.token_urlsafe(32)
-    now_dt = datetime.now(timezone.utc)
-    expires_dt = now_dt + timedelta(minutes=15)
-
-    db.execute(
-        """INSERT INTO sso_states(state_token, institution_id, nonce, redirect_uri, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (
-            state_token,
-            institution_id,
-            nonce,
-            redirect_uri,
-            now_dt.isoformat(timespec="seconds"),
-            expires_dt.isoformat(timespec="seconds"),
-        ),
+    """Fail-closed until genuine OIDC Authorization Code + PKCE + JWKS / signed SAML is implemented."""
+    write_departmental_audit(
+        db,
+        actor_user_id=None,
+        institution_id=institution_id if db.execute("SELECT 1 FROM institutions WHERE institution_id=?", (institution_id,)).fetchone() else None,
+        action="sso:login_blocked_disabled",
+        resource_type="sso",
+        resource_id=institution_id,
+        outcome="denied",
+        metadata={"reason": "verified_idp_exchange_not_enabled"},
     )
     db.commit()
-
-    auth_url = (
-        f"{cfg['authorization_endpoint']}?"
-        f"response_type=code&client_id={cfg['client_id']}"
-        f"&scope=openid+profile+email&state={state_token}&nonce={nonce}"
-        f"&redirect_uri={redirect_uri}"
+    raise NotImplementedError(
+        "Institutional SSO sign-in is disabled until verified server-side OIDC Authorization Code + PKCE + JWKS validation or signed SAML 2.0 assertion verification is implemented."
     )
-
-    return {
-        "institution_id": institution_id,
-        "idp_type": cfg["idp_type"],
-        "authorization_url": auth_url,
-        "state_token": state_token,
-        "expires_in_seconds": 900,
-    }
 
 
 def complete_sso_callback(
@@ -544,126 +538,30 @@ def complete_sso_callback(
     code: str | None = None,
     assertion_claims: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Validate SSO callback, perform JIT provisioning, issue session token, and record audit log."""
+    """Fail-closed SSO callback guard: NEVER trusts client-supplied identity or role claims."""
     st_row = db.execute(
-        "SELECT * FROM sso_states WHERE state_token=?", (state_token,)
+        "SELECT institution_id FROM sso_states WHERE state_token=?", (state_token,)
     ).fetchone()
-    if not st_row:
-        raise ValueError("Invalid or expired SSO state token.")
-
-    if datetime.fromisoformat(st_row["expires_at"]) <= datetime.now(timezone.utc):
+    inst_id = st_row["institution_id"] if st_row else None
+    if st_row:
         db.execute("DELETE FROM sso_states WHERE state_token=?", (state_token,))
-        db.commit()
-        raise ValueError("SSO state token has expired. Please initiate sign-in again.")
-
-    institution_id = st_row["institution_id"]
-
-    # Verify institution status
-    inst_row = db.execute("SELECT * FROM institutions WHERE institution_id=?", (institution_id,)).fetchone()
-    if not inst_row or inst_row["status"] != "active":
-        raise ValueError("Institution is suspended or inactive.")
-
-    cfg_row = db.execute("SELECT * FROM sso_configs WHERE institution_id=?", (institution_id,)).fetchone()
-    if not cfg_row or not cfg_row["is_active"]:
-        raise ValueError("Institution SSO configuration is not active.")
-
-    # In production, claims come from OIDC token exchange or validated SAML XML assertion
-    claims = assertion_claims or {}
-    email = claims.get("email") or f"sso-user-{secrets.token_hex(4)}@{cfg_row['domain_hint'] or 'university.edu'}".replace("@@", "@")
-    display_name = claims.get("name") or claims.get("display_name") or "Institutional Member"
-    # Prevent client-supplied SSO assertion claims from escalating past institutional defaults.
-    configured_default = cfg_row["default_role"] or "medical_student"
-    if configured_default not in INSTITUTION_SCOPED_ROLES:
-        configured_default = "medical_student"
-    claimed_role = str(claims.get("role") or "").strip().casefold()
-    if claimed_role == "platform_admin":
-        raise ValueError("SSO assertions cannot provision platform_admin accounts.")
-    if claimed_role in LEARNER_ROLES or claimed_role == configured_default:
-        role = claimed_role
-    else:
-        role = configured_default
-
-    email_normalized = email.strip().casefold()
-
-    # Domain restriction check
-    if cfg_row["domain_hint"] and not email_normalized.endswith(cfg_row["domain_hint"]):
-        write_departmental_audit(
-            db,
-            actor_user_id=None,
-            institution_id=institution_id,
-            action="sso:login",
-            resource_type="sso",
-            resource_id=email_normalized,
-            outcome="denied",
-            metadata={"reason": f"Email domain does not match required {cfg_row['domain_hint']}"},
-        )
-        db.commit()
-        raise ValueError(f"Email {email} is not permitted for this institution SSO ({cfg_row['domain_hint']} required).")
-
-    # Find or provision user JIT
-    u_row = db.execute("SELECT * FROM users WHERE email_normalized=?", (email_normalized,)).fetchone()
-    if u_row:
-        if u_row["institution_id"] != institution_id:
-            raise ValueError("Account is registered under a different institution.")
-        if u_row["status"] != "active":
-            raise ValueError("Account is currently disabled or locked.")
-        user_id = u_row["user_id"]
-    else:
-        # Just-in-time user provisioning
-        user_id = create_user(
-            db,
-            email=email_normalized,
-            display_name=display_name,
-            password=secrets.token_urlsafe(24),  # Strong random password placeholder
-            role=role,
-            institution_id=institution_id,
-        )
-        write_departmental_audit(
-            db,
-            actor_user_id=user_id,
-            actor_role=role,
-            institution_id=institution_id,
-            action="sso:jit_provision_user",
-            resource_type="user",
-            resource_id=user_id,
-            outcome="success",
-            metadata={"email": email_normalized, "role": role},
-        )
-
-    # Issue session
-    token = issue_session(db, user_id, lifetime_hours=8)
-
-    # Consume state token (single-use)
-    db.execute("DELETE FROM sso_states WHERE state_token=?", (state_token,))
-
     write_departmental_audit(
         db,
-        actor_user_id=user_id,
-        actor_role=role,
-        institution_id=institution_id,
-        action="sso:login",
+        actor_user_id=None,
+        institution_id=inst_id,
+        action="sso:callback_rejected_unverified",
         resource_type="sso",
-        resource_id=user_id,
-        outcome="success",
-        metadata={"email": email_normalized, "method": cfg_row["idp_type"]},
+        resource_id=inst_id,
+        outcome="denied",
+        metadata={
+            "reason": "client_supplied_claims_forbidden_and_verified_idp_exchange_unavailable",
+            "claims_supplied": bool(assertion_claims),
+        },
     )
     db.commit()
-
-    user_info = db.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
-    return {
-        "access_token": token,
-        "token_type": "Bearer",
-        "expires_in_hours": 8,
-        "user": {
-            "user_id": user_info["user_id"],
-            "email": user_info["email_normalized"],
-            "display_name": user_info["display_name"],
-            "role": user_info["role"],
-            "institution_id": user_info["institution_id"],
-            "institution_name": inst_row["name"],
-            "permissions": sorted(ROLE_PERMISSIONS.get(user_info["role"], set())),
-        },
-    }
+    raise PermissionError(
+        "Institutional SSO callback is disabled. Client-supplied identity claims are not trusted; verified server-side OIDC code exchange and cryptographic token signature verification are required."
+    )
 
 
 def generate_sp_metadata_xml(institution_id: str, base_url: str = "https://bestie-clinical-sim.edu") -> str:
@@ -996,6 +894,50 @@ def create_institution(db: sqlite3.Connection, name: str, institution_id: str | 
     )
     db.commit()
     return {"institution_id": inst_id, "name": name.strip(), "status": "active", "created_at": now}
+
+
+def update_institution_onboarding(
+    db: sqlite3.Connection,
+    *,
+    institution_id: str,
+    registration_policy: str,
+    allowed_domains: list[str] | None = None,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    """Configure controlled learner registration policy and verified institutional email domains."""
+    policy = registration_policy.strip().casefold()
+    if policy not in ALLOWED_REGISTRATION_POLICIES:
+        raise ValueError(f"Unsupported registration_policy '{policy}'.")
+    inst = db.execute("SELECT * FROM institutions WHERE institution_id=?", (institution_id,)).fetchone()
+    if not inst:
+        raise ValueError(f"Institution {institution_id} not found.")
+    normalized_domains: list[str] = []
+    for raw in allowed_domains or []:
+        d = raw.strip().lstrip("@").casefold()
+        if d and "." in d and "@" not in d and " " not in d:
+            if d not in normalized_domains:
+                normalized_domains.append(d)
+    domains_csv = ",".join(normalized_domains)
+    db.execute(
+        "UPDATE institutions SET registration_policy=?, allowed_domains=? WHERE institution_id=?",
+        (policy, domains_csv, institution_id),
+    )
+    write_departmental_audit(
+        db,
+        actor_user_id=actor_user_id,
+        institution_id=institution_id,
+        action="tenant:onboarding_updated",
+        resource_type="institution",
+        resource_id=institution_id,
+        outcome="success",
+        metadata={"registration_policy": policy, "allowed_domains": normalized_domains},
+    )
+    db.commit()
+    return {
+        "institution_id": institution_id,
+        "registration_policy": policy,
+        "allowed_domains": normalized_domains,
+    }
 
 
 def suspend_institution(db: sqlite3.Connection, institution_id: str, reason: str = "Administrative action") -> dict[str, Any]:

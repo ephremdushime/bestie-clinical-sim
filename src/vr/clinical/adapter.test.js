@@ -921,6 +921,50 @@ test('ClinicalAdapter multiplayer encounter: ticket, presence roster, event sync
   assert.equal(a.multiplayerSocket, null);
 });
 
+test('WP1 getCurrentUser honors authenticated contract, clears only on 401/403, and preserves session on 5xx/network errors', async () => {
+  const s = store();
+  const cached = { id: 'u-1', user_id: 'u-1', name: 'Amara', display_name: 'Amara', role: 'medical_student' };
+  s.setItem('bcsAccessToken', 'valid-token-1');
+  s.setItem('bcsAccount', JSON.stringify(cached));
+
+  // 1. Valid /api/auth/me response with authenticated: true
+  const okAdapter = new ClinicalAdapter({
+    fetchImpl: async () => json({ authenticated: true, user: cached }, 200),
+    storage: s,
+  });
+  const okUser = await okAdapter.getCurrentUser();
+  assert.equal(okUser.user_id, 'u-1');
+  assert.equal(s.getItem('bcsAccessToken'), 'valid-token-1');
+
+  // 2. Transient network failure MUST NOT clear saved token
+  const netAdapter = new ClinicalAdapter({
+    fetchImpl: async () => { throw new TypeError('Failed to fetch'); },
+    storage: s,
+  });
+  const netUser = await netAdapter.getCurrentUser();
+  assert.equal(netUser.user_id, 'u-1');
+  assert.equal(s.getItem('bcsAccessToken'), 'valid-token-1');
+
+  // 3. Server 503 outage MUST NOT clear saved token
+  const outageAdapter = new ClinicalAdapter({
+    fetchImpl: async () => json({ detail: 'Service unavailable' }, 503),
+    storage: s,
+  });
+  const outageUser = await outageAdapter.getCurrentUser();
+  assert.equal(outageUser.user_id, 'u-1');
+  assert.equal(s.getItem('bcsAccessToken'), 'valid-token-1');
+
+  // 4. Explicit 401 MUST clear saved token and cached account
+  const unauthAdapter = new ClinicalAdapter({
+    fetchImpl: async () => json({ detail: 'Session has expired.' }, 401),
+    storage: s,
+  });
+  const unauthUser = await unauthAdapter.getCurrentUser();
+  assert.equal(unauthUser, null);
+  assert.equal(s.getItem('bcsAccessToken'), null);
+  assert.equal(s.getItem('bcsAccount'), null);
+});
+
 
 
 

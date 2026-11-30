@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export const ABG_SCENARIOS = {
   sepsis_pneumonia: {
@@ -124,12 +124,17 @@ export function AbgModal({ isOpen, onClose, oxygenActive = false, onLogEvent, on
   const [selectedDiagnosis, setSelectedDiagnosis] = useState('');
   const [feedback, setFeedback] = useState(null);
 
+  const onAnalyzeRef = useRef(onAnalyzeAbg);
+  onAnalyzeRef.current = onAnalyzeAbg;
+  const onLogRef = useRef(onLogEvent);
+  onLogRef.current = onLogEvent;
+
   useEffect(() => {
     if (isOpen) {
-      onAnalyzeAbg?.('arterial');
-      onLogEvent?.('Point-of-care Arterial Blood Gas panel analyzed.');
+      onAnalyzeRef.current?.('arterial');
+      onLogRef.current?.('Point-of-care Arterial Blood Gas panel analyzed.');
     }
-  }, [isOpen, onAnalyzeAbg, onLogEvent]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

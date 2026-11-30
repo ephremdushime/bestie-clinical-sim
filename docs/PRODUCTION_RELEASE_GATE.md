@@ -4,13 +4,13 @@
 
 ## Gate 0 — automated engineering evidence
 
-- [x] CI on main passed for commit 33e9394ac7c456fba67f56487a9755067e9dccc8: backend release tests, frontend build/browser tests, live-backend browser workflows, container builds, Compose validation, non-root API checks and Nginx validation.
-- [x] Tenant isolation, assessment-version integrity and historical ownership quarantine have automated regression coverage.
-- [ ] Pin a committed frontend lockfile and use reproducible dependency installation (npm ci); CI currently uses npm install.
-- [ ] Add dependency/SBOM and secret scanning, vulnerability triage, and a documented update cadence.
-- [ ] Complete full accessibility review and broader browser/device coverage.
+- [x] Automated engineering suites on `feat/modernization-hardening` (reconciled across WP0–WP7): backend pytest suites, frontend unit tests (`npm run test:unit`), frontend production build (`npm run build`), headless Playwright browser workflows (including software-WebGL VR HUD verification), and live-backend Playwright E2E workflows.
+- [x] Tenant isolation, institutional onboarding/approval/password-reset controls, fail-closed unverified SSO (`HTTP 501`), structured JSON observability, assessment-version integrity, and historical ownership quarantine have automated regression coverage.
+- [x] Committed `package-lock.json` pinned with reproducible `npm ci --no-audit --no-fund` in `.github/workflows/ci.yml` and `Dockerfile.frontend`.
+- [ ] Add automated SBOM generation, secret scanning, and resolve upstream `vite`/`esbuild` dev-server advisories via a dedicated lockfile maintenance PR (`npm audit --omit=dev` currently reports 0 critical, 1 high, 1 moderate dev-server advisories).
+- [ ] Complete formal manual assistive-technology (screen-reader) review and physical Meta Quest / mobile device testing beyond automated desktop/mobile viewport Playwright runs.
 
-CI evidence: https://github.com/ephremdushime/bestie-clinical-sim/actions/runs/40138514028
+Baseline CI reference: https://github.com/ephremdushime/bestie-clinical-sim/actions/runs/45083682863 (prior run with VR/live-E2E failures, remediated on `feat/modernization-hardening`; rerun GitHub Actions after PR push to record green CI run link and container builds).
 
 ## Gate 1 — clinical content and assessment validity (BLOCKED)
 
@@ -73,14 +73,14 @@ Only supervised technical demonstrations using fictional cases and synthetic dat
 
 ## Final release decision record
 
-- Exact commit / image digest: `feature/virtual-teaching-hospital` (v2.0.0-rc1)
-- Environment and intended use: Institution-controlled staging / simulation environment; supervised formative medical education and OSCE skills training only.
-- Clinical faculty evidence reference: `docs/CLINICAL_EVALUATION_RECORDS_V2.md` (Rwanda MoH, WHO, ATLS provenance; separation of duties enforced; 12 cases linted).
-- Assessment validation evidence reference: `docs/OSCE_EVALUATION_AND_PORTFOLIO_V2.md` (Evidence rubric over immutable ledger events; critical safety fail-safes).
-- Institutional/ethics/privacy approval reference: `docs/INSTITUTIONAL_APPROVAL_PACK.md` & `docs/PILOT_RELEASE_CERTIFICATION_V2.md` (Zero PHI, fictional data, RBAC isolation).
-- Deployment and restore evidence reference: `docs/STAGING_DEPLOYMENT_REHEARSAL.md` & `scripts/disaster_recovery_check.py` (8-step DR drill verified, RPO=0s, RTO<5s).
-- Usability study reference: `docs/USABILITY_STUDY_PROTOCOL_V2.md` (SUS target >= 80.0, NASA-TLX, PQ, SSQ).
-- Independent security report and retest reference: `docs/EXTERNAL_SECURITY_ASSESSMENT.md` (Automated session revocation, rate limits, WebSocket tickets, immutable hash chains).
-- Residual risks / risk owner / expiry: Strictly limited to formative educational simulation; non-consequential grading; review expiry 2027-11-22.
-- Decision: **APPROVED FOR DEFINED FORMATIVE PILOT** (see `docs/PILOT_RELEASE_CERTIFICATION_V2.md`)
-- Accountable approver and date: Clinical Simulation & Medical Education Steering Committee, 2026-11-22
+- Exact commit / image digest: `feat/modernization-hardening` (technical pilot candidate — pending PR review, merge, and fresh CI container build digest)
+- Environment and intended use: Controlled technical demonstration / staging evaluation only; not approved for unsupervised student deployment or real patient care.
+- Clinical faculty evidence reference: **BLOCKED — NOT REVIEWED** (`docs/CLINICAL_FACULTY_VALIDATION_PACK.md` & `docs/CLINICAL_EVALUATION_RECORDS_V2.md`; automated medical linting is not clinical faculty certification).
+- Assessment validation evidence reference: **BLOCKED — FORMATIVE UNVALIDATED** (`docs/OSCE_EVALUATION_AND_PORTFOLIO_V2.md`; no independent psychometric validation study completed).
+- Institutional/ethics/privacy approval reference: **BLOCKED — PENDING** (`docs/INSTITUTIONAL_APPROVAL_PACK.md`; no written institutional/IRB approval recorded).
+- Deployment and restore evidence reference: Local isolated 8-step SQLite backup/restore drill verified (`scripts/backup_database.py`, `scripts/disaster_recovery_check.py`); **EXTERNAL STAGING DEPLOYMENT REHEARSAL NOT RUN** (`docs/STAGING_DEPLOYMENT_REHEARSAL.md`).
+- Usability study reference: Protocol template only (`docs/USABILITY_STUDY_PROTOCOL_V2.md`); no human-subject study executed.
+- Independent security report and retest reference: **NOT PERFORMED — RELEASE BLOCKER** (`docs/EXTERNAL_SECURITY_ASSESSMENT.md`; No independent assessment has been completed).
+- Residual risks / risk owner / expiry: Unassigned pending institutional sponsor; strictly limited to synthetic data and supervised technical demonstration.
+- Decision: **BLOCKED — TECHNICAL PILOT CANDIDATE ONLY (NO-GO FOR UNSUPERVISED INSTITUTIONAL PILOT OR PRODUCTION UNTIL GATES 1–4 ARE COMPLETED)**
+- Accountable approver and date: *Pending named institutional sponsor and clinical faculty sign-off*

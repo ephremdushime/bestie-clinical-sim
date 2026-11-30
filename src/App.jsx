@@ -1,6 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import AnimatedAuthModal from './components/AnimatedAuthModal';
-import { apiRequest } from './utils/api';
+import AppHeader from './components/ui/AppHeader';
+import SidebarNav from './components/ui/SidebarNav';
+import StudentDashboardPanel from './components/student/StudentDashboardPanel';
+import { AlertBanner, LoadingSkeleton } from './components/ui/WorkspacePrimitives';
+import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
+import { sharedVoicePlayer } from './services/voiceService';
 import {
     ADMIN_ROLES,
     BEDSIDE_STAFF_ROLES,
@@ -14,10 +19,12 @@ import {
     hasPermission,
     isViewAllowedForRole,
 } from './config/roles';
-import EncounterView from './views/EncounterView';
-import EducatorConsoleView from './views/EducatorConsoleView';
-import AdminConsoleView from './views/AdminConsoleView';
-import WorklistView from './views/WorklistView';
+
+const HospitalWorkspaceView = lazy(() => import('./components/hospital/HospitalWorkspaceView'));
+const EncounterView = lazy(() => import('./views/EncounterView'));
+const EducatorConsoleView = lazy(() => import('./views/EducatorConsoleView'));
+const AdminConsoleView = lazy(() => import('./views/AdminConsoleView'));
+const WorklistView = lazy(() => import('./views/WorklistView'));
 
 const catalog = [
     { id: 'malaria-001', title: 'Fever and chills', specialty: 'Internal medicine', patient: 'Adult woman', visual: '🧑🏽‍⚕️', description: 'Fever, headache and myalgia; evaluate infectious causes.' },
@@ -139,6 +146,8 @@ export default function App() {
     // Auth & Session Verification
     const [account, setAccount] = useState(null);
     const [authChecking, setAuthChecking] = useState(true);
+    const [sessionNotice, setSessionNotice] = useState('');
+    const [sessionVerifyError, setSessionVerifyError] = useState('');
     const [authModalTab] = useState(() => {
         try {
             return window.location.search.includes('register=1') ? 'register' : 'login';
@@ -147,6 +156,7 @@ export default function App() {
         }
     });
     const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+    const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [showPasswordModal, setShowPasswordModal] = useState(false);
     const [showGovernanceModal, setShowGovernanceModal] = useState(false);
     const [currentPassword, setCurrentPassword] = useState('');
@@ -421,15 +431,89 @@ export default function App() {
         } else if (LEARNER_ROLES.has(role)) {
             if (targetView === 'osce') await loadOsceStations(true);
             else if (targetView === 'portfolio') await loadStudentPortfolio(true);
+            else loadStudentPortfolio(false);
         }
     };
 
     const handleAuthenticated = async (userData) => {
         setErr('');
+        setSessionNotice('');
+        setSessionVerifyError('');
         setAccount(userData);
         const defaultView = getDefaultViewForRole(userData);
         setView(defaultView);
-        await bootstrapRoleData(userData, defaultView);
+        bootstrapRoleData(userData, defaultView);
+    };
+
+    const verifySavedSession = async (externalSignal = undefined) => {
+        const token = sessionStorage.getItem('bcsAccessToken') || '';
+        if (!token) {
+            sessionStorage.removeItem('bcsAccount');
+            setAccount(null);
+            setSessionVerifyError('');
+            setAuthChecking(false);
+            return;
+        }
+        try {
+            const { data } = await apiRequestWithMeta('/auth/me', {
+                timeoutMs: 10_000,
+                retries: 0,
+                signal: externalSignal,
+            });
+            if (!data?.authenticated || !data?.user) {
+                sessionStorage.removeItem('bcsAccessToken');
+                sessionStorage.removeItem('bcsAccount');
+                sessionStorage.removeItem('bcsSessionToken');
+                setAccount(null);
+                setSessionNotice('Your session could not be verified. Please sign in again.');
+                return;
+            }
+            sessionStorage.setItem('bcsAccount', JSON.stringify(data.user));
+            setAccount(data.user);
+            setSessionNotice('');
+            setSessionVerifyError('');
+
+            let nextView = getDefaultViewForRole(data.user);
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const reqView = params.get('view');
+                if (reqView && isViewAllowedForRole(data.user, reqView, false)) {
+                    nextView = reqView;
+                }
+            } catch { }
+            setView(nextView);
+            setAuthChecking(false);
+            bootstrapRoleData(data.user, nextView);
+        } catch (verifyErr) {
+            if (verifyErr instanceof ApiError && verifyErr.code === 'ABORTED') {
+                return;
+            }
+            if (verifyErr instanceof ApiError && (verifyErr.status === 401 || verifyErr.status === 403)) {
+                sessionStorage.removeItem('bcsAccessToken');
+                sessionStorage.removeItem('bcsAccount');
+                sessionStorage.removeItem('bcsSessionToken');
+                setAccount(null);
+                setSessionNotice(verifyErr.message || 'Your session has expired or is no longer valid. Please sign in again.');
+                setSessionVerifyError('');
+                return;
+            }
+            // Preserve valid saved session on transient network failure, timeout, or 5xx backend error.
+            let cachedUser = null;
+            try {
+                const raw = sessionStorage.getItem('bcsAccount');
+                if (raw) cachedUser = JSON.parse(raw);
+            } catch { /* ignore invalid cache */ }
+            const reason = verifyErr?.message || 'Unable to reach the server to verify your session.';
+            setSessionVerifyError(`${reason} Your saved session has been preserved.`);
+            if (cachedUser) {
+                setAccount(cachedUser);
+                setView(getDefaultViewForRole(cachedUser));
+            }
+        } finally {
+            if (!externalSignal?.aborted) {
+                setAuthChecking(false);
+            }
+        }
     };
 
     useEffect(() => {
@@ -437,45 +521,9 @@ export default function App() {
         sessionStorage.removeItem('bcsPilotToken');
         sessionStorage.removeItem('bcsEducatorToken');
         sessionStorage.removeItem('bcsAdminToken');
-
-        const verify = async () => {
-            const token = sessionStorage.getItem('bcsAccessToken') || '';
-            if (!token) {
-                sessionStorage.removeItem('bcsAccount');
-                setAccount(null);
-                setAuthChecking(false);
-                return;
-            }
-            try {
-                const res = await fetch('/api/auth/me', {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                if (!res.ok) throw new Error('Session invalid');
-                const data = await res.json();
-                if (!data?.authenticated || !data?.user) throw new Error('Unauthenticated');
-                sessionStorage.setItem('bcsAccount', JSON.stringify(data.user));
-                setAccount(data.user);
-
-                let nextView = getDefaultViewForRole(data.user);
-                try {
-                    const params = new URLSearchParams(window.location.search);
-                    const reqView = params.get('view');
-                    if (reqView && isViewAllowedForRole(data.user, reqView, false)) {
-                        nextView = reqView;
-                    }
-                } catch { }
-                setView(nextView);
-                await bootstrapRoleData(data.user, nextView);
-            } catch {
-                sessionStorage.removeItem('bcsAccessToken');
-                sessionStorage.removeItem('bcsAccount');
-                sessionStorage.removeItem('bcsSessionToken');
-                setAccount(null);
-            } finally {
-                setAuthChecking(false);
-            }
-        };
-        verify();
+        const controller = new AbortController();
+        verifySavedSession(controller.signal);
+        return () => controller.abort();
     }, []);
 
     // Exam countdown timer
@@ -596,14 +644,18 @@ export default function App() {
         setNotePlan('');
     };
 
-    const speak = (text) => {
-        if (voice && window.speechSynthesis) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.lang = 'en-US';
-            u.rate = Number(speed);
-            window.speechSynthesis.speak(u);
-        }
+    const speak = (text, options = {}) => {
+        if (!voice || !text) return;
+        const parsedSpeed = Number(speed);
+        const safeSpeed = Number.isFinite(parsedSpeed) ? Math.max(0.75, Math.min(1.25, parsedSpeed)) : 0.96;
+        sharedVoicePlayer.speak(text, {
+            caseId: options.role ? null : (options.caseId || session?.case_id || caseId || null),
+            role: options.role || null,
+            emotion: options.emotion || 'calm',
+            speed: safeSpeed,
+            sessionId: session?.session_id || null,
+            ...options,
+        }).catch(() => {});
     };
 
     const applySimState = (st) => {
@@ -895,7 +947,7 @@ export default function App() {
         setExamCode('');
         await start('practice', station.case_id);
         setActiveOsceStation(station);
-        setOsceTimeLeft((station.duration_minutes || 8) * 60);
+        setOsceTimeLeft((station.time_allowed_minutes || station.duration_minutes || 15) * 60);
         setOsceWarningBell(false);
         setActiveOsceEvaluation(null);
     };
@@ -1120,11 +1172,11 @@ export default function App() {
     // Unauthenticated Auth-First Portal
     if (authChecking) {
         return (
-            <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#07111a', color: '#e2e8f0', fontFamily: 'Inter, system-ui, sans-serif' }}>
-                <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '28px', marginBottom: '10px' }}>🩺</div>
-                    <b style={{ display: 'block', fontSize: '16px', marginBottom: '4px' }}>BESTIE CLINICAL SIM</b>
-                    <small style={{ color: '#94a3b8' }}>Verifying institutional clinical session…</small>
+            <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f4f7fa', color: '#10253d', fontFamily: 'Inter, system-ui, sans-serif', padding: '24px' }}>
+                <div style={{ textAlign: 'center', background: '#ffffff', border: '1px solid #d8e2ec', borderRadius: '14px', padding: '28px 32px', boxShadow: '0 8px 24px rgba(16, 37, 61, 0.06)' }}>
+                    <div style={{ width: '44px', height: '44px', margin: '0 auto 12px', borderRadius: '10px', background: '#147d85', color: '#ffffff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: '20px' }} aria-hidden="true">B</div>
+                    <b style={{ display: 'block', fontSize: '16px', marginBottom: '4px', letterSpacing: '0.02em' }}>BESTIE CLINICAL SIM</b>
+                    <small style={{ color: '#486581' }}>Verifying institutional clinical session…</small>
                 </div>
             </div>
         );
@@ -1136,6 +1188,9 @@ export default function App() {
                 isOpen={true}
                 canClose={false}
                 defaultTab={authModalTab}
+                sessionNotice={sessionNotice}
+                sessionVerifyError={sessionVerifyError}
+                onRetrySession={() => { setAuthChecking(true); verifySavedSession(); }}
                 onAuthenticated={handleAuthenticated}
                 onLaunchVr={() => { window.location.href = '/?vr=1'; }}
             />
@@ -1150,150 +1205,66 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            <header className="topbar">
-                <button className="brand" onClick={() => navigateView(getDefaultViewForRole(account))}>
-                    <span className="brand-icon">B</span>
-                    <span>
-                        <b>BESTIE CLINICAL SIM</b>
-                        <small>{account.institution_name || 'Clinical Reasoning · Simulation · Assessment'}</small>
-                    </span>
-                </button>
-                <div className="top-actions" style={{ position: 'relative' }}>
-                    <span
-                        style={{
-                            padding: '5px 11px',
-                            borderRadius: '999px',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            background: roleMeta.badgeBg,
-                            color: roleMeta.badgeColor,
-                        }}
-                    >
-                        {roleMeta.label}
-                    </span>
-
-                    {vrPermitted && (
-                        <button
-                            className="vr-launch-btn small-btn"
-                            onClick={() => {
-                                const c = session?.case_id || caseId;
-                                window.location.href = c ? `/?vr=1&case=${encodeURIComponent(c)}` : '/?vr=1';
-                            }}
-                        >
-                            🥽 Launch 3D / VR Bay
-                        </button>
-                    )}
-
-                    <button
-                        className="secondary small-btn"
-                        onClick={() => setAccountMenuOpen(o => !o)}
-                        title="Account & Settings"
-                    >
-                        {account.display_name} ▾
-                    </button>
-
-                    {accountMenuOpen && (
-                        <div
-                            style={{
-                                position: 'absolute',
-                                top: '115%',
-                                right: 0,
-                                width: '260px',
-                                background: '#ffffff',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: '12px',
-                                boxShadow: '0 16px 36px rgba(15,23,42,0.16)',
-                                padding: '12px',
-                                zIndex: 1000,
-                                display: 'grid',
-                                gap: '8px',
-                            }}
-                        >
-                            <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
-                                <b style={{ display: 'block', fontSize: '13px', color: '#0f172a' }}>{account.display_name}</b>
-                                <small style={{ display: 'block', color: '#64748b' }}>{account.email}</small>
-                                <small style={{ display: 'block', color: '#0369a1', fontWeight: 600, marginTop: '2px' }}>
-                                    {account.institution_name || account.institution_id}
-                                </small>
-                            </div>
-                            <button
-                                className="secondary small-btn"
-                                onClick={() => { setAccountMenuOpen(false); setShowPasswordModal(true); }}
-                            >
-                                🔑 Change Password
-                            </button>
-                            <button
-                                className="secondary small-btn"
-                                onClick={() => { setAccountMenuOpen(false); setShowGovernanceModal(true); }}
-                            >
-                                ⚖️ AI Governance & Ethics
-                            </button>
-                            <button className="secondary small-btn" onClick={signOut} style={{ color: '#b91c1c' }}>
-                                Sign Out
-                            </button>
-                        </div>
-                    )}
-                </div>
-            </header>
+            <AppHeader
+                account={account}
+                roleMeta={roleMeta}
+                vrPermitted={vrPermitted}
+                vrTargetCaseId={session?.case_id || caseId}
+                mobileNavOpen={mobileNavOpen}
+                onToggleMobileNav={() => setMobileNavOpen((o) => !o)}
+                onBrandClick={() => {
+                    setMobileNavOpen(false);
+                    navigateView(getDefaultViewForRole(account));
+                }}
+                accountMenuOpen={accountMenuOpen}
+                setAccountMenuOpen={setAccountMenuOpen}
+                onOpenPasswordModal={() => setShowPasswordModal(true)}
+                onOpenGovernanceModal={() => setShowGovernanceModal(true)}
+                onSignOut={signOut}
+            />
 
             <div className="app-body">
-                <aside className="sidebar">
-                    <div className="side-caption">{roleMeta.track.toUpperCase()} WORKSPACE</div>
-                    <nav className="side-nav">
-                        {navItems.map(([k, icon, label]) => (
-                            <button
-                                key={k}
-                                className={view === k ? 'active' : ''}
-                                onClick={() => navigateView(k)}
-                            >
-                                <span>{icon}</span>
-                                {label}
-                            </button>
-                        ))}
-                    </nav>
-
-                    <div className="side-box">
-                        <label className="field-label">Active Institutional Profile</label>
-                        <div style={{ fontSize: '13px', lineHeight: 1.4 }}>
-                            <b>{account.display_name}</b>
-                            <div style={{ color: 'var(--color-text-subtle)', marginTop: '2px' }}>{roleMeta.label}</div>
-                            <div style={{ color: '#0f766e', fontSize: '11px', marginTop: '4px', fontWeight: 600 }}>
-                                {account.institution_name || account.institution_id}
-                            </div>
-                        </div>
-
-                        {session && (
-                            <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--color-border)' }}>
-                                <small style={{ display: 'block', fontWeight: 700, color: '#0369a1' }}>ACTIVE ENCOUNTER #{session.session_id}</small>
-                                <small style={{ display: 'block', marginTop: '2px' }}>{currentCase.title}</small>
-                                {simState?.news2 && (
-                                    <small style={{ display: 'block', color: simState.news2.total >= 5 ? '#dc2626' : '#059669', fontWeight: 700, marginTop: '2px' }}>
-                                        NEWS2: {simState.news2.total} · Clock T+{simState.clock}m
-                                    </small>
-                                )}
-                                <div style={{ display: 'grid', gap: '6px', marginTop: '8px' }}>
-                                    <button className="secondary small-btn" onClick={() => setView('encounter')}>
-                                        Open Chart →
-                                    </button>
-                                    {vrPermitted && (
-                                        <button
-                                            className="vr-launch-btn small-btn"
-                                            onClick={() => { window.location.href = `/?vr=1&case=${encodeURIComponent(session.case_id)}`; }}
-                                        >
-                                            🥽 Enter 3D / VR Bay
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </aside>
+                <SidebarNav
+                    account={account}
+                    roleMeta={roleMeta}
+                    navItems={navItems}
+                    activeView={view}
+                    onNavigate={navigateView}
+                    session={session}
+                    currentCase={currentCase}
+                    simState={simState}
+                    vrPermitted={vrPermitted}
+                    onOpenEncounter={() => setView('encounter')}
+                    mobileOpen={mobileNavOpen}
+                    onCloseMobile={() => setMobileNavOpen(false)}
+                />
 
                 <main className="main">
+                    {sessionVerifyError && (
+                        <AlertBanner
+                            variant="warning"
+                            title="Connection notice"
+                            action={(
+                                <button
+                                    type="button"
+                                    className="secondary small-btn"
+                                    onClick={() => { setAuthChecking(true); verifySavedSession(); }}
+                                >
+                                    Retry connection
+                                </button>
+                            )}
+                        >
+                            {sessionVerifyError}
+                        </AlertBanner>
+                    )}
                     {err && (
-                        <div className="alert error-alert">
-                            <b>Action could not be completed:</b> {err}
-                        </div>
+                        <AlertBanner
+                            variant="error"
+                            title="Action could not be completed"
+                            onDismiss={() => setErr('')}
+                        >
+                            {err}
+                        </AlertBanner>
                     )}
 
                     {/* HOME: CLINICAL CASES (Learners & Attending Physicians) */}
@@ -1332,6 +1303,26 @@ export default function App() {
                                 </div>
                             </div>
 
+                            {LEARNER_ROLES.has(account.role) && (
+                                <StudentDashboardPanel
+                                    account={account}
+                                    cases={cases}
+                                    session={session}
+                                    currentCase={currentCase}
+                                    studentPortfolioData={studentPortfolioData}
+                                    portfolioData={portfolioData}
+                                    onResumeEncounter={() => setView('encounter')}
+                                    onStartRecommended={(recommendedId) => {
+                                        setCaseId(recommendedId);
+                                        setMode('practice');
+                                        setView('practice-setup');
+                                    }}
+                                    onOpenOsce={() => loadOsceStations(true)}
+                                    onOpenPortfolio={() => loadStudentPortfolio(true)}
+                                    onJoinExam={() => navigateView('exam')}
+                                />
+                            )}
+
                             <div className="section-head">
                                 <div>
                                     <div className="eyebrow">CURATED CASE LIBRARY</div>
@@ -1342,32 +1333,65 @@ export default function App() {
                             </div>
 
                             <div className="case-grid">
-                                {cases.map(c => (
-                                    <article className={`case-card ${caseId === c.id ? 'chosen' : ''}`} key={c.id} onClick={() => setCaseId(c.id)}>
-                                        <div className="case-card-top">
-                                            <span className="case-emoji">{c.visual || '🩺'}</span>
-                                            <span className="case-status">
-                                                {c.reviewed_status === 'draft' ? 'DRAFT · REVIEW PENDING' : (c.specialty || 'CLINICAL SCENARIO').toUpperCase()}
-                                            </span>
-                                        </div>
-                                        <h3>{c.title}</h3>
-                                        <p>{c.description || c.specialty}</p>
-                                        <div className="case-meta"><span>{c.specialty}</span><span>{c.patient || 'Simulated patient'}</span></div>
-                                        {canStartSession && (
-                                            <button
-                                                className="text-action"
-                                                onClick={e => {
-                                                    e.stopPropagation();
-                                                    setCaseId(c.id);
-                                                    setMode('practice');
-                                                    setView('practice-setup');
-                                                }}
-                                            >
-                                                Practise this case <span>→</span>
-                                            </button>
-                                        )}
-                                    </article>
-                                ))}
+                                {cases.map(c => {
+                                    const completedCaseIds = new Set([
+                                        ...(portfolioData?.recent_sessions || []).map(s => s.case_id),
+                                        ...(studentPortfolioData?.recent_evaluations || []).map(ev => ev.case_id).filter(Boolean),
+                                    ]);
+                                    const isActiveCase = session?.case_id === c.id;
+                                    const isCompleted = completedCaseIds.has(c.id);
+                                    const durationMins = c.estimated_duration_minutes || (c.id.includes('severe') || c.id.includes('trauma') ? 20 : 15);
+                                    const difficultyLabel = c.difficulty || (c.id.includes('severe') || c.id.includes('trauma') ? 'High Acuity' : 'Core Clinical');
+                                    const modesLabel = Array.isArray(c.available_modes) && c.available_modes.includes('osce')
+                                        ? 'Practice · OSCE'
+                                        : 'Practice';
+                                    const firstObjective = Array.isArray(c.learning_objectives) && c.learning_objectives.length
+                                        ? c.learning_objectives[0]
+                                        : null;
+                                    return (
+                                        <article className={`case-card ${caseId === c.id ? 'chosen' : ''}`} key={c.id} onClick={() => setCaseId(c.id)}>
+                                            <div className="case-card-top">
+                                                <span className="case-emoji">{c.visual || '🩺'}</span>
+                                                <span className="case-status">
+                                                    {c.reviewed_status === 'draft' ? 'DRAFT · REVIEW PENDING' : (c.specialty || 'CLINICAL SCENARIO').toUpperCase()}
+                                                </span>
+                                            </div>
+                                            <h3>{c.title}</h3>
+                                            <p>{c.description || c.specialty}</p>
+                                            <div className="case-badges-row">
+                                                <span className={`ui-badge ${difficultyLabel === 'High Acuity' ? 'ui-badge--warning' : 'ui-badge--info'}`}>
+                                                    {difficultyLabel}
+                                                </span>
+                                                <span className="ui-badge ui-badge--neutral">~{durationMins} min</span>
+                                                <span className="ui-badge ui-badge--neutral">{modesLabel}</span>
+                                                {isActiveCase ? (
+                                                    <span className="ui-badge ui-badge--warning">In Progress</span>
+                                                ) : isCompleted ? (
+                                                    <span className="ui-badge ui-badge--success">Completed</span>
+                                                ) : null}
+                                            </div>
+                                            {firstObjective && (
+                                                <div className="case-objective-note">
+                                                    <b>Objective:</b> {firstObjective}
+                                                </div>
+                                            )}
+                                            <div className="case-meta"><span>{c.specialty}</span><span>{c.patient || 'Simulated patient'}</span></div>
+                                            {canStartSession && (
+                                                <button
+                                                    className="text-action"
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        setCaseId(c.id);
+                                                        setMode('practice');
+                                                        setView('practice-setup');
+                                                    }}
+                                                >
+                                                    Practise this case <span>→</span>
+                                                </button>
+                                            )}
+                                        </article>
+                                    );
+                                })}
                             </div>
 
                             <div className="feature-strip">
@@ -1475,7 +1499,7 @@ export default function App() {
                                     <article className="osce-card" key={st.station_id}>
                                         <div className="osce-card-header">
                                             <span className="osce-badge">{st.specialty}</span>
-                                            <span className="osce-time-badge">⏱ {st.duration_minutes || 8} min</span>
+                                            <span className="osce-time-badge">⏱ {st.time_allowed_minutes || st.duration_minutes || 15} min</span>
                                         </div>
                                         <h3 style={{ margin: '8px 0 4px', fontSize: '18px', fontWeight: 700 }}>{st.title}</h3>
                                         <small style={{ color: 'var(--color-text-subtle)', display: 'block', marginBottom: '8px' }}>Station ID: {st.station_id}</small>
@@ -1506,125 +1530,44 @@ export default function App() {
 
                     {/* HOSPITAL CENSUS & BEDS */}
                     {view === 'hospital' && isViewAllowedForRole(account, 'hospital', Boolean(session)) && (
-                        <div className="educator-page">
-                            <div className="page-title">
-                                <div className="eyebrow">TEACHING HOSPITAL OPERATIONS</div>
-                                <h1>Hospital Census, Triage & Bed Board</h1>
-                                <p>Real-time emergency queue, department bed allocation, clinical safety escalations, and patient intake.</p>
-                            </div>
-                            {hospitalOverviewData && (
-                                <>
-                                    <div className="feature-strip" style={{ marginBottom: '16px' }}>
-                                        <div><span>🛏️</span><b>{hospitalOverviewData.metrics?.occupied_beds}/{hospitalOverviewData.metrics?.total_beds} Beds Occupied ({hospitalOverviewData.metrics?.occupancy_rate_percent}%)</b><small>{hospitalOverviewData.metrics?.available_beds} beds available across wards</small></div>
-                                        <div><span>🚨</span><b>{hospitalOverviewData.metrics?.emergency_department_active} Resus Bays Active</b><small>{hospitalOverviewData.metrics?.patients_awaiting_triage} patients awaiting triage</small></div>
-                                        <div><span>🧪</span><b>{hospitalOverviewData.metrics?.investigations_processed} Diagnostic Orders</b><small>{hospitalOverviewData.metrics?.critical_results_count} priority/critical findings</small></div>
-                                        <div><span>💊</span><b>{hospitalOverviewData.metrics?.prescriptions_total} eMAR Orders</b><small>{hospitalOverviewData.metrics?.pharmacist_safety_interceptions} safety checks flagged</small></div>
-                                    </div>
-                                    {hospitalOverviewData.alerts?.length > 0 && (
-                                        <div className="alert critical-alert" style={{ marginBottom: '16px' }}>
-                                            <div>
-                                                <b>Active Clinical Escalation Alerts</b>
-                                                <ul>{hospitalOverviewData.alerts.map(a => <li key={a.id}><b>[{a.department}] {a.title}:</b> {a.detail}</li>)}</ul>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <section className="panel" style={{ marginBottom: '16px' }}>
-                                        <div className="panel-heading">
-                                            <div><small>EMERGENCY & INPATIENT CENSUS</small><h2>Registered patients & triage queue</h2></div>
-                                            <span className="count-chip">{hospitalOverviewData.patients?.length || 0} patients</span>
-                                        </div>
-                                        {hospitalOverviewData.patients?.length ? (
-                                            <div className="table-wrap">
-                                                <table>
-                                                    <thead><tr><th>MRN</th><th>Patient</th><th>Age / Sex</th><th>Chief Complaint</th><th>Allergies</th><th>Triage Priority</th><th>Location</th><th>Action</th></tr></thead>
-                                                    <tbody>
-                                                        {hospitalOverviewData.patients.map(pt => (
-                                                            <tr key={pt.patient_id}>
-                                                                <td><b>{pt.mrn}</b></td>
-                                                                <td>{pt.full_name}</td>
-                                                                <td>{pt.age} · {pt.sex}</td>
-                                                                <td>{pt.chief_complaint}</td>
-                                                                <td>{pt.allergies}</td>
-                                                                <td><span className={pt.triage_priority.includes('P1') ? 'warn-tag' : 'good-tag'}>{pt.triage_priority}</span></td>
-                                                                <td>{pt.assigned_bed_id || pt.current_department.toUpperCase()}</td>
-                                                                <td>
-                                                                    {canStartSession ? (
-                                                                        <button className="text-action" onClick={() => { setCaseId(pt.case_id); start('practice', pt.case_id); }}>
-                                                                            Receive patient →
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span style={{ color: '#64748b', fontSize: '12px' }}>Census view only</span>
-                                                                    )}
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        ) : (
-                                            <div className="empty-state">No registered patients in this institution's active queue yet.</div>
-                                        )}
-                                    </section>
-                                    <div className="educator-grid">
-                                        <section className="panel">
-                                            <div className="panel-heading"><div><small>BED ALLOCATION BOARD</small><h2>Ward & Resus Beds</h2></div></div>
-                                            <div className="table-wrap">
-                                                <table>
-                                                    <thead><tr><th>Bed ID</th><th>Department</th><th>Status</th><th>Assigned Case</th></tr></thead>
-                                                    <tbody>
-                                                        {(hospitalOverviewData.beds || []).map(b => (
-                                                            <tr key={b.bed_id}>
-                                                                <td><b>{b.bed_id}</b></td>
-                                                                <td>{b.department_name}</td>
-                                                                <td><span className={b.status === 'available' ? 'good-tag' : 'warn-tag'}>{b.status.toUpperCase()}</span></td>
-                                                                <td>{b.case_id || 'Available'}</td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </section>
-                                        {canRegisterPatient && (
-                                            <section className="panel">
-                                                <div className="panel-heading"><div><small>PATIENT INTAKE DESK</small><h2>Register patient arrival</h2></div></div>
-                                                <label className="field-label">Patient full name</label>
-                                                <input value={regName} onChange={e => setRegName(e.target.value)} placeholder="e.g. Samuel Kamanzi" />
-                                                <div className="two-fields">
-                                                    <div><label className="field-label">Age</label><input type="number" value={regAge} onChange={e => setRegAge(e.target.value)} /></div>
-                                                    <div><label className="field-label">Sex</label><input value={regSex} onChange={e => setRegSex(e.target.value)} /></div>
-                                                </div>
-                                                <label className="field-label">Linked scenario</label>
-                                                <select value={regCaseId} onChange={e => setRegCaseId(e.target.value)}>
-                                                    {cases.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-                                                </select>
-                                                <label className="field-label">Triage priority</label>
-                                                <select value={regPriority} onChange={e => setRegPriority(e.target.value)}>
-                                                    <option value="P1 - Immediate (Red)">P1 - Immediate (Red)</option>
-                                                    <option value="P2 - Very Urgent (Orange)">P2 - Very Urgent (Orange)</option>
-                                                    <option value="P3 - Urgent (Yellow)">P3 - Urgent (Yellow)</option>
-                                                    <option value="P4 - Standard (Green)">P4 - Standard (Green)</option>
-                                                </select>
-                                                <label className="field-label">Presenting chief complaint</label>
-                                                <input value={regComplaint} onChange={e => setRegComplaint(e.target.value)} placeholder="Acute dyspnoea and fever" />
-                                                <button className="primary full" disabled={busy || !regName.trim() || !regComplaint.trim()} onClick={registerNewPatient}>
-                                                    Register patient arrival →
-                                                </button>
-                                            </section>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </div>
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={5} /></div>}>
+                            <HospitalWorkspaceView
+                                account={account}
+                                hospitalOverviewData={hospitalOverviewData}
+                                cases={cases}
+                                canStartSession={canStartSession}
+                                canRegisterPatient={canRegisterPatient}
+                                busy={busy}
+                                onRefresh={() => loadHospitalOverview(false)}
+                                onReceivePatient={(targetCaseId) => { setCaseId(targetCaseId); start('practice', targetCaseId); }}
+                                regName={regName}
+                                setRegName={setRegName}
+                                regAge={regAge}
+                                setRegAge={setRegAge}
+                                regSex={regSex}
+                                setRegSex={setRegSex}
+                                regCaseId={regCaseId}
+                                setRegCaseId={setRegCaseId}
+                                regPriority={regPriority}
+                                setRegPriority={setRegPriority}
+                                regComplaint={regComplaint}
+                                setRegComplaint={setRegComplaint}
+                                onRegisterPatient={registerNewPatient}
+                            />
+                        </Suspense>
                     )}
 
                     {/* SPECIALIST QUEUE WORKLIST (Pharmacist, Lab Scientist, Radiologist) */}
                     {view === 'worklist' && SPECIALIST_QUEUE_ROLES.has(account.role) && (
-                        <WorklistView account={account} onError={setErr} />
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={5} /></div>}>
+                            <WorklistView account={account} onError={setErr} />
+                        </Suspense>
                     )}
 
                     {/* TABBED CLINICAL ENCOUNTER VIEW (Learners & Bedside Clinical Staff) */}
                     {view === 'encounter' && session && (
-                        <EncounterView
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <EncounterView
                             account={account}
                             session={session}
                             currentCase={currentCase}
@@ -1646,6 +1589,16 @@ export default function App() {
                             draft={draft}
                             setDraft={setDraft}
                             send={send}
+                            onRealtimeTurn={(turnData) => {
+                                if (!turnData) return;
+                                setMessages((m) => [
+                                    ...m,
+                                    { role: 'student', content: turnData.student_transcript },
+                                    { role: 'patient', content: turnData.patient_reply },
+                                ]);
+                                if (turnData.vitals) setVitals(turnData.vitals);
+                                if (turnData.sim_state) applySimState(turnData.sim_state);
+                            }}
                             voice={voice}
                             speak={speak}
                             hintVisible={hintVisible}
@@ -1712,6 +1665,7 @@ export default function App() {
                             finish={finish}
                             busy={busy}
                         />
+                        </Suspense>
                     )}
 
                     {/* REPORT & OSCE REPORT */}
@@ -1952,7 +1906,8 @@ export default function App() {
 
                     {/* EDUCATOR CONSOLE (Strict Academic Faculty Roles Only) */}
                     {view === 'educator' && EDUCATOR_ROLES.has(account.role) && (
-                        <EducatorConsoleView
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <EducatorConsoleView
                             account={account}
                             educatorTab={educatorTab}
                             setEducatorTab={setEducatorTab}
@@ -2002,31 +1957,34 @@ export default function App() {
                             sessions={sessions}
                             onError={setErr}
                         />
+                        </Suspense>
                     )}
 
                     {/* INSTITUTION / HOSPITAL / PLATFORM ADMIN CONSOLE */}
                     {view === 'admin' && ADMIN_ROLES.has(account.role) && (
-                        <AdminConsoleView
-                            account={account}
-                            auditLogs={auditLogs}
-                            auditTotal={auditTotal}
-                            auditDept={auditDept}
-                            setAuditDept={setAuditDept}
-                            auditOutcome={auditOutcome}
-                            setAuditOutcome={setAuditOutcome}
-                            chainStatus={chainStatus}
-                            auditBusy={auditBusy}
-                            loadAuditLogs={loadAuditLogs}
-                            institutions={institutions}
-                            tenantBusy={tenantBusy}
-                            loadInstitutions={loadInstitutions}
-                            selectedTenantUsage={selectedTenantUsage}
-                            setSelectedTenantUsage={setSelectedTenantUsage}
-                            inspectTenantUsage={inspectTenantUsage}
-                            toggleTenantSuspension={toggleTenantSuspension}
-                            onOpenScimModal={(instId) => { setScimModalTenantId(instId); setScimGeneratedToken(null); }}
-                            onError={setErr}
-                        />
+                        <Suspense fallback={<div className="panel" style={{ padding: '24px' }}><LoadingSkeleton rows={6} /></div>}>
+                            <AdminConsoleView
+                                account={account}
+                                auditLogs={auditLogs}
+                                auditTotal={auditTotal}
+                                auditDept={auditDept}
+                                setAuditDept={setAuditDept}
+                                auditOutcome={auditOutcome}
+                                setAuditOutcome={setAuditOutcome}
+                                chainStatus={chainStatus}
+                                auditBusy={auditBusy}
+                                loadAuditLogs={loadAuditLogs}
+                                institutions={institutions}
+                                tenantBusy={tenantBusy}
+                                loadInstitutions={loadInstitutions}
+                                selectedTenantUsage={selectedTenantUsage}
+                                setSelectedTenantUsage={setSelectedTenantUsage}
+                                inspectTenantUsage={inspectTenantUsage}
+                                toggleTenantSuspension={toggleTenantSuspension}
+                                onOpenScimModal={(instId) => { setScimModalTenantId(instId); setScimGeneratedToken(null); }}
+                                onError={setErr}
+                            />
+                        </Suspense>
                     )}
                 </main>
             </div>
@@ -2048,6 +2006,9 @@ export default function App() {
                             </p>
                             <div style={{ padding: '10px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '14px', fontSize: '13px' }}>
                                 <b>Attesting Reviewer:</b> {account.display_name} ({roleMeta.label})
+                                <div style={{ fontSize: '12px', color: '#486581', marginTop: '4px' }}>
+                                    All score adjustments and certification attestations are sealed with a SHA-256 verification hash and logged in the append-only institutional audit trail.
+                                </div>
                             </div>
                             <div style={{ marginBottom: '16px' }}>
                                 <label className="field-label">Domain Score Adjustments (Optional Faculty Override)</label>

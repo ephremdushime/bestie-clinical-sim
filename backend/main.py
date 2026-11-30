@@ -1,9 +1,11 @@
 """Bestie Clinical Sim v1.3.0 - educational simulation API. Fictional cases only."""
 from __future__ import annotations
 import json, os, sqlite3, secrets, hmac, hashlib, time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone
 import simulation
+from core.observability import METRICS, RequestObservabilityMiddleware, emit_structured_event
 from generator import compiler
 from typing import Any
 import httpx
@@ -32,14 +34,30 @@ LLM_BASE=os.getenv('LLM_BASE_URL','').rstrip('/'); LLM_KEY=os.getenv('LLM_API_KE
 def llm_configured() -> bool:
  values=(LLM_BASE,LLM_KEY,LLM_MODEL)
  return all(v.strip() and 'replace_with' not in v.lower() and 'your_model_name' not in v.lower() for v in values)
-app=FastAPI(title='Bestie Clinical Sim API',version='1.3.0')
-app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token'])
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+ validate_production_configuration()
+ # The runtime database may be configured independently in tests and deployments.
+ # Ensure every known case has a durable initial snapshot in that active database.
+ init_db()
+ ensure_version_snapshots()
+ emit_structured_event('api_startup_complete', environment=APP_ENV, cases_loaded=len(CASES))
+ yield
+ emit_structured_event('api_shutdown', environment=APP_ENV)
+
+app=FastAPI(title='Bestie Clinical Sim API',version='1.3.0',lifespan=lifespan)
+app.add_middleware(RequestObservabilityMiddleware)
+app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',') if x.strip()],allow_credentials=False,allow_methods=['GET','POST','PATCH','DELETE','OPTIONS'],allow_headers=['*','X-Pilot-Token','X-Educator-Token','X-Request-ID'],expose_headers=['X-Request-ID'])
 
 # Provisioned identity sessions guard protected production routes; development retains legacy demo compatibility.
 from auth_routes import router as auth_router
 app.include_router(auth_router)
 from enterprise_routes import router as enterprise_router
 app.include_router(enterprise_router)
+from case_factory_routes import router as case_factory_router
+app.include_router(case_factory_router)
+from voice_routes import router as voice_router
+app.include_router(voice_router)
 
 def validate_production_configuration() -> None:
  """Fail closed on common unsafe production configuration mistakes."""
@@ -52,21 +70,13 @@ def validate_production_configuration() -> None:
  if any(('localhost' in x or '127.0.0.1' in x) for x in origins): errors.append('Production CORS_ORIGINS must not contain localhost origins.')
  if errors: raise RuntimeError('Unsafe production configuration: '+' '.join(errors))
 
-@app.on_event('startup')
-def _production_startup_guard():
- validate_production_configuration()
- # The runtime database may be configured independently in tests and deployments.
- # Ensure every known case has a durable initial snapshot in that active database.
- init_db()
- ensure_version_snapshots()
-
 import case_lifecycle
 CASES=case_lifecycle.load_builtin_cases()
 
 # Keep patient dialogue facts and investigation results server-side. Public list excludes diagnosis/facts.
 
 def conn():
- c=sqlite3.connect(DB_PATH,timeout=20); c.row_factory=sqlite3.Row; return c
+ c=sqlite3.connect(DB_PATH,timeout=20); c.row_factory=sqlite3.Row; c.execute('PRAGMA busy_timeout = 10000'); return c
 
 RUBRIC_VERSION='heuristic-1.0.0'
 def canonical_json(value:dict) -> str:
@@ -144,6 +154,7 @@ def init_db():
  from enterprise import init_enterprise_schema
  from encounter_ledger import init_encounter_ledger_schema
  from case_lifecycle import init_case_lifecycle_schema
+ from generator.factory import init_case_factory_schema
  from department_transfers import init_department_transfer_schema
  from patient_engine import init_patient_dialogue_schema
  init_identity_schema(c)
@@ -152,6 +163,7 @@ def init_db():
  init_enterprise_schema(c)
  init_encounter_ledger_schema(c)
  init_case_lifecycle_schema(c)
+ init_case_factory_schema(c)
  init_department_transfer_schema(c)
  init_patient_dialogue_schema(c)
  c.commit(); c.close()
@@ -264,10 +276,11 @@ def current_identity_user(request:Request):
  authorization=request.headers.get('Authorization','')
  scheme, separator, token=authorization.partition(' ')
  if not separator or scheme.lower()!='bearer' or not token.strip(): return None
- from identity import init_identity_schema, resolve_session
+ from identity import ensure_identity_schema, resolve_session
+ ensure_identity_schema(DB_PATH)
  db=conn()
  try:
-  init_identity_schema(db); user=resolve_session(db,token.strip()); db.commit()
+  user=resolve_session(db,token.strip()); db.commit()
   return ({key:user[key] for key in ('user_id','institution_id','display_name','role')} if user else None)
  finally: db.close()
 
@@ -347,16 +360,49 @@ class GenerateScenarioRequest(BaseModel):
  auto_approve: bool = Field(default=False)
 
 @app.get('/api/health')
-def health(): return {'status':'ok','version':'2.0.0','cases':len(CASES),'llm_configured':llm_configured(),'database':'sqlite','environment':APP_ENV,'auth_required':True,'xr':'WebXR compatibility is checked in browser; device support varies'}
+def health():
+ db_ok = False
+ db_latency_ms = None
+ started = time.perf_counter()
+ c = None
+ try:
+  c = conn()
+  c.execute('SELECT 1').fetchone()
+  db_ok = True
+  db_latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+ except Exception:
+  db_ok = False
+ finally:
+  if c is not None:
+   c.close()
+ return {
+  'status': 'ok' if db_ok else 'degraded',
+  'version': '2.0.0',
+  'cases': len(CASES),
+  'llm_configured': llm_configured(),
+  'database': 'sqlite',
+  'database_ok': db_ok,
+  'database_latency_ms': db_latency_ms,
+  'environment': APP_ENV,
+  'auth_required': True,
+  'observability': 'structured_json',
+  'xr': 'WebXR compatibility is checked in browser; device support varies',
+ }
 STT_BASE=os.getenv('STT_BASE_URL','').rstrip('/'); STT_KEY=os.getenv('STT_API_KEY',''); STT_MODEL=os.getenv('STT_MODEL','')
 def stt_configured() -> bool:
  return all(v.strip() and 'replace_with' not in v.lower() for v in (STT_BASE,STT_KEY,STT_MODEL))
-MAX_AUDIO_BYTES=5*1024*1024
+MAX_AUDIO_BYTES=25*1024*1024
+MAX_TRANSCRIPT_CHARS=12000
 @app.post('/api/voice/transcribe')
-async def transcribe_voice(request: Request):
- """Server-side speech-to-text for the VR client (OpenAI-compatible /audio/transcriptions). Keys never reach the headset. Returns text only; clinical logic stays in /chat."""
+async def transcribe_voice(request: Request, language: str = 'en'):
+ """Server-side speech-to-text for web & VR clients (BVIE + legacy OpenAI-compatible STT). Keys never reach clients. Returns text only; clinical logic stays in /chat."""
  check_access(request)
- if not stt_configured(): raise HTTPException(503,'Speech transcription is not configured on the server. Use the text fallback.')
+ from voice.config import get_voice_settings
+ from voice.providers import VoiceProviderError, VoiceProviderUnavailableError, get_voice_service
+ bvie_settings=get_voice_settings()
+ has_legacy=stt_configured()
+ has_bvie=bool(bvie_settings.available_stt_providers())
+ if not has_legacy and not has_bvie: raise HTTPException(503,'Speech transcription is not configured on the server. Use the text fallback.')
  ctype=(request.headers.get('content-type') or 'audio/webm').split(';')[0].strip().lower()
  if not ctype.startswith('audio/') and ctype!='video/webm': raise HTTPException(415,'Audio content type required.')
  declared=request.headers.get('content-length')
@@ -364,14 +410,25 @@ async def transcribe_voice(request: Request):
  data=await request.body()
  if not data: raise HTTPException(400,'Empty audio clip.')
  if len(data)>MAX_AUDIO_BYTES: raise HTTPException(413,'Audio clip too large.')
- ext={'audio/webm':'webm','video/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3'}.get(ctype,'webm')
- url=STT_BASE if STT_BASE.endswith('/audio/transcriptions') else STT_BASE+'/audio/transcriptions'
+ lang_clean=(language or 'en').strip().lower()
+ if has_legacy:
+  ext={'audio/webm':'webm','video/webm':'webm','audio/ogg':'ogg','audio/mp4':'mp4','audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3','audio/flac':'flac'}.get(ctype,'webm')
+  url=STT_BASE if STT_BASE.endswith('/audio/transcriptions') else STT_BASE+'/audio/transcriptions'
+  form_data={'model':STT_MODEL}
+  if lang_clean and lang_clean!='auto' and len(lang_clean)==2: form_data['language']=lang_clean
+  try:
+   async with httpx.AsyncClient(timeout=45) as client:
+    r=await client.post(url,headers={'Authorization':f'Bearer {STT_KEY}'},data=form_data,files={'file':(f'speech.{ext}',data,ctype)}); r.raise_for_status()
+    text=str(r.json().get('text','')).strip()[:MAX_TRANSCRIPT_CHARS]
+  except Exception: raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.')
+  return {'text':text}
  try:
-  async with httpx.AsyncClient(timeout=15) as client:
-   r=await client.post(url,headers={'Authorization':f'Bearer {STT_KEY}'},data={'model':STT_MODEL,'language':'en'},files={'file':(f'speech.{ext}',data,ctype)}); r.raise_for_status()
-   text=str(r.json().get('text','')).strip()[:1000]
- except Exception: raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.')
- return {'text':text}
+  res=await get_voice_service().transcribe_chunks(chunks=[(data,ctype)],language=lang_clean)
+ except VoiceProviderUnavailableError as exc:
+  raise HTTPException(503,str(exc)) from exc
+ except VoiceProviderError as exc:
+  raise HTTPException(502,'Transcription service unavailable. Please retry or type your question.') from exc
+ return {'text':res.text}
 @app.get('/api/cases')
 def cases(request: Request):
  actor=require_permissions(request,'session:create','case:draft','case:review','hospital:read_institution','hospital:manage_institution','hospital:manage_all')
@@ -392,7 +449,44 @@ def cases(request: Request):
    available=[item for item in available if not case_lifecycle.is_case_retired(c,item['id'],actor.get('institution_id'))]
  finally:
   c.close()
- return {'cases':[{'id':item['id'],'title':item['title'],'specialty':item['specialty'],'level':item.get('level','Clinical-year student'),'version':item.get('version','1.0.0'),'appearance':item.get('appearance','Fictional patient'),'age':item.get('age',''),'sex':item.get('sex',''),'phenotype':item.get('phenotype',''),'generated':item['id'].startswith('generated-') or item['id'].startswith('gen-')} for item in available]}
+ try:
+  import osce_engine as _osce_catalog_mod
+  osce_case_ids={str(st.get('case_id')) for st in _osce_catalog_mod.OSCE_STATIONS_CATALOGUE.values()}
+ except Exception:
+  osce_case_ids=set()
+
+ def _public_case_summary(item: dict) -> dict:
+  cid=item['id']
+  specialty=str(item.get('specialty') or 'General Medicine')
+  level=str(item.get('level') or 'Clinical-year student')
+  high_acuity=any(tok in cid for tok in ('severe','trauma','burn','stemi','dka','pph','sepsis'))
+  objectives=item.get('learning_objectives')
+  if not isinstance(objectives,list) or not objectives:
+   objectives=[
+    'Conduct focused history-taking and ABCDE bedside assessment',
+    'Formulate prioritized differentials and justify targeted investigations',
+    'Execute safe initial management, reassessment, and structured SBAR handover',
+   ]
+  modes=['practice','osce'] if cid in osce_case_ids else ['practice']
+  return {
+   'id':cid,
+   'title':item['title'],
+   'specialty':specialty,
+   'level':level,
+   'difficulty':'High Acuity' if high_acuity else 'Core Clinical',
+   'estimated_duration_minutes':20 if high_acuity else 15,
+   'available_modes':modes,
+   'learning_objectives':[str(x) for x in objectives[:4]],
+   'is_flagship_programme':cid=='respiratory-severe-001',
+   'version':item.get('version','1.0.0'),
+   'appearance':item.get('appearance','Fictional patient'),
+   'age':item.get('age',''),
+   'sex':item.get('sex',''),
+   'phenotype':item.get('phenotype',''),
+   'generated':cid.startswith('generated-') or cid.startswith('gen-'),
+  }
+
+ return {'cases':[_public_case_summary(item) for item in available]}
 @app.post('/api/sessions')
 def create_session(body:StartSession,request:Request):
  identity=require_permissions(request,'session:create')
@@ -1300,7 +1394,22 @@ async def draft_case(body:CaseDraftRequest,request:Request):
   except Exception: generated['generation_note']='Language model did not return valid case JSON; a structured scaffold was returned instead.'
  case=normalize_generated_case(generated,body); case['source_references']=refs; case['evidence_search']=evidence; case['generation_mode']=mode
  draft={'draft_id':secrets.token_urlsafe(12),'status':'draft_requires_clinical_review','topic':body.topic,'specialty':body.specialty,'learner_level':body.learner_level,'learning_objectives':objectives,'case':case,'source_references':refs,'evidence_search':evidence,'generation_mode':mode,'validation':{'status':'not_clinically_validated','automated_checks':{'has_title':bool(case.get('title')),'has_hidden_diagnosis':bool(case.get('diagnosis')),'has_investigation_structure':bool(case.get('investigations')),'has_source_search':bool(evidence.get('results')),'rubric_present':bool(case.get('marking_rubric'))},'required_before_publish':['Clinical educator verifies source claims and current local guidance','Check history, examination, results and hidden diagnosis are internally consistent','Check age, pregnancy, medication and dose safety where applicable','Confirm image provenance/licensing and investigation indications','Approve rubric and critical-error rules']}}
- actor_ref = actor; c=conn(); c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',(draft['draft_id'],body.topic,body.specialty,draft['status'],json.dumps(draft),now(),now(),actor_ref.get('institution_id'),actor_ref.get('user_id'))); c.commit(); c.close(); return draft
+ actor_ref = actor; c=conn()
+ c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',(draft['draft_id'],body.topic,body.specialty,draft['status'],json.dumps(draft),now(),now(),actor_ref.get('institution_id'),actor_ref.get('user_id')))
+ # Also integrate AI-assisted drafts into the unified Case Factory 2.0 Draft lifecycle with paired scenario
+ try:
+  ai_scn = simulation.resolve_scenario(case['id'], case)
+  case_lifecycle.author_case_draft(
+   c,
+   actor=actor_ref,
+   case_payload=case,
+   change_notes=f"AI-assisted draft ({mode}) created via /api/educator/case-draft",
+   simulation_scenario=ai_scn,
+   source_mode='ai_assisted_draft',
+  )
+ except Exception:
+  pass
+ c.commit(); c.close(); return draft
 
 @app.get('/api/educator/case-library')
 def list_educator_case_library(request: Request):
@@ -1356,19 +1465,26 @@ def list_educator_case_library(request: Request):
 
 @app.get('/api/educator/archetypes')
 def list_archetypes(request: Request):
- educator_actor(request)
- all_archs = compiler.load_archetypes()
+ actor = educator_actor(request)
+ from generator import factory as cf2_factory, variation as cf2_variation
+ c = conn()
+ try:
+  all_archs = cf2_factory.load_archetypes(db=c, institution_id=actor.get('institution_id'))
+ finally:
+  c.close()
  summary = []
- for aid, a in all_archs.items():
+ for aid, a in sorted(all_archs.items()):
   summary.append({
    'archetype_id': a.get('archetype_id', aid),
+   'archetype_version': a.get('archetype_version', '2.0.0'),
    'title': a.get('title', ''),
    'specialty': a.get('specialty', ''),
    'guidelines': a.get('guidelines', []),
    'pathophysiology': a.get('pathophysiology', ''),
-   'demographics_supported': a.get('demographics_supported', []),
+   'demographics_supported': a.get('demographics_supported', list(cf2_variation.DEMOGRAPHIC_PROFILES.keys())),
    'typical_age_range': a.get('typical_age_range', [18, 80]),
-   'comorbidities_supported': ['diabetes', 'ckd', 'pregnancy']
+   'variation_envelope': a.get('variation_envelope', {}),
+   'comorbidities_supported': sorted(cf2_variation.COMORBIDITY_SPECS.keys()),
   })
  return {'archetypes': summary}
 
@@ -1377,61 +1493,100 @@ def generate_scenario_endpoint(body: GenerateScenarioRequest, request: Request):
  actor = educator_actor(request)
  if not actor.get('institution_id'):
   raise HTTPException(403, 'An institution assignment is required to generate scenarios.')
- try:
-  compiled = compiler.compile_scenario(
-   archetype_id=body.archetype_id,
-   phenotype=body.phenotype,
-   age=body.age,
-   comorbidities=body.comorbidities,
-   setting=body.setting
-  )
- except ValueError as e:
-  raise HTTPException(422, f"Clinical compilation rejected: {e}")
-
+ # Objective 7 Governance Enforcement: disable direct auto-approval/publication bypasses
  if body.auto_approve:
-  case_inst = actor.get('institution_id')
-  compiled['approved_by'] = actor['display_name']
-  compiled['approved_by_user_id'] = actor.get('user_id')
-  compiled['approved_at'] = now()
-  compiled['review_notes'] = f"Procedurally compiled from verified archetype '{body.archetype_id}' with deterministic physiological and mathematical linter verification."
-  c = conn()
+  raise HTTPException(
+   403,
+   'Direct auto-approval and auto-publication are disabled under Case Factory 2.0 clinical governance. '
+   'All generated cases must enter Draft state and complete independent Clinical Review or approved institutional family-envelope governance before publication.',
+  )
+ from generator import factory as cf2_factory
+ c = conn()
+ try:
+  archs = cf2_factory.load_archetypes(db=c, institution_id=actor['institution_id'])
+  arch_ver = str((archs.get(body.archetype_id) or {}).get('archetype_version', '2.0.0'))
+  active_fam = case_lifecycle.get_active_approved_family(
+   c, institution_id=actor['institution_id'], archetype_id=body.archetype_id, archetype_version=arch_ver
+  )
+  setting_map = {
+   'resuscitation_bay': 'emergency_department',
+   'pediatric_emergency': 'emergency_department',
+   'emergency_department': 'emergency_department',
+   'tertiary_icu': 'tertiary_icu',
+   'district_hospital': 'district_hospital',
+   'primary_health_centre': 'primary_health_centre',
+   'rural_clinic': 'rural_clinic',
+  }
   try:
-   c.execute('INSERT OR REPLACE INTO case_versions(case_id,version,payload,approved_by,approved_by_user_id,approved_at,change_note,content_hash,institution_id) VALUES(?,?,?,?,?,?,?,?,?)',
-             (compiled['id'], compiled['version'], canonical_json(compiled), actor['display_name'], actor.get('user_id'), compiled['approved_at'], compiled['review_notes'], content_digest(compiled), case_inst))
-   c.execute('INSERT OR REPLACE INTO rubric_versions(case_id,case_version,rubric_version,payload,created_at,content_hash) VALUES(?,?,?,?,?,?)',
-             (compiled['id'], compiled['version'], RUBRIC_VERSION, canonical_json(rubric_definition()), compiled['approved_at'], content_digest(rubric_definition())))
-   c.execute('INSERT OR REPLACE INTO approved_cases(case_id,version,payload,approved_by,approved_at,institution_id) VALUES(?,?,?,?,?,?)',
-             (compiled['id'], compiled['version'], json.dumps(compiled), actor['display_name'], compiled['approved_at'], case_inst))
-   from identity import write_audit_event
-   write_audit_event(c, actor_user_id=actor.get('user_id'), institution_id=case_inst, action='case.procedural_published', resource_type='case', resource_id=compiled['id'], outcome='success', metadata_json=canonical_json({'archetype_id': body.archetype_id, 'phenotype': body.phenotype, 'comorbidities': body.comorbidities}))
+   instance = cf2_factory.generate_case_package(
+    archetype_id=body.archetype_id,
+    phenotype=body.phenotype,
+    age=float(body.age) if body.age is not None else None,
+    comorbidities=body.comorbidities,
+    resource_setting=setting_map.get(body.setting, 'emergency_department'),
+    archetypes=archs,
+    approved_family=active_fam,
+    raise_on_lint_error=True,
+   )
+  except ValueError as e:
+   cf2_factory.record_generation_operation(
+    c, institution_id=actor['institution_id'], actor=actor, archetype_id=body.archetype_id,
+    archetype_version=arch_ver, input_parameters=body.model_dump(), failure_reason=str(e),
+   )
    c.commit()
-  finally:
-   c.close()
-  return {'status': 'published', 'case_id': compiled['id'], 'case': compiled, 'message': 'Case procedurally compiled, linted, and published for simulation and VR.'}
- else:
+   raise HTTPException(422, f"Clinical compilation rejected: {e}")
+
+  op_id = cf2_factory.record_generation_operation(
+   c, institution_id=actor['institution_id'], actor=actor, instance=instance
+  )
+  compiled = dict(instance.case)
+  compiled['simulation_scenario'] = instance.simulation_scenario.model_dump()
+  lifecycle_rec = case_lifecycle.author_case_draft(
+   c,
+   actor=actor,
+   case_payload=compiled,
+   change_notes=f"Procedurally generated candidate via Case Factory 2.0 (op={op_id}, seed={instance.generation_metadata.seed})",
+   simulation_scenario=instance.simulation_scenario.model_dump(),
+   validation_report=instance.validation_report.model_dump(),
+   source_mode='procedural_factory_v2',
+   generation_id=op_id,
+   within_approved_envelope=instance.generation_metadata.within_approved_envelope,
+   approved_family_id=instance.generation_metadata.approved_family_id,
+  )
   draft_id = secrets.token_urlsafe(12)
   draft = {
    'draft_id': draft_id,
+   'generation_id': op_id,
    'status': 'draft_requires_clinical_review',
+   'lifecycle_status': 'draft',
    'topic': compiled['title'],
    'specialty': compiled['specialty'],
    'learner_level': compiled['level'],
    'case': compiled,
-   'source_references': compiled.get('guidelines_referenced', []),
-   'generation_mode': 'procedural_compiler',
-   'validation': {
-    'status': 'mathematically_and_physiologically_linted',
-    'guidelines': compiled.get('guidelines_referenced', [])
-   }
+   'simulation_scenario': instance.simulation_scenario.model_dump(),
+   'assessment_blueprint': instance.assessment_blueprint.model_dump(),
+   'evidence_bundle': instance.evidence_bundle.model_dump(),
+   'generation_metadata': instance.generation_metadata.model_dump(),
+   'source_references': compiled.get('source_references', []),
+   'generation_mode': 'procedural_factory_v2',
+   'validation': instance.validation_report.model_dump(),
   }
-  c = conn()
-  try:
-   c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',
-             (draft_id, compiled['title'], compiled['specialty'], draft['status'], json.dumps(draft), now(), now(), actor.get('institution_id'), actor.get('user_id')))
-   c.commit()
-  finally:
-   c.close()
-  return {'status': 'draft', 'draft_id': draft_id, 'case': compiled}
+  c.execute('INSERT INTO case_drafts(draft_id,topic,specialty,status,payload,created_at,updated_at,institution_id,creator_user_id) VALUES(?,?,?,?,?,?,?,?,?)',
+            (draft_id, compiled['title'], compiled['specialty'], draft['status'], json.dumps(draft), now(), now(), actor.get('institution_id'), actor.get('user_id')))
+  c.commit()
+  return {
+   'status': 'draft',
+   'lifecycle_status': 'draft',
+   'draft_id': draft_id,
+   'generation_id': op_id,
+   'case_id': instance.case_id,
+   'case': compiled,
+   'simulation_scenario': instance.simulation_scenario.model_dump(),
+   'validation_report': instance.validation_report.model_dump(),
+   'lifecycle_record': lifecycle_rec,
+  }
+ finally:
+  c.close()
 
 
 def case_governance_actor(request: Request) -> dict:

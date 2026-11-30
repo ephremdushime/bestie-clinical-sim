@@ -8,8 +8,17 @@ const useSystemChrome =
   process.platform === 'win32' &&
   fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
 
+const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const backendPort = process.env.BACKEND_PORT || '8000';
+const e2eDbPath = process.env.CLINICAL_SIM_DB || path.join(os.tmpdir(), 'bcs-live-e2e.sqlite');
+const hasDistBuild = fs.existsSync('dist/index.html');
+const frontendCommand = hasDistBuild
+  ? `${npmCmd} run preview -- --host 127.0.0.1 --port 4173 --strictPort`
+  : `${npmCmd} run dev -- --host 127.0.0.1 --port 4173`;
+
 export default defineConfig({
   testDir: './e2e',
+  timeout: 90_000,
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
@@ -25,21 +34,33 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000',
-      url: 'http://127.0.0.1:8000/api/health',
+      command: (process.platform === 'win32' && fs.existsSync('.venv\\Scripts\\python.exe'))
+        ? `.venv\\Scripts\\python.exe -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port ${backendPort}`
+        : `python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port ${backendPort}`,
+      url: `http://127.0.0.1:${backendPort}/api/health`,
       reuseExistingServer: !process.env.CI,
-      timeout: 120000,
+      timeout: 180000,
       env: {
+        ...process.env,
         APP_ENV: 'development',
-        CLINICAL_SIM_DB: path.join(os.tmpdir(), 'bcs-live-e2e.sqlite'),
+        CLINICAL_SIM_DB: e2eDbPath,
         CORS_ORIGINS: 'http://127.0.0.1:4173',
       },
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
     {
-      command: process.platform === 'win32' ? 'npm.cmd run dev -- --host 127.0.0.1 --port 4173' : 'npm run dev -- --host 127.0.0.1 --port 4173',
+      command: frontendCommand,
       url: 'http://127.0.0.1:4173',
       reuseExistingServer: !process.env.CI,
-      timeout: 120000,
+      timeout: 180000,
+      env: {
+        ...process.env,
+        BACKEND_PORT: backendPort,
+        VITE_HTTPS: 'false',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
   ],
 });

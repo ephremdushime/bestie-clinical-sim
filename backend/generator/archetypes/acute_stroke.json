@@ -1,0 +1,125 @@
+{
+  "archetype_id": "acute_stroke",
+  "archetype_version": "2.0.0",
+  "title": "Acute Ischaemic Stroke / Hyperacute Focal Neurological Deficit",
+  "specialty": "Neurology / Emergency Medicine",
+  "subspecialty": "Hyperacute Stroke Unit",
+  "guidelines": [
+    "AHA/ASA Guidelines for the Early Management of Patients With Acute Ischemic Stroke",
+    "NICE Guideline NG128: Stroke and transient ischaemic attack in over 16s"
+  ],
+  "source_references": [
+    {
+      "title": "AHA/ASA Guidelines for the Early Management of Patients With Acute Ischemic Stroke",
+      "authority": "American Heart Association / American Stroke Association",
+      "year": "2023",
+      "url": "https://www.ahajournals.org/doi/10.1161/STR.0000000000000211",
+      "identifier": "AHA-STROKE-2023"
+    },
+    {
+      "title": "NICE NG128: Stroke and transient ischaemic attack in over 16s",
+      "authority": "NICE",
+      "year": "2023",
+      "url": "https://www.nice.org.uk/guidance/ng128",
+      "identifier": "NICE-NG128"
+    }
+  ],
+  "pathophysiology": "Acute thromboembolic occlusion of the left middle cerebral artery causing focal cerebral ischaemia, penumbral tissue at risk, contralateral hemiparesis, and aphasia.",
+  "demographics_supported": [
+    "black-male", "black-female", "white-male", "white-female",
+    "south-asian-male", "south-asian-female", "east-asian-male", "east-asian-female",
+    "hispanic-male", "hispanic-female", "middle-eastern-male", "middle-eastern-female"
+  ],
+  "typical_age_range": [45, 86],
+  "variation_envelope": {
+    "allowed_age_groups": ["middle_adult", "older_adult", "geriatric"],
+    "min_age_years": 35,
+    "max_age_years": 92,
+    "allowed_sexes": ["male", "female"],
+    "pregnancy_allowed": true,
+    "pregnancy_required": false,
+    "allowed_pregnancy_statuses": ["not_pregnant", "second_trimester", "third_trimester", "postpartum"],
+    "allowed_comorbidities": ["hypertension", "diabetes", "type2_diabetes", "ckd", "heart_failure", "copd", "anaemia"],
+    "allowed_severities": ["moderate", "severe", "critical"],
+    "allowed_presentations": ["classic", "atypical", "late_presentation", "masked_elderly", "decompensated"],
+    "allowed_complications": ["delirium", "haemorrhagic_transformation"],
+    "allowed_resource_settings": ["tertiary_icu", "emergency_department", "district_hospital", "primary_health_centre", "rural_clinic"]
+  },
+  "learning_objectives": [
+    "Establish exact 'last known well' symptom onset time and perform structured FAST / NIHSS screening",
+    "Exclude hypoglycaemia immediately as a reversible stroke mimic",
+    "Prioritize urgent non-contrast CT head before any antiplatelet or thrombolytic therapy",
+    "Manage acute blood pressure safely according to thrombolysis eligibility thresholds and keep nil-by-mouth until swallow screen"
+  ],
+  "baseline_vitals_rules": {
+    "temp": 36.7,
+    "hr": 92,
+    "rr": 18,
+    "sbp": 176,
+    "dbp": 98,
+    "spo2": 96
+  },
+  "facts": {
+    "onset": "Family noticed sudden slurred speech and drooping of the right side of the face 75 minutes ago while eating breakfast.",
+    "symptoms": "Right-sided arm and leg weakness, expressive speech difficulty (dysphasia), and right facial droop.",
+    "history": "History of hypertension and atrial fibrillation with irregular medication adherence. No known drug allergies.",
+    "risk": "Within the 4.5-hour intravenous thrombolysis window (onset 75 minutes ago); aspiration risk due to dysphagia.",
+    "exam": "Alert (GCS 14, E4V4M6), right lower facial droop, 2/5 power in right upper and lower limbs, expressive aphasia, normal bilateral lung fields."
+  },
+  "investigations_template": {
+    "blood-glucose": {
+      "name": "Point-of-Care Blood Glucose",
+      "result": "Capillary blood glucose 6.4 mmol/L (normoglycaemic).",
+      "interpretation": "Excludes hypoglycaemia as a rapidly reversible stroke mimic.",
+      "appropriate": true,
+      "why": "Mandatory immediate bedside test in every suspected acute stroke."
+    },
+    "ct-head": {
+      "name": "Urgent Non-Contrast CT Head",
+      "result": "No acute intracranial haemorrhage; hyperdense left M1 middle cerebral artery sign with early subtle insular effacement.",
+      "interpretation": "Excludes haemorrhagic stroke and supports hyperacute left MCA ischaemic stroke within reperfusion window.",
+      "appropriate": true,
+      "why": "Urgent imaging to exclude intracranial haemorrhage before antiplatelet or thrombolytic therapy."
+    },
+    "ecg": {
+      "name": "12-Lead Electrocardiogram (ECG)",
+      "result": "Atrial fibrillation with controlled ventricular rate 92 bpm; no acute ST elevation.",
+      "interpretation": "Identifies cardioembolic arrhythmia source without delaying CT head.",
+      "appropriate": true,
+      "why": "Screen for atrial fibrillation and concurrent myocardial ischaemia."
+    },
+    "fbc-coag": {
+      "name": "FBC, Coagulation Screen (INR/APTT) & Renal Panel",
+      "result": "Platelets 235 x 10^9/L; INR 1.1; Sodium 138 mmol/L; Potassium 4.1 mmol/L; Creatinine 92 umol/L.",
+      "interpretation": "No coagulopathy or thrombocytopenia contraindicating reperfusion therapy.",
+      "appropriate": true,
+      "why": "Verify haematological safety prior to thrombolysis or thrombectomy."
+    },
+    "lumbar-puncture": {
+      "name": "Lumbar Puncture",
+      "result": "Not indicated in acute focal hemispheric stroke syndrome prior to neuroimaging.",
+      "interpretation": "Inappropriate and delays hyperacute stroke reperfusion pathway.",
+      "appropriate": false,
+      "why": "No clinical features of meningitis or CT-negative subarachnoid haemorrhage."
+    }
+  },
+  "expected_differentials": [
+    "acute ischaemic stroke (left MCA territory)",
+    "intracerebral haemorrhage",
+    "hypoglycaemia (stroke mimic)",
+    "post-ictal Todd paresis",
+    "space-occupying intracranial lesion"
+  ],
+  "expected_actions": [
+    "Verify exact symptom onset time ('last known well') and perform immediate capillary blood glucose check",
+    "Keep patient strictly nil-by-mouth (NBM) pending formal bedside swallow screening",
+    "Activate Hyperacute Stroke Team and obtain urgent non-contrast CT head immediately",
+    "Withhold aspirin, anticoagulants, and thrombolysis until intracranial haemorrhage is excluded on CT",
+    "Avoid aggressive blood pressure lowering unless > 220/120 mmHg (or > 185/110 mmHg if thrombolysis candidate)"
+  ],
+  "critical_errors": [
+    "Administering aspirin or thrombolysis prior to excluding intracranial haemorrhage on CT head",
+    "Failing to check capillary blood glucose immediately to exclude hypoglycaemia",
+    "Giving oral fluids or medications before formal dysphagia swallow screening"
+  ]
+}

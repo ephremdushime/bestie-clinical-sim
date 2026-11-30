@@ -1,11 +1,12 @@
 {
   "archetype_id": "diabetic_ketoacidosis",
+  "archetype_version": "2.0.0",
   "title": "Diabetic Ketoacidosis (DKA) & Metabolic Decompensation",
   "specialty": "Internal Medicine / Endocrinology",
   "guidelines": ["JBDS-IP Management of Diabetic Ketoacidosis", "ADA Hyperglycemic Crises Consensus Report"],
   "pathophysiology": "Absolute or relative insulin deficiency with counter-regulatory hormone excess causing hyperglycaemia, ketonaemia, osmotic diuresis, and high-anion-gap metabolic acidosis.",
-  "demographics_supported": ["black-male", "white-male", "black-female", "white-female"],
-  "typical_age_range": [18, 55],
+  "demographics_supported": ["black-male", "black-female", "white-male", "white-female", "south-asian-male", "south-asian-female", "east-asian-male", "east-asian-female", "hispanic-male", "hispanic-female", "middle-eastern-male", "middle-eastern-female"],
+  "typical_age_range": [16, 70],
   "baseline_vitals_rules": {
     "temp": 37.3,
     "hr": 122,

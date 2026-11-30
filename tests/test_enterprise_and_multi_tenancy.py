@@ -111,7 +111,7 @@ def test_enterprise_sso_lifecycle_and_jit_provisioning(client_and_db):
     client = client_and_db["client"]
     p_admin_tok = client_and_db["p_admin_tok"]
 
-    # 1. Configure OIDC SSO for inst-rwanda-01
+    # 1. Configure OIDC SSO metadata for inst-rwanda-01
     cfg_resp = client.post(
         "/api/admin/sso",
         headers={"Authorization": f"Bearer {p_admin_tok}"},
@@ -134,59 +134,54 @@ def test_enterprise_sso_lifecycle_and_jit_provisioning(client_and_db):
     assert data["domain_hint"] == "@rwanda-med.edu"
     assert data["client_id"] == "bestie-sim-rwanda-client"
 
-    # 2. Email domain lookup
+    # 2. Email domain lookup explicitly reports SSO disabled until verified IdP exchange is enabled
     lookup_resp = client.get("/api/auth/sso/lookup?email=claude.habimana@rwanda-med.edu")
     assert lookup_resp.status_code == 200
     lookup_data = lookup_resp.json()
-    assert lookup_data["sso_enabled"] is True
-    assert lookup_data["institution_id"] == "inst-rwanda-01"
+    assert lookup_data["sso_enabled"] is False
+    assert lookup_data["sso_available"] is False
+    assert lookup_data["configured"] is True
 
-    # 3. Public SSO config check
+    # 3. Public SSO config check never leaks secrets and reports sso_available=False
     pub_resp = client.get("/api/auth/sso/config/inst-rwanda-01")
     assert pub_resp.status_code == 200
     assert "client_secret" not in pub_resp.json()
     assert "client_secret_hash" not in pub_resp.json()
+    assert pub_resp.json()["sso_available"] is False
 
-    # 4. Initiate SSO flow (returns state token and authorization URL)
+    # 4. Initiate SSO flow fails closed (501) until verified OIDC/PKCE/JWKS exchange is implemented
     init_resp = client.post(
         "/api/auth/sso/login",
         json={"institution_id": "inst-rwanda-01", "redirect_uri": "https://bestie-clinical-sim.edu/callback"},
     )
-    assert init_resp.status_code == 200
-    init_data = init_resp.json()
-    assert "authorization_url" in init_data
-    assert "state_token" in init_data
-    state_token = init_data["state_token"]
+    assert init_resp.status_code == 501
 
-    # 5. Process IdP callback with JIT User Provisioning
+    # 5. SSO callback MUST fail closed (501) and NEVER trust client-supplied identity/role claims
+    #    (prevents account takeover of existing institution_admin@rwanda-med.edu)
     cb_resp = client.post(
         "/api/auth/sso/callback",
         json={
-            "state_token": state_token,
+            "state_token": "forged-or-captured-state",
             "code": "auth-code-12345",
             "assertion_claims": {
-                "email": "claude.habimana@rwanda-med.edu",
-                "name": "Dr. Claude Habimana",
-                "role": "medical_student",
+                "email": "admin@rwanda-med.edu",
+                "name": "Impersonated Dean",
+                "role": "institution_admin",
             },
         },
     )
-    assert cb_resp.status_code == 200, cb_resp.text
-    cb_data = cb_resp.json()
-    assert "access_token" in cb_data
-    assert cb_data["user"]["email"] == "claude.habimana@rwanda-med.edu"
-    assert cb_data["user"]["role"] == "medical_student"
-    assert cb_data["user"]["institution_id"] == "inst-rwanda-01"
+    assert cb_resp.status_code == 501, cb_resp.text
+    assert "access_token" not in cb_resp.json()
 
-    # 6. Replay attack prevention: consumed state token must fail closed
-    replay_resp = client.post(
-        "/api/auth/sso/callback",
-        json={"state_token": state_token, "code": "auth-code-12345"},
+    # Verify the blocked SSO callback was audit logged
+    audit_resp = client.get(
+        "/api/audit/logs?action=sso:callback_rejected_unverified",
+        headers={"Authorization": f"Bearer {p_admin_tok}"},
     )
-    assert replay_resp.status_code == 400
-    assert "Invalid or expired" in replay_resp.json()["detail"]
+    assert audit_resp.status_code == 200
+    assert audit_resp.json()["total"] >= 1
 
-    # 7. SAML 2.0 SP Metadata Export
+    # 6. SAML 2.0 SP Metadata Export remains available for IdP pre-registration
     meta_resp = client.get("/api/auth/sso/metadata/inst-rwanda-01")
     assert meta_resp.status_code == 200
     assert meta_resp.headers["content-type"].startswith("application/xml")

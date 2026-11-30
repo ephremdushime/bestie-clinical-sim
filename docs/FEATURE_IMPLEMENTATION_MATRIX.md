@@ -64,3 +64,19 @@ Class 1 is only awarded where a passing executed test exercises the behaviour; o
 | 9 Assessment | Implemented & Tested | Formative scoring, OSCE objective rubric, evidence timeline audit |
 
 The flagship multi-department patient journey (`Resus -> Laboratory -> Radiology -> Emergency -> Inpatient Ward -> ICU`) is **fully tested end-to-end** without manual DB edits (`tests/test_hospital_workflows_p5.py`). Tracked as completed in Phase 5.
+
+
+---
+
+## Case Factory 2.0 & CI Stabilization Milestone Matrix
+
+| Capability | Status | Authoritative Implementation & Verification |
+|---|---|---|
+| CI Stabilization (VR `vr-canvas`, Educator `.created-code strong`, Hospital `Receive patient`, Live E2E) | **Implemented & Verified** | Fixed missing `useEffect` import in `AbgModal.jsx`, dev E2E identity bootstrap in `identity.py`/`main.py`, eMAR button label in `EncounterView.jsx`, double-pass WebGL stall in `MedicalStudentVrBackground.jsx`, and Vite preview proxying (`vite.config.js`). |
+| Canonical Case Factory 2.0 Package Architecture | **Implemented & Verified** | `backend/generator/models.py` (`ClinicalCaseBlueprint`, `PatientVariant`, `SimulationScenario`, `AssessmentBlueprint`, `EvidenceBundle`, `GeneratedCaseInstance`), 1:1 paired `SimulationScenario` persistence (`case_scenarios`, `simulation.resolve_scenario`). |
+| Deterministic Reproducibility & Cryptographic Replay | **Implemented & Verified** | `backend/generator/factory.py` (explicit seed, version stamping, SHA-256 package hashes, `case_generation_operations` ledger, `/api/case-factory/operations/{id}/replay`). |
+| 17-Dimension Medical Linter v2.0.0 | **Implemented & Verified** | `backend/generator/medical_linter.py` (structured findings with rule ID/severity/explanation + non-clinical-validity disclaimer across schema, age/neonatal/pediatric vitals, pregnancy, hemodynamics, ABG/anion gap, electrolytes/osmolarity, exam/diagnosis consistency, allergies, renal/pregnancy meds, DAG prerequisites, trajectory, rubric, provenance, branch reachability). |
+| Clinical Variation Space & Compatibility Matrix | **Implemented & Verified** | `backend/generator/variation.py` + 10 versioned archetypes (`backend/generator/archetypes/*.json`), 12 Fitzpatrick profiles, 10 age groups, 12+ comorbidities, 5 resource settings, `validate_variant_compatibility`. |
+| Non-Bypassable Governance & Family Envelopes | **Implemented & Verified** | `backend/case_lifecycle.py` + `backend/main.py` (`auto_approve=True` blocked with HTTP 403; Draft-only entry; `approved_archetype_families`; envelope membership enforcement; separation of duties). |
+| Faculty Case Factory 2.0 Workspace UI | **Implemented & Verified** | `src/components/CaseFactoryWorkspace.jsx` mounted inside `src/views/EducatorConsoleView.jsx` (single/batch Draft candidate generation, validation reports, failed queue, side-by-side compare, duplicate scanner, family envelopes, blueprint studio, truthful coverage analytics). |
+| Truthful Acceptance Metrics (Separated Tiers) | **Implemented & Verified** | `/api/case-factory/analytics` reports Generated Candidates, Automatically Validated Variants, Family-Approved Variants, Individually Clinically Reviewed Cases, and Published Cases separately (0 fabricated clinical validation claims). |

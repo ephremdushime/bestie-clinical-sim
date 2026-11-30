@@ -358,6 +358,59 @@ export class DigitalHumanController {
   }
 
   /**
+   * BVIE WP5: Frame-by-frame audio-synchronized lip-sync articulation.
+   * Updates rigged GLB/GLTF viseme morph targets (decaying previous viseme cleanly)
+   * AND procedural anatomical rig jaw aperture without falsely claiming photorealism.
+   */
+  applyLipSyncFrame({ isSpeaking = false, viseme = 'sil', prevViseme = null, weight = 0, amplitude = 0 } = {}) {
+    if (!isSpeaking || viseme === 'sil' || weight <= 0.01) {
+      return this.resetLipSync();
+    }
+    if (prevViseme && prevViseme !== viseme && prevViseme !== 'sil') {
+      this._setMorphTarget(`viseme_${prevViseme}`, 0.0);
+    }
+    const clampedWeight = Math.min(1.0, Math.max(0.0, Number(weight)));
+    const clampedAmp = Math.min(1.0, Math.max(0.1, Number(amplitude || clampedWeight)));
+    this.state.isSpeaking = true;
+    this.state.currentViseme = viseme;
+    this.state.speechAmplitude = clampedAmp;
+
+    const jawOpen = (VISEME_JAW_OPEN[viseme] ?? 0.028) * clampedWeight;
+    this._setMorphTarget(`viseme_${viseme}`, clampedWeight);
+    this._setMorphTarget('jawOpen', Math.min(1.0, jawOpen * 22));
+
+    if (this.patientRig) {
+      this.patientRig.setTalking?.(true);
+      this.patientRig.setVisemeJawDrop?.(jawOpen);
+    }
+    return {
+      isSpeaking: true,
+      viseme,
+      weight: clampedWeight,
+      jawOpen,
+      renderMode: this.renderMode,
+    };
+  }
+
+  /**
+   * Immediately zero all viseme morph targets and jaw drop on speech end or interruption.
+   */
+  resetLipSync() {
+    this.state.isSpeaking = false;
+    this.state.currentViseme = 'sil';
+    this.state.speechAmplitude = 0.0;
+    for (const key of Object.keys(VISEME_JAW_OPEN)) {
+      if (key !== 'sil') this._setMorphTarget(`viseme_${key}`, 0.0);
+    }
+    this._setMorphTarget('jawOpen', 0.0);
+    if (this.patientRig) {
+      this.patientRig.setTalking?.(false);
+      this.patientRig.setVisemeJawDrop?.(0.0);
+    }
+    return { isSpeaking: false, viseme: 'sil', weight: 0.0, jawOpen: 0.0, renderMode: this.renderMode };
+  }
+
+  /**
    * Section 6.3.6: Configure thoracic and abdominal breathing pattern and rate.
    */
   setBreathingPattern(pattern = 'normal_vesicular', options = {}) {

@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { hasPermission } from '../config/roles';
+import ClinicalDictationControl from '../components/voice/ClinicalDictationControl';
+import { RealtimeVoiceClient } from '../services/realtimeVoiceClient';
 
 export default function EncounterView({
     account,
@@ -23,6 +25,7 @@ export default function EncounterView({
     draft,
     setDraft,
     send,
+    onRealtimeTurn = null,
     voice,
     speak,
     hintVisible,
@@ -90,6 +93,40 @@ export default function EncounterView({
     busy,
 }) {
     const [chartTab, setChartTab] = useState('interview');
+    const [inputMode, setInputMode] = useState('text'); // text | dictation | live_voice
+    const [liveState, setLiveState] = useState('idle');
+    const [liveCaption, setLiveCaption] = useState('');
+    const [liveError, setLiveError] = useState('');
+    const [liveTransport, setLiveTransport] = useState('');
+    const liveClientRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            liveClientRef.current?.disconnect?.();
+            liveClientRef.current = null;
+        };
+    }, [session?.session_id]);
+
+    const ensureLiveClient = () => {
+        if (!liveClientRef.current || liveClientRef.current.sessionId !== session.session_id) {
+            liveClientRef.current?.disconnect?.();
+            liveClientRef.current = new RealtimeVoiceClient({
+                sessionId: session.session_id,
+                caseId: session.case_id,
+                language: 'en',
+                onState: (st, detail = {}) => {
+                    setLiveState(st);
+                    if (detail.transport) setLiveTransport(detail.transport);
+                },
+                onCaption: (cap) => {
+                    if (cap?.text) setLiveCaption(`${cap.speaker === 'patient' ? 'Patient' : cap.speaker === 'student' ? 'You' : 'System'}: ${cap.text}`);
+                },
+                onTurnComplete: (turnData) => onRealtimeTurn?.(turnData),
+                onError: (msg) => setLiveError(msg || 'Live voice unavailable; switch to text fallback.'),
+            });
+        }
+        return liveClientRef.current;
+    };
 
     const canOrderTests = hasPermission(account, 'investigation:order');
     const canPrescribe = hasPermission(account, 'prescription:draft') || hasPermission(account, 'prescription:create') || hasPermission(account, 'prescription:approve');
@@ -104,6 +141,60 @@ export default function EncounterView({
         ['team_notes', '📝 Clinical Team & Notes'],
         ['handover_submit', '📋 SBAR & Plan Submission'],
     ];
+
+    const doneInterventions = Array.isArray(simState?.interventions)
+        ? simState.interventions
+        : Array.isArray(simState?.done)
+            ? simState.done
+            : Object.keys(simState?.done || {});
+    const hasStudentHistory = messages.some((m) => m.role === 'student');
+    const hasInterventions = Boolean(
+        doneInterventions.length > 0
+        || String(simState?.status || '').includes('improv')
+        || prescriptions.length > 0
+        || management.length > 0
+    );
+    const isHighAcuity = Boolean(
+        (simState?.news2?.total ?? 0) >= 5
+        || session.case_id === 'respiratory-severe-001'
+        || String(simState?.status || '').includes('critical')
+        || String(simState?.status || '').includes('deteriorat')
+    );
+
+    const encounterSteps = [
+        { id: 'overview', num: 1, label: 'Overview & Vitals', tab: 'interview', required: true, completed: Boolean(vitals || examFindings.length > 0) },
+        { id: 'history', num: 2, label: 'History', tab: 'interview', required: true, completed: hasStudentHistory },
+        { id: 'exam', num: 3, label: 'Physical Exam', tab: 'interview', required: true, completed: examFindings.length > 0 },
+        { id: 'reasoning', num: 4, label: 'Differential', tab: 'handover_submit', required: true, completed: Boolean(differential.trim() || diagnosis.trim()) },
+        { id: 'investigations', num: 5, label: 'Investigations', tab: canOrderTests ? 'diagnostics' : 'interview', required: canOrderTests, completed: results.length > 0 },
+        { id: 'management', num: 6, label: 'Management', tab: 'medications', required: true, completed: hasInterventions },
+        { id: 'handover', num: 7, label: 'Referral & SBAR', tab: 'handover_submit', required: isHighAcuity, completed: handoverHistory.length > 0 },
+        { id: 'reflection', num: 8, label: 'Reflection', tab: 'handover_submit', required: true, completed: Boolean(reflection.trim()) },
+    ];
+    const completedRequiredCount = encounterSteps.filter((s) => s.required && s.completed).length;
+    const totalRequiredCount = encounterSteps.filter((s) => s.required).length;
+
+    const safetyAlerts = [];
+    if (simState?.vitals?.spo2 !== undefined && Number(simState.vitals.spo2) < 90 && !doneInterventions.includes('oxygen')) {
+        safetyAlerts.push(`Uncorrected hypoxaemia (SpO₂ ${simState.vitals.spo2}%) — initiate supplemental oxygen immediately.`);
+    }
+    if (
+        (simState?.news2?.total ?? 0) >= 7
+        && !doneInterventions.includes('escalate')
+        && simState?.termination_condition?.outcome !== 'stabilized_ready_for_disposition'
+    ) {
+        safetyAlerts.push(`High NEWS2 acuity (${simState.news2.total}) — urgent senior clinician escalation indicated.`);
+    }
+    (simState?.adverse_events || []).forEach((ev) => {
+        if (ev?.message) safetyAlerts.push(ev.message);
+    });
+    const blockedRx = prescriptions.filter((rx) => rx.status === 'blocked_contraindicated');
+    if (blockedRx.length > 0) {
+        safetyAlerts.push(`Medication safety alert: ${blockedRx.map((r) => r.medication_name).join(', ')} blocked due to clinical contraindication / allergy.`);
+    }
+    if (workflowState?.safety_gates?.discharge_block_reason) {
+        safetyAlerts.push(workflowState.safety_gates.discharge_block_reason);
+    }
 
     return (
         <>
@@ -172,6 +263,49 @@ export default function EncounterView({
                 </details>
             )}
 
+            <section className="encounter-journey-panel" aria-label="Structured 8-stage clinical encounter progression">
+                <div className="encounter-journey-head">
+                    <div>
+                        <small className="student-dash-kicker">STRUCTURED ENCOUNTER PROGRESSION</small>
+                        <b>{completedRequiredCount} of {totalRequiredCount} required clinical steps completed</b>
+                    </div>
+                    <div className="encounter-journey-legend">
+                        <span className="ui-badge ui-badge--success">✓ Completed</span>
+                        <span className="ui-badge ui-badge--info">Required</span>
+                        <span className="ui-badge ui-badge--neutral">Optional</span>
+                    </div>
+                </div>
+                <div className="encounter-journey-steps">
+                    {encounterSteps.map((step) => {
+                        const isTabActive = chartTab === step.tab && !step.completed;
+                        return (
+                            <button
+                                key={step.id}
+                                type="button"
+                                className={`journey-step-btn ${step.completed ? 'completed' : isTabActive ? 'active' : ''}`}
+                                onClick={() => setChartTab(step.tab)}
+                            >
+                                <span className="journey-step-num" aria-hidden="true">
+                                    {step.completed ? '✓' : step.num}
+                                </span>
+                                <span className="journey-step-meta">
+                                    <span className="journey-step-label">{step.label}</span>
+                                    <span className="journey-step-req">{step.required ? 'Required' : 'Optional'}</span>
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+                {safetyAlerts.length > 0 && (
+                    <div className="journey-safety-banner" role="alert">
+                        <b>Critical Safety Attention Required:</b>
+                        <ul>
+                            {safetyAlerts.map((msg, idx) => <li key={idx}>{msg}</li>)}
+                        </ul>
+                    </div>
+                )}
+            </section>
+
             <div className="sub-nav-tabs" role="tablist">
                 {tabs.map(([id, label]) => (
                     <button
@@ -209,22 +343,133 @@ export default function EncounterView({
                                 ))}
                             </div>
                             <div className="composer" style={{ marginBottom: '16px' }}>
-                                <textarea
-                                    value={draft}
-                                    onChange={e => setDraft(e.target.value)}
-                                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-                                    placeholder="Ask a history question, explain an examination, or address symptoms…"
-                                    rows={3}
-                                />
+                                <div className="bvie-mode-switcher" role="group" aria-label="Student input mode">
+                                    {[
+                                        ['text', '⌨ Text'],
+                                        ['dictation', '🎙️ Dictation (Review)'],
+                                        ['live_voice', '🔊 Live Voice'],
+                                    ].map(([mId, mLabel]) => (
+                                        <button
+                                            key={mId}
+                                            type="button"
+                                            className={`bvie-mode-btn ${inputMode === mId ? 'active' : ''}`}
+                                            aria-pressed={inputMode === mId}
+                                            onClick={() => {
+                                                if (inputMode === 'live_voice' && mId !== 'live_voice') {
+                                                    liveClientRef.current?.disconnect?.();
+                                                    setLiveState('idle');
+                                                }
+                                                setInputMode(mId);
+                                            }}
+                                        >
+                                            {mLabel}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {inputMode === 'live_voice' ? (
+                                    <div className="bvie-live-panel" data-testid="live-voice-panel" aria-live="polite">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                            <div>
+                                                <small className="bvie-approval-kicker">LIVE TWO-WAY VOICE · CASE-GROUNDED PATIENT</small>
+                                                <b>
+                                                    {liveState === 'listening'
+                                                        ? 'Listening to your question…'
+                                                        : liveState === 'thinking'
+                                                            ? 'Patient processing response…'
+                                                            : liveState === 'speaking'
+                                                                ? 'Patient speaking… (interrupt anytime)'
+                                                                : 'Ready for live spoken conversation'}
+                                                </b>
+                                            </div>
+                                            {liveTransport && <span className="case-status">{liveTransport}</span>}
+                                        </div>
+                                        {liveCaption && (
+                                            <div className="bvie-original-box" data-testid="live-voice-caption">
+                                                <small>LIVE CAPTIONS</small>
+                                                <p>{liveCaption}</p>
+                                            </div>
+                                        )}
+                                        {liveError && (
+                                            <div className="bvie-dictation-error" role="alert">
+                                                <span>{liveError}</span>
+                                                <button type="button" className="text-action" onClick={() => setInputMode('text')}>Switch to Text Fallback</button>
+                                            </div>
+                                        )}
+                                        <div className="bvie-approval-actions">
+                                            {liveState !== 'listening' ? (
+                                                <button
+                                                    type="button"
+                                                    className="primary small-btn"
+                                                    disabled={busy || examExpired || liveState === 'connecting' || liveState === 'thinking'}
+                                                    onClick={async () => {
+                                                        setLiveError('');
+                                                        await ensureLiveClient().startTurnListening();
+                                                    }}
+                                                >
+                                                    🎙️ {liveState === 'speaking' ? 'Interrupt & Speak' : 'Start Speaking Turn'}
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    className="primary small-btn"
+                                                    onClick={() => ensureLiveClient().finishTurnAndRespond()}
+                                                >
+                                                    ⏹ Finish Turn & Hear Patient
+                                                </button>
+                                            )}
+                                            {(liveState === 'speaking' || liveState === 'thinking') && (
+                                                <button
+                                                    type="button"
+                                                    className="secondary small-btn"
+                                                    onClick={() => ensureLiveClient().interrupt()}
+                                                >
+                                                    ✋ Interrupt Patient
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className="secondary small-btn"
+                                                onClick={() => {
+                                                    liveClientRef.current?.disconnect?.();
+                                                    setLiveState('idle');
+                                                    setInputMode('text');
+                                                }}
+                                            >
+                                                ⌨ Text Fallback
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <textarea
+                                            value={draft}
+                                            onChange={e => setDraft(e.target.value)}
+                                            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+                                            placeholder="Ask a history question, explain an examination, or address symptoms…"
+                                            rows={3}
+                                        />
+                                        <ClinicalDictationControl
+                                            clinicalContext="patient_question"
+                                            sessionId={session.session_id}
+                                            mode={session.mode}
+                                            disabled={busy || examExpired}
+                                            label="Dictate question"
+                                            onApprove={(approvedText) => setDraft((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
+                                        />
+                                    </>
+                                )}
                                 <div className="composer-bottom">
-                                    <span>{voice ? 'Voice playback active' : 'Text mode'}</span>
+                                    <span>{voice ? 'Neural voice playback active (with fallback)' : 'Text mode'}</span>
                                     <div className="composer-buttons">
                                         {session.mode === 'practice' && (
                                             <button className="secondary" onClick={() => setHintVisible(v => !v)}>{hintVisible ? 'Hide hint' : 'Clinical guide'}</button>
                                         )}
-                                        <button className="primary" disabled={busy || !draft.trim() || examExpired} onClick={send}>
-                                            {busy ? 'Sending…' : 'Send ↗'}
-                                        </button>
+                                        {inputMode !== 'live_voice' && (
+                                            <button className="primary" disabled={busy || !draft.trim() || examExpired} onClick={send}>
+                                                {busy ? 'Sending…' : 'Send ↗'}
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                                 {hintVisible && session.mode === 'practice' && (
@@ -262,13 +507,22 @@ export default function EncounterView({
                     {chartTab === 'diagnostics' && canOrderTests && (
                         <>
                             <div className="panel-heading compact"><div><small>DIAGNOSTIC WORKUP</small><h3>Order Investigation</h3></div><span>🔬</span></div>
-                            <p className="helper">Every investigation order requires a clinical indication answering a diagnostic question.</p>
+                            <p className="helper">Every investigation order requires a clinical indication answering a diagnostic question. All returned lab and imaging findings are simulated educational data.</p>
                             <label className="field-label">Investigation</label>
                             <select value={investigation} onChange={e => setInvestigation(e.target.value)}>
                                 {tests.map(([id, t]) => <option value={id} key={id}>{t}</option>)}
                             </select>
                             <label className="field-label">Clinical indication <span className="required">Required</span></label>
                             <textarea value={indication} onChange={e => setIndication(e.target.value)} placeholder="State why this investigation is clinically indicated…" rows={3} />
+                            <ClinicalDictationControl
+                                compact
+                                clinicalContext="investigation_indication"
+                                sessionId={session.session_id}
+                                mode={session.mode}
+                                disabled={busy || examExpired}
+                                label="Dictate indication"
+                                onApprove={(approvedText) => setIndication((prev) => (prev ? `${prev.trim()} ${approvedText}` : approvedText))}
+                            />
                             <button className="primary full" style={{ marginTop: '8px' }} disabled={busy || examExpired} onClick={orderTest}>Request Investigation →</button>
                             {results.length > 0 && (
                                 <div className="result-list" style={{ marginTop: '14px' }}>
@@ -310,7 +564,7 @@ export default function EncounterView({
                                     <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
                                         {canAdminister && (
                                             <button type="button" className="primary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(true)}>
-                                                Prescribe & Administer STAT →
+                                                Prescribe & administer via eMAR STAT →
                                             </button>
                                         )}
                                         <button type="button" className="secondary" disabled={busy || !medIndication.trim()} onClick={() => prescribeMedication(false)}>
@@ -385,9 +639,13 @@ export default function EncounterView({
                                 <option value="senior_review_note">Senior Review Note</option>
                             </select>
                             <label className="field-label">S — Subjective</label><input value={noteSubj} onChange={e => setNoteSubj(e.target.value)} placeholder="Presenting symptoms, onset, allergies" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_subjective" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate S" onApprove={(t) => setNoteSubj((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">O — Objective</label><input value={noteObj} onChange={e => setNoteObj(e.target.value)} placeholder="Vitals, NEWS2, physical exam & lab findings" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_objective" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate O" onApprove={(t) => setNoteObj((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">A — Assessment</label><input value={noteAss} onChange={e => setNoteAss(e.target.value)} placeholder="Working diagnosis & severity assessment" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_assessment" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate A" onApprove={(t) => setNoteAss((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">P — Plan</label><input value={notePlan} onChange={e => setNotePlan(e.target.value)} placeholder="Stabilization, medications, escalation & monitoring" />
+                            <ClinicalDictationControl compact clinicalContext="clinical_note_plan" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate P" onApprove={(t) => setNotePlan((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button type="button" className="primary full" style={{ marginTop: '8px' }} disabled={busy} onClick={submitClinicalNote}>Save Clinical Note →</button>
                             {clinicalNotes.length > 0 && (
                                 <div className="result-list" style={{ marginTop: '10px' }}>
@@ -410,9 +668,13 @@ export default function EncounterView({
                                 <div><label className="field-label">Target department</label><select value={sbarTargetDept} onChange={e => setSbarTargetDept(e.target.value)}><option value="icu">Intensive Care (ICU)</option><option value="medical">Acute Medical Ward</option><option value="obs">Maternity & Obstetrics</option><option value="peds">Pediatric Unit</option><option value="resus">Emergency Resus</option></select></div>
                             </div>
                             <label className="field-label">S — Situation</label><input value={sbarSit} onChange={e => setSbarSit(e.target.value)} placeholder="Patient identity, NEWS2 & escalation reason" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_situation" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate S" onApprove={(t) => setSbarSit((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">B — Background</label><input value={sbarBg} onChange={e => setSbarBg(e.target.value)} placeholder="Presenting history & allergies" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_background" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate B" onApprove={(t) => setSbarBg((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">A — Assessment</label><input value={noteAss || sbarAss} onChange={e => setSbarAss(e.target.value)} placeholder="ABCDE, vitals & diagnostic findings" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_assessment" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate A" onApprove={(t) => setSbarAss((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <label className="field-label">R — Recommendation</label><input value={sbarRec} onChange={e => setSbarRec(e.target.value)} placeholder="Urgent senior review & bed request" />
+                            <ClinicalDictationControl compact clinicalContext="sbar_recommendation" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate R" onApprove={(t) => setSbarRec((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button type="button" className="secondary full" style={{ marginTop: '8px', marginBottom: '16px' }} disabled={busy} onClick={submitHandover}>Record SBAR Handover →</button>
                             {handoverHistory.length > 0 && (
                                 <div className="result-list" style={{ marginBottom: '16px' }}>
@@ -423,12 +685,15 @@ export default function EncounterView({
                             <div className="subhead">Final Clinical Plan & Encounter Submission</div>
                             <label className="field-label">Differential diagnoses <small>(comma-separated)</small></label>
                             <textarea value={differential} onChange={e => setDifferential(e.target.value)} rows={2} placeholder="Diagnosis A, diagnosis B, diagnosis C" />
+                            <ClinicalDictationControl compact clinicalContext="differential" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate differentials" onApprove={(t) => setDifferential((p) => (p ? `${p.trim()}, ${t}` : t))} />
                             <label className="field-label">Final diagnosis</label>
                             <input value={diagnosis} onChange={e => setDiagnosis(e.target.value)} placeholder="Your best-supported working diagnosis" />
+                            <ClinicalDictationControl compact clinicalContext="final_diagnosis" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate diagnosis" onApprove={(t) => setDiagnosis(t)} />
                             <label className="field-label">Management plan checklist</label>
                             <div className="checklist">{managementOptions.map(m => <label key={m}><input type="checkbox" checked={management.includes(m)} onChange={() => toggleManagement(m)} /><span>{m}</span></label>)}</div>
                             <label className="field-label">Clinical reasoning summary</label>
                             <textarea value={reflection} onChange={e => setReflection(e.target.value)} rows={3} placeholder="Summarize how history, bedside findings, and investigations support your plan…" />
+                            <ClinicalDictationControl clinicalContext="clinical_report" sessionId={session.session_id} mode={session.mode} disabled={busy} label="Dictate clinical summary" onApprove={(t) => setReflection((p) => (p ? `${p.trim()} ${t}` : t))} />
                             <button className="primary full" style={{ marginTop: '10px' }} disabled={busy} onClick={finish}>
                                 {busy ? 'Submitting…' : session.mode === 'exam' ? 'Submit Controlled Examination →' : 'Complete Encounter & View Feedback →'}
                             </button>

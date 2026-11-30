@@ -72,37 +72,21 @@ button, .case-card, .panel, .setup-card { -webkit-tap-highlight-color: transpare
   margin-top: 4px;
 }
 
-@media (max-width: 1100px) {
-  .app-body { grid-template-columns: 210px minmax(0, 1fr); }
+@media (min-width: 901px) and (max-width: 1100px) {
+  .app-body { grid-template-columns: 224px minmax(0, 1fr); }
   .main-content { padding: 24px; }
   .case-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hero { grid-template-columns: minmax(0, 1fr) minmax(230px, .8fr); }
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(260px, .85fr); }
 }
 @media (max-width: 760px) {
-  .topbar { height: auto; min-height: 66px; padding: 12px 15px; gap: 10px; }
-  .brand small { display: none; }
   .environment { display: none; }
-  .app-body { display: flex; flex-direction: column; }
-  .sidebar { position: static; height: auto; min-height: 0; border-right: 0; border-bottom: 1px solid #e1e9e4; padding: 10px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-  .side-caption, .side-divider, .side-warning { grid-column: 1 / -1; }
-  .nav-item { padding: 10px 8px; font-size: 11px; }
-  .sidebar .field-label { margin: 8px 0 2px; }
-  .sidebar input, .sidebar .secondary { min-width: 0; }
-  .main-content { padding: 18px 14px 30px; }
-  .hero { grid-template-columns: 1fr; padding: 12px 0 25px; }
-  .hero-visual { min-height: 230px; height: 230px; }
-  .hero h1 { font-size: clamp(30px, 9vw, 42px); }
-  .case-grid { grid-template-columns: 1fr; }
-  .feature-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .encounter-header { flex-direction: column; }
+  .hero h1 { font-size: clamp(28px, 8vw, 40px); }
   .encounter-layout { grid-template-columns: minmax(0, 1fr); }
-  .two-fields { grid-template-columns: 1fr; gap: 0; }
   .setup-card, .panel { padding: 16px; }
   .patient-stage { align-items: flex-start; }
   .vitals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .composer-bottom { align-items: flex-start; flex-direction: column; }
   .composer-buttons { width: 100%; display: flex; justify-content: flex-end; flex-wrap: wrap; }
-  .section-head { align-items: flex-start; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
