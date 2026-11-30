@@ -252,6 +252,9 @@ export class NeuralAudioPlayer {
       voiceId: data.voice_id || '',
       profileId: data.profile_id || profileId || '',
       alignment: data.alignment || null,
+      visemeTimeline: data.viseme_timeline || null,
+      alignmentMethod: data.alignment_method || 'g2p_audio_envelope_sync',
+      estimatedDurationMs: data.estimated_duration_ms || 0,
       cached: Boolean(data.cached),
     };
     this._cachePut(key, entry);
@@ -366,9 +369,11 @@ export class NeuralAudioPlayer {
         const durationMs = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : 0;
         onTick?.({
           currentTimeMs,
-          durationMs,
+          durationMs: durationMs || synthResult.estimatedDurationMs || 0,
           rmsAmplitude: computeRms(),
           alignment: synthResult.alignment,
+          visemeTimeline: synthResult.visemeTimeline,
+          alignmentMethod: synthResult.alignmentMethod,
         });
         this.activeRaf = globalThis.requestAnimationFrame?.(pump) ?? null;
       };
@@ -402,6 +407,8 @@ export class NeuralAudioPlayer {
         voiceId: synthResult.voiceId,
         profileId: synthResult.profileId,
         alignment: synthResult.alignment,
+        visemeTimeline: synthResult.visemeTimeline,
+        alignmentMethod: synthResult.alignmentMethod,
       });
 
       const playPromise = audio.play?.();

@@ -7,6 +7,7 @@ import { Panel } from './scene/panel.js';
 import { ClinicalAdapter, VR_TESTS, VR_EXAMINATIONS, VR_INTERVENTIONS, VR_MANAGEMENT } from './clinical/adapter.js';
 import { VoiceController, transcribeViaServer, speakRole } from './audio/voice.js';
 import { requestClinicalCorrection } from '../services/dictationController.js';
+import { LipSyncTimelinePlayer } from './digitalHuman/LipSyncTimelinePlayer.js';
 import { StethoscopeAudio } from './audio/stethoscopeAudio.js';
 import { PATIENT_PHENOTYPES } from './scene/patientModel.js';
 import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
@@ -349,16 +350,44 @@ export default function VRApp() {
     patch({ caption: `You: ${q}` });
     const reply = await eng.current.adapter.ask(q);
     const turn = eng.current.adapter.lastDialogueTurn;
-    patch({ caption: `Patient: ${reply}` });
+    patch({ caption: `Patient: ${reply}`, activeSpeaker: 'patient' });
+    const emotion = turn?.emotion || 'calm';
     if (turn?.emotion) {
       eng.current.room?.patient.controller?.setEmotion(turn.emotion);
     }
-    const leadViseme = turn?.viseme_timeline?.[0]?.viseme || 'aa';
-    eng.current.room?.patient.setTalking(true);
-    eng.current.room?.patient.controller?.setSpeechAnimation(true, { viseme: leadViseme, amplitude: 0.85 });
-    await eng.current.voice.respond(reply, uiRef.current.phenotype);
+    const lipSync = new LipSyncTimelinePlayer(turn?.viseme_timeline || [], {
+      alignmentMethod: 'g2p_audio_envelope_sync',
+      emotion,
+    });
+    const controller = eng.current.room?.patient.controller;
+    await eng.current.voice.respond(reply, uiRef.current.phenotype, {
+      caseId: uiRef.current.caseId || 'respiratory-severe-001',
+      emotion,
+      includeAlignment: true,
+      sessionId: eng.current.adapter?.sessionId || null,
+      onStart: (meta) => {
+        if (meta?.visemeTimeline?.length) {
+          lipSync.load(meta.visemeTimeline, {
+            alignmentMethod: meta.alignmentMethod || 'provider_timestamps',
+            emotion,
+          });
+        }
+        eng.current.room?.patient.setTalking(true);
+      },
+      onTick: ({ currentTimeMs, durationMs, rmsAmplitude }) => {
+        const frame = lipSync.sample({ currentTimeMs, durationMs, rmsAmplitude });
+        controller?.applyLipSyncFrame?.(frame);
+      },
+      onEnd: () => {
+        lipSync.reset();
+        controller?.resetLipSync?.();
+        eng.current.room?.patient.setTalking(false);
+      },
+    });
+    lipSync.reset();
+    controller?.resetLipSync?.();
     eng.current.room?.patient.setTalking(false);
-    eng.current.room?.patient.controller?.setSpeechAnimation(false);
+    patch({ activeSpeaker: 'none' });
     try {
       const st = await eng.current.adapter.getState();
       syncState(st);

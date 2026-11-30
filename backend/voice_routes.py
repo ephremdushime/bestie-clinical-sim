@@ -24,6 +24,7 @@ from voice.providers import (
     get_voice_service,
 )
 from voice.realtime import broker_openai_realtime_session
+from voice.viseme_aligner import build_synchronized_viseme_payload
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -166,6 +167,11 @@ async def synthesize_speech(body: SynthesizeSpeechRequest, request: Request):
         or "application/json" in (request.headers.get("accept") or "").lower()
     )
     if wants_json:
+        viseme_pack = build_synchronized_viseme_payload(
+            text=body.text,
+            character_alignment=result.character_alignment,
+            speed=body.speed or profile.default_speed,
+        )
         return {
             "audio_base64": base64.b64encode(result.audio_bytes).decode("ascii"),
             "mime_type": result.mime_type,
@@ -176,6 +182,9 @@ async def synthesize_speech(body: SynthesizeSpeechRequest, request: Request):
             "cached": result.cached,
             "latency_ms": result.latency_ms,
             "alignment": result.character_alignment,
+            "viseme_timeline": viseme_pack["viseme_timeline"],
+            "alignment_method": viseme_pack["alignment_method"],
+            "estimated_duration_ms": viseme_pack["estimated_duration_ms"],
         }
 
     return Response(

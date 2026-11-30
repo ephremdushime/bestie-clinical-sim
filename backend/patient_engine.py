@@ -751,59 +751,11 @@ def sanitize_patient_output(
 
 
 def generate_viseme_timeline(text: str) -> list[dict[str, Any]]:
-    """TTSProviderPort helper: generate a deterministic viseme timeline from spoken text
-    so DigitalHumanController.setSpeechAnimation() can drive synchronized mouth shapes."""
-    spoken = re.sub(r"\*[^\*]+\*", "", text or "").strip()
-    words = [w for w in re.split(r"\s+", spoken) if w]
-    timeline: list[dict[str, Any]] = []
-    cursor_ms = 0
+    """Generate a phoneme-level viseme timeline via BVIE viseme_aligner (WP5)
+    so DigitalHumanController can drive audio-synchronized mouth articulation."""
+    from voice.viseme_aligner import align_from_phonemes
 
-    vowel_to_viseme = {
-        "a": "aa",
-        "e": "E",
-        "i": "I",
-        "o": "O",
-        "u": "U",
-    }
-
-    for word in words[:40]:
-        clean = re.sub(r"[^a-zA-Z]", "", word).lower()
-        if not clean:
-            continue
-        viseme = "aa"
-        if clean.startswith(("p", "b", "m")):
-            viseme = "PP"
-        elif clean.startswith(("f", "v")):
-            viseme = "FF"
-        elif clean.startswith(("t", "d", "n", "l")):
-            viseme = "DD"
-        elif clean.startswith(("s", "z", "c")):
-            viseme = "SS"
-        else:
-            for ch in clean:
-                if ch in vowel_to_viseme:
-                    viseme = vowel_to_viseme[ch]
-                    break
-        dur = max(90, min(260, len(clean) * 32))
-        timeline.append(
-            {
-                "offset_ms": cursor_ms,
-                "duration_ms": dur,
-                "viseme": viseme,
-                "weight": 0.85,
-            }
-        )
-        cursor_ms += dur + 35
-
-    timeline.append(
-        {
-            "offset_ms": cursor_ms,
-            "duration_ms": 80,
-            "viseme": "sil",
-            "weight": 0.0,
-        }
-    )
-    return timeline
+    return align_from_phonemes(text)
 
 
 def record_patient_dialogue_turn(
