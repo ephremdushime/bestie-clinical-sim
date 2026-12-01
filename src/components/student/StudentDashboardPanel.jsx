@@ -15,12 +15,13 @@ export default function StudentDashboardPanel({
     onJoinExam,
 }) {
     const respiratoryCase = cases.find((c) => c.id === 'respiratory-severe-001') || cases[0] || null;
-    const completedPracticeCount = portfolioData?.recent_sessions?.length || 0;
+    const practiceList = portfolioData?.encounters || portfolioData?.recent_sessions || [];
+    const completedPracticeCount = portfolioData?.completed_encounters ?? practiceList.length;
     const osceAttempts = studentPortfolioData?.total_osce_encounters || 0;
     const totalCompleted = completedPracticeCount + osceAttempts;
-    const avgScore = studentPortfolioData?.average_score_percentage ?? null;
-    const latestFeedback = studentPortfolioData?.recent_evaluations?.[0] || portfolioData?.recent_sessions?.[0] || null;
-    const remediation = studentPortfolioData?.remediation_topics?.[0] || null;
+    const avgScore = osceAttempts > 0 ? (studentPortfolioData?.average_score_percentage ?? null) : null;
+    const latestFeedback = studentPortfolioData?.recent_evaluations?.[0] || practiceList[0] || null;
+    const remediation = osceAttempts > 0 ? (studentPortfolioData?.remediation_topics?.[0] || null) : null;
 
     return (
         <section className="student-dashboard-strip" aria-label="Student learning progress and next activity">
