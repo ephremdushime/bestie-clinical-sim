@@ -217,3 +217,78 @@ test('browser account sign-in uses bearer identity for protected workflows', asy
   await page.getByRole('button', { name: /Enter consultation room/ }).click();
   await expect(page.getByRole('heading', { name: 'Fever and chills' })).toBeVisible();
 });
+
+test('clinical encounter chart supports guided Next/Back multi-page navigation without horizontal overflow', async ({ page }) => {
+  await seedAuthenticatedSession(page, 'medical_student');
+  await mockCases(page);
+
+  await page.route('**/api/sessions', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        session_id: 404,
+        session_token: 'test-nav-token',
+        case_id: 'malaria-001',
+        mode: 'practice',
+        opening: 'Doctor, I have had fever and chills.',
+        examination: null,
+        patient: { age: 24, sex: 'adult woman', appearance: 'Febrile adult woman', vitals: { Temperature: '38.9 °C', Pulse: '108/min' } },
+      }),
+    });
+  });
+  await page.route('**/api/sessions/404/state', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ simulated: false }) })
+  );
+  await page.route('**/api/sessions/404/workflow', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        completed_stages_count: 2,
+        total_stages_count: 15,
+        current_stage_id: 'triage',
+        stages: [
+          { stage_number: 1, stage_id: 'registration', status: 'completed' },
+          { stage_number: 2, stage_id: 'emergency_arrival', status: 'completed' },
+          { stage_number: 3, stage_id: 'triage', status: 'in_progress' },
+        ],
+      }),
+    })
+  );
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  await page.getByRole('button', { name: /Enter consultation room/ }).click();
+
+  // Page 1: History & Bedside Exam
+  await expect(page.getByText(/PAGE 1 OF 5/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /← Start of Chart/ })).toBeDisabled();
+
+  // Step forward via guided footer Next buttons across all 5 chart dashboards
+  await page.getByRole('button', { name: /Next: Diagnostics →/ }).click();
+  await expect(page.getByText(/PAGE 2 OF 5/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Order Investigation' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Next: Pharmacy & eMAR →/ }).click();
+  await expect(page.getByText(/PAGE 3 OF 5/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Prescribe & Administer Medications/ })).toBeVisible();
+
+  await page.getByRole('button', { name: /Next: Team & SOAP →/ }).click();
+  await expect(page.getByText(/PAGE 4 OF 5/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Structured SOAP Clinical Note' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Next: SBAR & Submit →/ }).click();
+  await expect(page.getByText(/PAGE 5 OF 5/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'SBAR Handover & Disposition' })).toBeVisible();
+
+  // Navigate backward via guided Back button
+  await page.getByRole('button', { name: /← Back: Team & SOAP/ }).click();
+  await expect(page.getByText(/PAGE 4 OF 5/)).toBeVisible();
+
+  // Verify zero horizontal overflow on mobile viewport (390px) inside active encounter chart
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileFits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+  expect(mobileFits).toBe(true);
+});

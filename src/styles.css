@@ -2912,3 +2912,608 @@ input:focus, select:focus {
 
 
 
+
+/* ==========================================================================
+   GUIDED MULTI-PAGE CLINICAL ENCOUNTER CHART DASHBOARD
+   ========================================================================== */
+.encounter-header--chart {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+}
+
+.chart-stepper-shell {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-xs);
+}
+
+.chart-stepper-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.chart-stepper-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chart-stepper-summary b {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--color-navy);
+}
+
+.chart-stepper-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 190px;
+}
+
+.chart-stepper-progress-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.chart-progress-track {
+  flex: 1;
+  min-width: 96px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.chart-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-teal), #10b981);
+  transition: width 0.25s ease;
+}
+
+.chart-stepper-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.chart-step-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  color: var(--color-navy);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.chart-step-tab:hover {
+  border-color: var(--color-teal);
+  background: var(--color-bg-surface);
+}
+
+.chart-step-tab.active {
+  border-color: var(--color-teal);
+  background: var(--color-teal-soft);
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.14);
+}
+
+.chart-step-tab.completed:not(.active) {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+}
+
+.chart-step-index {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--color-bg-surface);
+  border: 1.5px solid var(--color-border-hover);
+  color: var(--color-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.chart-step-tab.active .chart-step-index {
+  background: var(--color-teal);
+  border-color: var(--color-teal);
+  color: #ffffff;
+}
+
+.chart-step-tab.completed .chart-step-index {
+  background: var(--status-success-text);
+  border-color: var(--status-success-text);
+  color: #ffffff;
+}
+
+.chart-step-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.chart-step-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-step-sub {
+  font-size: 11px;
+  color: var(--color-text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.encounter-layout--dashboard {
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.72fr);
+  gap: 20px;
+}
+
+.chart-workspace-panel {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chart-page-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.chart-page-banner-copy {
+  flex: 1;
+  min-width: 220px;
+}
+
+.chart-page-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.chart-page-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #047857;
+  text-transform: uppercase;
+}
+
+.chart-page-state-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.chart-page-state-pill.active {
+  background: var(--color-teal-soft);
+  border-color: var(--color-teal-border);
+  color: var(--color-teal);
+}
+
+.chart-page-state-pill.done {
+  background: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--status-success-text);
+}
+
+.chart-page-banner h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  margin: 0 0 4px;
+  color: var(--color-navy);
+}
+
+.chart-page-banner p {
+  font-size: 13px;
+  color: var(--color-text-subtle);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.chart-page-quick-nav {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chart-page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chart-patient-banner {
+  margin-bottom: 0;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.chart-patient-banner-body b {
+  font-size: 14.5px;
+  color: var(--color-navy);
+}
+
+.chart-patient-banner-body p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.chart-section-card {
+  background: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.chart-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.chart-section-head small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--color-teal);
+  text-transform: uppercase;
+}
+
+.chart-section-head h3 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-navy);
+  margin: 2px 0 0;
+}
+
+.chart-count-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.chart-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.chart-action-group {
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.chart-action-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chart-team-box {
+  display: grid;
+  gap: 10px;
+  background: var(--color-bg-app);
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+
+.chart-structured-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.chart-structured-field {
+  background: var(--color-bg-app);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-structured-field .field-label {
+  margin-top: 0;
+}
+
+.chart-readiness-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.chart-readiness-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.chart-readiness-pill.done {
+  background: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--status-success-text);
+}
+
+.chart-page-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.chart-nav-btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+
+.chart-page-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border-hover);
+  background: var(--color-bg-app);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.chart-dot.completed {
+  background: var(--status-success-text);
+  border-color: var(--status-success-text);
+}
+
+.chart-dot.active {
+  background: var(--color-teal);
+  border-color: var(--color-teal);
+  transform: scale(1.25);
+}
+
+.chart-page-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-subtle);
+  margin-left: 4px;
+}
+
+/* Sticky Right Clinical Telemetry Rail */
+.workbench--sticky {
+  position: sticky;
+  top: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chart-telemetry-meta {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chart-overview-rail,
+.chart-journey-rail {
+  padding: 16px;
+}
+
+.chart-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-app);
+  color: var(--color-navy);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.chart-rail-item:hover {
+  border-color: var(--color-teal);
+  background: #ffffff;
+}
+
+.chart-rail-item.active {
+  border-color: var(--color-teal);
+  background: var(--color-teal-soft);
+}
+
+.chart-rail-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-hover);
+  background: #ffffff;
+  color: var(--color-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.chart-rail-item.active .chart-rail-badge {
+  background: var(--color-teal);
+  border-color: var(--color-teal);
+  color: #ffffff;
+}
+
+.chart-rail-item.completed .chart-rail-badge {
+  background: var(--status-success-text);
+  border-color: var(--status-success-text);
+  color: #ffffff;
+}
+
+.chart-rail-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-rail-text b {
+  font-size: 12.5px;
+  color: var(--color-navy);
+}
+
+.chart-rail-text small {
+  font-size: 11px;
+  color: var(--color-text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-rail-arrow {
+  font-size: 16px;
+  color: var(--color-text-subtle);
+}
+
+.chart-stages-details {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.chart-stages-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-navy);
+  padding: 4px 0;
+}
+
+.chart-stages-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1080px) {
+  .encounter-layout--dashboard {
+    grid-template-columns: 1fr;
+  }
+  .workbench--sticky {
+    position: static;
+  }
+}
+
+@media (max-width: 780px) {
+  .chart-split-grid,
+  .chart-structured-grid {
+    grid-template-columns: 1fr;
+  }
+  .chart-stepper-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chart-workspace-panel {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .chart-stepper-tabs {
+    grid-template-columns: 1fr;
+  }
+  .chart-page-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chart-page-dots {
+    justify-content: center;
+  }
+}
