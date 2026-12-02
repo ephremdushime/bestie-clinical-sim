@@ -1,9 +1,77 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
-// Cache loaded GLTF models to avoid redundant downloads
+// Cache loaded GLTF records { scene, animations } to avoid redundant downloads
 const MODEL_CACHE = new Map();
 const gltfLoader = new GLTFLoader();
+
+// Attach Draco decoder only when running in a browser environment (GLTFLoader
+// invokes it exclusively if a GLB actually uses KHR_draco_mesh_compression).
+try {
+  if (typeof window !== 'undefined') {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('/draco/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+  }
+} catch {
+  // Ignore Draco setup issues in headless Node unit-test environments
+}
+
+/**
+ * Loads a raw GLB/GLTF scene + animations for rigged Digital Humans (patients/staff).
+ * Supports both static URLs (`/models/patients/...glb`) and ephemeral `blob:` URLs
+ * created from local file drops (`URL.createObjectURL(file)`).
+ *
+ * Uses `SkeletonUtils.clone` when cloning cached skinned meshes so skeletal bindings
+ * remain intact across multiple instances.
+ */
+export async function loadRawGlb(url, { bypassCache = false } = {}) {
+  if (!url || typeof url !== 'string') return null;
+
+  const isEphemeral = url.startsWith('blob:') || url.startsWith('data:');
+  let record = !bypassCache && !isEphemeral ? MODEL_CACHE.get(url) : null;
+
+  if (!record) {
+    const gltf = await new Promise((resolve, reject) => {
+      gltfLoader.load(url, resolve, undefined, reject);
+    });
+    record = {
+      scene: gltf.scene,
+      animations: Array.isArray(gltf.animations) ? gltf.animations : [],
+    };
+    if (!isEphemeral) {
+      MODEL_CACHE.set(url, record);
+    }
+  }
+
+  const clonedScene = isEphemeral ? record.scene : SkeletonUtils.clone(record.scene);
+
+  clonedScene.traverse((node) => {
+    if (node.isMesh || node.isSkinnedMesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.isSkinnedMesh) {
+        // Prevent false frustum culling after skeletal retargeting onto the hospital bed
+        node.frustumCulled = false;
+      }
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const m of mats) {
+        if (!m) continue;
+        // Keep subtle realistic skin/fabric PBR sheen without plastic glare
+        if (typeof m.envMapIntensity === 'number') {
+          m.envMapIntensity = Math.min(m.envMapIntensity, 0.85);
+        }
+      }
+    }
+  });
+
+  return {
+    scene: clonedScene,
+    animations: record.animations,
+  };
+}
 
 /**
  * Loads a GLTF / GLB model and parses interaction metadata according to the
@@ -23,16 +91,11 @@ export async function loadHospitalAsset(url, {
   fallbackBuilder = null,
 } = {}) {
   try {
-    let gltf;
-    if (MODEL_CACHE.has(url)) {
-      gltf = MODEL_CACHE.get(url).clone(true);
-    } else {
-      gltf = await new Promise((resolve, reject) => {
-        gltfLoader.load(url, resolve, undefined, reject);
-      });
-      MODEL_CACHE.set(url, gltf.scene);
-      gltf = gltf.scene.clone(true);
+    const loaded = await loadRawGlb(url);
+    if (!loaded || !loaded.scene) {
+      throw new Error(`Empty GLB scene returned for ${url}`);
     }
+    const gltf = loaded.scene;
 
     gltf.position.set(...position);
     gltf.rotation.set(...rotation);
@@ -67,6 +130,8 @@ export async function loadHospitalAsset(url, {
 
     return {
       group: gltf,
+      scene: gltf,
+      animations: loaded.animations,
       isProcedural: false,
       screens,
       sockets,
@@ -76,6 +141,7 @@ export async function loadHospitalAsset(url, {
     console.warn(`[AssetLoader] Could not load GLB from ${url}. Falling back to procedural asset.`, err);
     if (typeof fallbackBuilder === 'function') {
       const fallback = fallbackBuilder();
+      if (!fallback) return null;
       return {
         group: fallback.group || fallback,
         isProcedural: true,
@@ -85,4 +151,3 @@ export async function loadHospitalAsset(url, {
     return null;
   }
 }
-

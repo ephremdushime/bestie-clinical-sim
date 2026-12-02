@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildRoom } from './scene/room.js';
+import { loadRawGlb } from './scene/assetLoader.js';
 import { Panel } from './scene/panel.js';
 import { ClinicalAdapter, VR_TESTS, VR_EXAMINATIONS, VR_INTERVENTIONS, VR_MANAGEMENT } from './clinical/adapter.js';
 import { VoiceController, transcribeViaServer, speakRole } from './audio/voice.js';
@@ -74,38 +75,38 @@ const DEPARTMENTS = {
 
 const STANCES = {
   'bedside-right': {
-    cam: [0.72, 1.48, -0.95],
-    target: [0.0, 1.15, -1.45],
-    panelPos: [0.95, 1.30, -1.35],
-    panelRot: -0.75,
+    cam: [0.82, 1.56, -0.58],
+    target: [0.0, 1.32, -1.32],
+    panelPos: [1.32, 1.34, -1.28],
+    panelRot: -0.88,
     label: 'Bedside Right (OSCE Standard Exam)',
   },
   'bedside-left': {
-    cam: [-0.72, 1.48, -0.95],
-    target: [0.0, 1.15, -1.45],
-    panelPos: [-0.95, 1.30, -1.35],
-    panelRot: 0.75,
+    cam: [-0.82, 1.56, -0.58],
+    target: [0.0, 1.32, -1.32],
+    panelPos: [-1.25, 1.34, -1.28],
+    panelRot: 0.88,
     label: 'Bedside Left',
   },
   'face-airway': {
-    cam: [0.18, 1.38, -0.85],
-    target: [0.0, 1.25, -1.45],
-    panelPos: [0.85, 1.30, -1.15],
-    panelRot: -0.85,
+    cam: [0.22, 1.56, -0.78],
+    target: [0.0, 1.48, -1.38],
+    panelPos: [1.22, 1.34, -1.15],
+    panelRot: -0.92,
     label: 'Close-up Airway & Facial Inspection',
   },
   'foot-of-bed': {
-    cam: [0.0, 1.55, 0.55],
-    target: [0.0, 1.10, -1.45],
-    panelPos: [0.85, 1.30, -0.20],
-    panelRot: -0.65,
-    label: 'Foot of Bed (Inspection)',
+    cam: [0.0, 1.60, 0.68],
+    target: [0.0, 1.24, -1.38],
+    panelPos: [1.22, 1.34, -0.25],
+    panelRot: -0.72,
+    label: 'Foot of Bed (Team Overview)',
   },
   'back-exam': {
-    cam: [0.42, 1.42, -2.05],
-    target: [0.0, 1.15, -1.45],
-    panelPos: [0.85, 1.30, -1.85],
-    panelRot: -1.2,
+    cam: [0.48, 1.52, -2.02],
+    target: [0.0, 1.30, -1.38],
+    panelPos: [1.18, 1.34, -1.80],
+    panelRot: -1.25,
     label: 'Posterior Chest (Back Auscultation)',
   },
 };
@@ -176,6 +177,10 @@ export default function VRApp() {
   const [isProcedureOpen, setIsProcedureOpen] = useState(false);
   const [activeProcedureKey, setActiveProcedureKey] = useState('iv_cannulation');
   const [isAccessibilityOpen, setIsAccessibilityOpen] = useState(false);
+  const [avatarMode, setAvatarMode] = useState('procedural'); // 'procedural' | 'glb' (truthful render mode)
+  const [avatarLabel, setAvatarLabel] = useState('Procedural Rig');
+  const glbFileInputRef = useRef(null);
+  const activeGlbBlobUrlRef = useRef(null);
   const [accessibilitySettings, setAccessibilitySettings] = useState(() => {
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('bestie_accessibility_settings') : null;
@@ -226,17 +231,19 @@ export default function VRApp() {
     const { camera, rig, panel, controls, renderer } = eng.current;
     if (!camera) return;
 
-    const eyeY = calculateEyeHeight(accessibilitySettingsRef.current);
+    const acc = accessibilitySettingsRef.current;
+    const comfortOffset = (acc?.seatedMode ? -0.28 : 0) + (Number(acc?.heightOffset) || 0);
 
     if (renderer?.xr?.isPresenting) {
       if (rig) {
-        const floorOffset = accessibilitySettingsRef.current?.seatedMode
-          ? (accessibilitySettingsRef.current?.heightOffset || -0.35)
-          : (accessibilitySettingsRef.current?.heightOffset || 0.0);
+        const floorOffset = acc?.seatedMode
+          ? (acc?.heightOffset || -0.35)
+          : (acc?.heightOffset || 0.0);
         rig.position.set(st.cam[0], floorOffset, st.cam[2]);
       }
     } else {
-      camera.position.set(st.cam[0], eyeY, st.cam[2]);
+      const clampedY = Math.max(0.95, Math.min(2.55, st.cam[1] + comfortOffset));
+      camera.position.set(st.cam[0], clampedY, st.cam[2]);
       if (controls) {
         controls.target.set(st.target[0], st.target[1], st.target[2]);
         controls.update();
@@ -343,7 +350,68 @@ export default function VRApp() {
     if (!PATIENT_PHENOTYPES[newKey]) return;
     eng.current.room?.patient.setPhenotype(newKey);
     eng.current.room?.patient.controller?.loadPatientAppearance(newKey, { applyBaselinePathology: false });
+    setAvatarMode('procedural');
+    setAvatarLabel('Procedural Rig');
     patch({ phenotype: newKey, caption: `Patient appearance updated: ${PATIENT_PHENOTYPES[newKey].label}` });
+  }, [patch]);
+
+  // Live local photorealistic rigged `.glb` human previewer (Avaturn / MetaPerson / Blender MPFB2)
+  const handleLoadPatientGlbFile = useCallback(async (ev) => {
+    const file = ev.target?.files?.[0];
+    if (ev.target) ev.target.value = '';
+    if (!file) return;
+
+    const controller = eng.current.room?.patient?.controller;
+    if (!controller) return;
+
+    patch({ busy: true, error: '', caption: `Loading photorealistic human GLB (${file.name})…` });
+    try {
+      if (activeGlbBlobUrlRef.current) {
+        URL.revokeObjectURL(activeGlbBlobUrlRef.current);
+      }
+      const blobUrl = URL.createObjectURL(file);
+      activeGlbBlobUrlRef.current = blobUrl;
+
+      const loaded = await controller.loadPatientAppearance(uiRef.current.phenotype || DEFAULT_CASE, {
+        glbUrl: blobUrl,
+        assetLoader: loadRawGlb,
+        applyBaselinePathology: false,
+      });
+
+      if (loaded?.isRiggedGlbAsset) {
+        const caps = loaded.glbCapabilities || {};
+        const detail = [
+          caps.boneCount ? `${caps.boneCount} bones` : null,
+          caps.morphCount ? `${caps.morphCount} morphs` : null,
+          caps.hasArkitMorphs ? 'ARKit' : (caps.hasOculusVisemes ? 'Oculus Visemes' : null),
+        ].filter(Boolean).join(' · ');
+        setAvatarMode('glb');
+        setAvatarLabel(`Rigged GLB${detail ? ` (${detail})` : ''}`);
+        setCameraStance('face-airway');
+        patch({
+          caption: `Loaded photorealistic GLB human "${file.name}"${detail ? ` (${detail})` : ''}. Ready for live lip-sync & examination.`,
+        });
+      } else {
+        throw new Error('Selected file did not contain a valid 3D scene.');
+      }
+    } catch (err) {
+      patch({
+        error: `Could not load GLB "${file.name}": ${err?.message || 'Invalid glTF/GLB file.'}`,
+      });
+    } finally {
+      patch({ busy: false });
+    }
+  }, [patch, setCameraStance]);
+
+  const handleResetPatientRig = useCallback(() => {
+    eng.current.room?.patient?.controller?.unloadGlbAsset?.();
+    if (activeGlbBlobUrlRef.current) {
+      URL.revokeObjectURL(activeGlbBlobUrlRef.current);
+      activeGlbBlobUrlRef.current = null;
+    }
+    setAvatarMode('procedural');
+    setAvatarLabel('Procedural Rig');
+    patch({ caption: 'Restored built-in procedural anatomical patient rig.' });
   }, [patch]);
 
   const askPatient = useCallback((q) => act(async () => {
@@ -1258,9 +1326,12 @@ export default function VRApp() {
     const gl = renderer.getContext?.();
     const debugInfo = gl?.getExtension?.('WEBGL_debug_renderer_info');
     const rendererInfoStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '') : '';
-    const isSoftwareWebGL = /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(rendererInfoStr);
+    const isSoftwareWebGL =
+      !rendererInfoStr ||
+      /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render|warp/i.test(rendererInfoStr);
+    const isAutomatedHeadless = Boolean(typeof navigator !== 'undefined' && navigator.webdriver);
     const prefersReducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-    const lowOverheadMode = isSoftwareWebGL || prefersReducedMotion;
+    const lowOverheadMode = isSoftwareWebGL || isAutomatedHeadless || prefersReducedMotion;
 
     renderer.setPixelRatio(lowOverheadMode ? 1 : Math.min(devicePixelRatio, 2));
     renderer.setSize(el.clientWidth, el.clientHeight);
@@ -1294,29 +1365,38 @@ export default function VRApp() {
     const rig = new THREE.Group();
     scene.add(rig);
 
-    const camera = new THREE.PerspectiveCamera(60, el.clientWidth / el.clientHeight, 0.05, 30);
-    // Initial camera position (Bedside Right OSCE position)
-    camera.position.set(0.72, 1.48, -0.95);
+    const camera = new THREE.PerspectiveCamera(50, el.clientWidth / el.clientHeight, 0.05, 30);
+    // Initial camera position (Natural eye-level Bedside Right OSCE position)
+    camera.position.set(0.82, 1.56, -0.58);
     rig.add(camera);
 
-    // Desktop Free-Look Orbit Controls
+    // Desktop Free-Look Orbit Controls (Clamped safely inside the clinical bay walls & ceiling)
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 0.35;
-    controls.maxDistance = 5.2;
-    controls.maxPolarAngle = Math.PI / 2 + 0.05; // Prevent camera sinking beneath floor
-    controls.target.set(0.0, 1.15, -1.45);
+    controls.minDistance = 0.42;
+    controls.maxDistance = 2.65;
+    controls.minPolarAngle = 0.42;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04; // Prevent camera sinking beneath floor
+    controls.target.set(0.0, 1.32, -1.32);
     controls.update();
 
     const initialDept = uiRef.current.department || 'resus';
     const room = buildRoom(uiRef.current.phenotype || 'black-male', initialDept);
     scene.add(room.root);
 
-    // In-world UI Panel placed beside the patient on mobile medical terminal stand
-    const panel = new Panel(1024, 768, 0.95);
-    panel.mesh.position.set(0.95, 1.30, -1.35);
-    panel.mesh.rotation.y = -0.75;
+    // Auto-discover any user-installed photorealistic GLBs in /models/manifest.json (zero 404s when empty)
+    room.loadManifestAvatars?.(DEFAULT_CASE).then((info) => {
+      if (info?.isRiggedGlbAsset) {
+        setAvatarMode('glb');
+        setAvatarLabel('Rigged GLB Human');
+      }
+    });
+
+    // In-world UI Panel placed neatly to the clinician's right without obstructing patient face
+    const panel = new Panel(1024, 768, 0.92);
+    panel.mesh.position.set(1.32, 1.34, -1.28);
+    panel.mesh.rotation.y = -0.88;
     scene.add(panel.mesh);
 
     const hasBenchmarkParam = new URLSearchParams(location.search).has('benchmark');
@@ -1406,13 +1486,13 @@ export default function VRApp() {
             patch({ caption: 'Wall Oxygen Flowmeter: Dialed high-flow O2 to 15 L/min via Non-Rebreather Mask.' });
           } else if (actKey === 'bed:toggle_elevation') {
             const currentRoom = eng.current.room || room;
-            const isUp = currentRoom.backPlatform && currentRoom.backPlatform.rotation.x < -0.3;
+            const isUp = currentRoom.backPlatform && currentRoom.backPlatform.rotation.x > 0.3;
             if (isUp) {
-              if (currentRoom.backPlatform) currentRoom.backPlatform.rotation.x = -0.1;
+              if (currentRoom.backPlatform) currentRoom.backPlatform.rotation.x = 0.14;
               currentRoom.patient?.lieBack();
               patch({ caption: 'Electric Bed Handset: Backrest reclined to semi-recumbent posture (30°).' });
             } else {
-              if (currentRoom.backPlatform) currentRoom.backPlatform.rotation.x = -0.65;
+              if (currentRoom.backPlatform) currentRoom.backPlatform.rotation.x = 0.62;
               currentRoom.patient?.sitForward();
               patch({ caption: 'Electric Bed Handset: Fowler backrest elevated to 65° upright to ease respiratory effort.' });
             }
@@ -1531,8 +1611,8 @@ export default function VRApp() {
       controls.enabled = true;
       rig.position.set(0, 0, 0);
       rig.rotation.set(0, 0, 0);
-      camera.position.set(0.72, 1.48, -0.95);
-      controls.target.set(0.0, 1.15, -1.45);
+      camera.position.set(0.82, 1.56, -0.58);
+      controls.target.set(0.0, 1.32, -1.32);
       controls.update();
       eng.current.voice.cancelSpeech();
       eng.current.stethAudio?.stop();
@@ -1662,6 +1742,13 @@ export default function VRApp() {
       const t = clock.getElapsedTime();
       if (!renderer.xr.isPresenting) {
         controls.update();
+        // Keep desktop orbit camera strictly enclosed inside hospital bay walls & acoustic ceiling
+        camera.position.x = Math.max(-2.65, Math.min(2.65, camera.position.x));
+        camera.position.y = Math.max(0.95, Math.min(2.58, camera.position.y));
+        camera.position.z = Math.max(-2.65, Math.min(2.65, camera.position.z));
+        controls.target.x = Math.max(-2.0, Math.min(2.0, controls.target.x));
+        controls.target.y = Math.max(0.72, Math.min(2.10, controls.target.y));
+        controls.target.z = Math.max(-2.4, Math.min(2.0, controls.target.z));
       } else {
         updateXRLocomotion(delta);
       }
@@ -1743,13 +1830,21 @@ export default function VRApp() {
       }
 
       const activeRoom = eng.current.room || room;
-      activeRoom.patient.update(t);
+      if (activeRoom.patient.controller?.update) {
+        activeRoom.patient.controller.update(delta, t);
+      } else {
+        activeRoom.patient.update(t);
+      }
       if (activeRoom.update) activeRoom.update(delta, camera.position);
       if (eng.current.profiler) eng.current.profiler.update();
       renderer.render(scene, camera);
     });
 
     return () => {
+      if (activeGlbBlobUrlRef.current) {
+        URL.revokeObjectURL(activeGlbBlobUrlRef.current);
+        activeGlbBlobUrlRef.current = null;
+      }
       renderer.setAnimationLoop(null);
       renderer.xr.getSession()?.end();
       controls.dispose();
@@ -2335,6 +2430,64 @@ export default function VRApp() {
           >
             ⚡ Profiler (P)
           </button>
+          <span
+            data-testid="vr-avatar-mode"
+            style={{
+              background: avatarMode === 'glb' ? 'rgba(16, 185, 129, 0.18)' : 'rgba(148, 163, 184, 0.15)',
+              color: avatarMode === 'glb' ? '#6ee7b7' : '#cbd5e1',
+              padding: '3px 8px',
+              borderRadius: 4,
+              border: avatarMode === 'glb' ? '1px solid rgba(16, 185, 129, 0.45)' : '1px solid rgba(148, 163, 184, 0.3)',
+              fontWeight: 600,
+            }}
+            title="Truthful 3D digital human render mode (Procedural Anatomical Rig vs Rigged GLB Human)"
+          >
+            {avatarMode === 'glb' ? `🧬 ${avatarLabel}` : `🧍 ${avatarLabel}`}
+          </span>
+          <input
+            ref={glbFileInputRef}
+            type="file"
+            accept=".glb,.gltf"
+            style={{ display: 'none' }}
+            onChange={handleLoadPatientGlbFile}
+          />
+          <button
+            type="button"
+            onClick={() => glbFileInputRef.current?.click()}
+            data-testid="load-human-glb-btn"
+            style={{
+              background: '#0f293d',
+              color: '#7dd3fc',
+              border: '1px solid #0284c7',
+              padding: '3px 8px',
+              borderRadius: 4,
+              cursor: 'pointer',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+            title="Preview any photorealistic rigged human .glb (Avaturn, MetaPerson, Blender MPFB2) live on the hospital bed"
+          >
+            🧍 Load Human .glb
+          </button>
+          {avatarMode === 'glb' && (
+            <button
+              type="button"
+              onClick={handleResetPatientRig}
+              style={{
+                background: '#1e293b',
+                color: '#fca5a5',
+                border: '1px solid #ef4444',
+                padding: '3px 8px',
+                borderRadius: 4,
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: 600,
+              }}
+              title="Unload custom GLB and restore built-in procedural anatomical rig"
+            >
+              ↺ Reset Rig
+            </button>
+          )}
           <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '3px 8px', borderRadius: 4, border: '1px solid rgba(56, 189, 248, 0.3)' }}>
             {xr.checked ? (xr.vr ? 'WebXR Ready' : 'Desktop 3D') : 'Checking XR…'}
           </span>
@@ -2347,7 +2500,53 @@ export default function VRApp() {
         </div>
       </header>
 
-      <div ref={mountRef} data-testid="vr-canvas" style={{ flex: 1, minHeight: 400 }} />
+      <div style={{ position: 'relative', flex: 1, minHeight: 400, display: 'flex' }}>
+        <div ref={mountRef} data-testid="vr-canvas" style={{ flex: 1, minHeight: 400 }} />
+        {/* Floating Quick Camera View Presets (Bedside, Face Close-up, Foot Overview, Back Exam) */}
+        <div
+          aria-label="3D Camera View Presets"
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 12,
+            display: 'flex',
+            gap: 6,
+            flexWrap: 'wrap',
+            zIndex: 5,
+            pointerEvents: 'auto',
+          }}
+        >
+          {[
+            ['bedside-right', '🩺 Bedside'],
+            ['face-airway', '👁️ Face Close-up'],
+            ['foot-of-bed', '🏥 Room View'],
+            ['back-exam', '🫁 Back Exam'],
+          ].map(([stanceKey, label]) => {
+            const active = ui.currentStance === stanceKey;
+            return (
+              <button
+                key={stanceKey}
+                type="button"
+                onClick={() => setCameraStance(stanceKey)}
+                data-testid={`vr-cam-${stanceKey}`}
+                style={{
+                  background: active ? 'rgba(2, 132, 199, 0.92)' : 'rgba(15, 23, 42, 0.78)',
+                  color: active ? '#ffffff' : '#e2e8f0',
+                  border: active ? '1px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.35)',
+                  backdropFilter: 'blur(6px)',
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <section style={{ padding: '10px 14px', background: '#0f172a', display: 'grid', gap: 6, borderTop: '1px solid #1e293b' }} aria-live="polite">
         {/* Status Line */}
