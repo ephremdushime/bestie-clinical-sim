@@ -25,6 +25,7 @@ const EncounterView = lazy(() => import('./views/EncounterView'));
 const EducatorConsoleView = lazy(() => import('./views/EducatorConsoleView'));
 const AdminConsoleView = lazy(() => import('./views/AdminConsoleView'));
 const WorklistView = lazy(() => import('./views/WorklistView'));
+const StudentPortfolioView = lazy(() => import('./views/StudentPortfolioView'));
 
 const catalog = [
     { id: 'malaria-001', title: 'Fever and chills', specialty: 'Internal medicine', patient: 'Adult woman', visual: '🧑🏽‍⚕️', description: 'Fever, headache and myalgia; evaluate infectious causes.' },
@@ -193,6 +194,22 @@ export default function App() {
     const [report, setReport] = useState(null);
     const [timeLeft, setTimeLeft] = useState(null);
     const [hintVisible, setHintVisible] = useState(false);
+    const [theme, setTheme] = useState(() => {
+        try {
+            return localStorage.getItem('bcsTheme') === 'dark' ? 'dark' : 'light';
+        } catch {
+            return 'light';
+        }
+    });
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        try {
+            localStorage.setItem('bcsTheme', theme);
+        } catch {
+            // ignore storage errors in private contexts
+        }
+    }, [theme]);
 
     // Bedside Physiology & Multidisciplinary Care
     const [simState, setSimState] = useState(null);
@@ -1210,6 +1227,8 @@ export default function App() {
                 roleMeta={roleMeta}
                 vrPermitted={vrPermitted}
                 vrTargetCaseId={session?.case_id || caseId}
+                theme={theme}
+                onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
                 mobileNavOpen={mobileNavOpen}
                 onToggleMobileNav={() => setMobileNavOpen((o) => !o)}
                 onBrandClick={() => {
@@ -1335,7 +1354,7 @@ export default function App() {
                             <div className="case-grid">
                                 {cases.map(c => {
                                     const completedCaseIds = new Set([
-                                        ...(portfolioData?.recent_sessions || []).map(s => s.case_id),
+                                        ...(portfolioData?.encounters || portfolioData?.recent_sessions || []).map(s => s.case_id),
                                         ...(studentPortfolioData?.recent_evaluations || []).map(ev => ev.case_id).filter(Boolean),
                                     ]);
                                     const isActiveCase = session?.case_id === c.id;
@@ -1791,91 +1810,19 @@ export default function App() {
 
                     {/* STUDENT PORTFOLIO */}
                     {view === 'portfolio' && LEARNER_ROLES.has(account.role) && (
-                        <div className="educator-page">
-                            <div className="page-title">
-                                <div className="eyebrow">PERSONAL LEARNING PORTFOLIO</div>
-                                <h1>{studentPortfolioData?.learner_name || account.display_name}'s Portfolio</h1>
-                                <p>Longitudinal competency progress across 5 OSCE domains, completed attempts, and targeted remediation guidance.</p>
-                            </div>
-                            {studentPortfolioData ? (
-                                <>
-                                    <div className="analytics-metric-grid">
-                                        <div className="metric-card"><small>OSCE Stations Attempted</small><div className="metric-value">{studentPortfolioData.total_osce_encounters}</div></div>
-                                        <div className="metric-card"><small>Stations Passed</small><div className="metric-value">{studentPortfolioData.passes}</div></div>
-                                        <div className="metric-card"><small>Pass Rate</small><div className="metric-value">{studentPortfolioData.pass_rate_percentage}%</div></div>
-                                        <div className="metric-card"><small>Average Score</small><div className="metric-value">{studentPortfolioData.average_score_percentage}%</div></div>
-                                    </div>
-                                    {studentPortfolioData.remediation_topics?.length > 0 && (
-                                        <div className="alert" style={{ background: '#fffbeb', border: '1px solid #f59e0b', color: '#92400e', marginBottom: '16px' }}>
-                                            <b>🎯 TARGETED REMEDIATION RECOMMENDATIONS</b>
-                                            <ul style={{ margin: '6px 0 0', paddingLeft: '20px' }}>
-                                                {studentPortfolioData.remediation_topics.map((t, idx) => <li key={idx}><b>{t.title}:</b> {t.recommendation}</li>)}
-                                            </ul>
-                                        </div>
-                                    )}
-                                    <section className="panel" style={{ marginBottom: '16px' }}>
-                                        <div className="panel-heading"><div><small>5-DOMAIN COMPETENCY PROFILE</small><h2>Clinical Mastery Breakdown</h2></div></div>
-                                        {(studentPortfolioData.radar_profile || []).map(r => {
-                                            const barClass = r.score_percentage >= 75 ? 'bar-pass' : (r.score_percentage >= 60 ? 'bar-warn' : 'bar-fail');
-                                            return (
-                                                <div key={r.domain_id} style={{ marginBottom: '16px' }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                                                        <b>{r.title}</b>
-                                                        <span><span className={r.status === 'proficient' ? 'good-tag' : 'warn-tag'}>{r.status.toUpperCase()}</span> <b style={{ marginLeft: '8px' }}>{r.score_percentage}%</b></span>
-                                                    </div>
-                                                    <div className="domain-bar-bg"><div className={`domain-bar-fill ${barClass}`} style={{ width: `${Math.min(100, r.score_percentage)}%` }} /></div>
-                                                </div>
-                                            );
-                                        })}
-                                    </section>
-                                    {studentPortfolioData.recent_evaluations?.length > 0 && (
-                                        <section className="panel">
-                                            <div className="panel-heading"><div><small>STATION HISTORY</small><h2>My OSCE Evaluations</h2></div><span className="count-chip">{studentPortfolioData.recent_evaluations.length}</span></div>
-                                            <div className="table-wrap">
-                                                <table>
-                                                    <thead><tr><th>Station</th><th>Date</th><th>Score</th><th>Status</th><th>Faculty Sign-off</th><th>Actions</th></tr></thead>
-                                                    <tbody>
-                                                        {studentPortfolioData.recent_evaluations.map(ev => (
-                                                            <tr key={ev.evaluation_id}>
-                                                                <td><b>{ev.station_title || ev.station_id}</b></td>
-                                                                <td>{ev.created_at?.slice(0, 16)}</td>
-                                                                <td><b>{ev.percentage}%</b></td>
-                                                                <td><span className={ev.pass_status === 'pass' ? 'good-tag' : 'warn-tag'}>{ev.pass_status.toUpperCase()}</span></td>
-                                                                <td>{ev.is_certified ? <span className="good-tag">✓ Certified ({ev.faculty_reviewer_name})</span> : <span className="case-status">Pending Review</span>}</td>
-                                                                <td><button className="text-action" onClick={() => openSessionReplay(ev.session_id)}>Replay ⎘</button></td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </section>
-                                    )}
-                                </>
-                            ) : (
-                                <div className="empty-state">No completed encounters recorded yet. Complete a practice or OSCE station to populate your portfolio.</div>
-                            )}
-                            {portfolioData?.recent_sessions?.length > 0 && (
-                                <section className="panel" style={{ marginTop: '16px' }}>
-                                    <div className="panel-heading"><div><small>RECENT ENCOUNTERS</small><h2>Practice History</h2></div></div>
-                                    <div className="table-wrap">
-                                        <table>
-                                            <thead><tr><th>Session</th><th>Case</th><th>Mode</th><th>Score</th><th>Action</th></tr></thead>
-                                            <tbody>
-                                                {portfolioData.recent_sessions.map(s => (
-                                                    <tr key={s.id}>
-                                                        <td>#{s.id}</td>
-                                                        <td>{s.case_id}</td>
-                                                        <td>{s.mode}</td>
-                                                        <td>{s.score ?? '—'}</td>
-                                                        <td><button className="text-action" onClick={() => openSessionReplay(s.id)}>Replay ⎘</button></td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </section>
-                            )}
-                        </div>
+                        <Suspense fallback={<LoadingSkeleton rows={4} />}>
+                            <StudentPortfolioView
+                                account={account}
+                                cases={cases}
+                                studentPortfolioData={studentPortfolioData}
+                                portfolioData={portfolioData}
+                                busy={busy}
+                                onRefresh={() => loadStudentPortfolio(true)}
+                                onOpenSessionReplay={openSessionReplay}
+                                onStartPractice={() => setView('cases')}
+                                onOpenOsceStations={() => loadOsceStations(true)}
+                            />
+                        </Suspense>
                     )}
 
                     {/* AI WORKFORCE DIRECTORY */}

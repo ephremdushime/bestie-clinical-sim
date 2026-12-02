@@ -5,6 +5,8 @@ export default function AppHeader({
     roleMeta,
     vrPermitted,
     vrTargetCaseId,
+    theme = 'light',
+    onToggleTheme,
     mobileNavOpen,
     onToggleMobileNav,
     onBrandClick,
@@ -58,6 +60,20 @@ export default function AppHeader({
             </div>
 
             <div className="top-actions" ref={menuWrapRef}>
+                {onToggleTheme && (
+                    <button
+                        type="button"
+                        className="secondary small-btn theme-toggle-btn"
+                        onClick={onToggleTheme}
+                        aria-pressed={theme === 'dark'}
+                        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                        title={theme === 'dark' ? 'Switch to Clinical Daylight theme' : 'Switch to Obsidian Dark theme'}
+                    >
+                        <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+                        <span className="theme-toggle-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                    </button>
+                )}
+
                 <span
                     className="topbar-role-badge"
                     style={{
