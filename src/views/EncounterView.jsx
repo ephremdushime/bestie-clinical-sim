@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hasPermission } from '../config/roles';
 import ClinicalDictationControl from '../components/voice/ClinicalDictationControl';
 import { RealtimeVoiceClient } from '../services/realtimeVoiceClient';
+import { useLiquidPill } from '../components/ui/MotionPrimitives';
 
 function formatStageLabel(stageId) {
     return String(stageId || '')
@@ -108,6 +109,8 @@ export default function EncounterView({
     const [liveTransport, setLiveTransport] = useState('');
     const liveClientRef = useRef(null);
     const pageTopRef = useRef(null);
+    const chartStepperPill = useLiquidPill(chartTab, { radius: 10 });
+    const voiceModePill = useLiquidPill(inputMode, { radius: 7 });
 
     useEffect(() => {
         return () => {
@@ -372,16 +375,23 @@ export default function EncounterView({
                     </div>
                 </div>
 
-                <div className="chart-stepper-tabs" role="tablist" aria-label="Clinical chart pages">
+                <div
+                    className="chart-stepper-tabs liquid-pill-track"
+                    role="tablist"
+                    aria-label="Clinical chart pages"
+                    ref={chartStepperPill.containerRef}
+                >
+                    <span className="liquid-pill-indicator liquid-pill-indicator--chart" ref={chartStepperPill.pillRef} aria-hidden="true" />
                     {chartPages.map((page, index) => {
                         const isActive = chartTab === page.id;
                         return (
                             <button
                                 key={page.id}
+                                ref={chartStepperPill.registerItem(page.id)}
                                 type="button"
                                 role="tab"
                                 aria-selected={isActive}
-                                className={`chart-step-tab ${isActive ? 'active' : ''} ${page.completed ? 'completed' : page.inProgress ? 'in-progress' : ''}`}
+                                className={`chart-step-tab liquid-pill-item ${isActive ? 'active' : ''} ${page.completed ? 'completed' : page.inProgress ? 'in-progress' : ''}`}
                                 onClick={() => navigateToPage(page.id)}
                             >
                                 <span className="chart-step-index" aria-hidden="true">
@@ -441,7 +451,7 @@ export default function EncounterView({
                     </header>
 
                     {chartTab === 'interview' && (
-                        <div className="chart-page-stack">
+                        <div className="chart-page-stack motion-page-enter" key="page-interview">
                             <div className="patient-stage chart-patient-banner">
                                 <div className="patient-body">{session.case_id === 'pregnancy-001' ? '🤰🏽' : session.case_id === 'pediatric-001' ? '🧒🏽' : session.case_id === 'burn-001' ? '🩹' : session.case_id === 'trauma-001' ? '🚑' : session.case_id === 'respiratory-severe-001' ? '🫁' : '🧑🏽'}</div>
                                 <div className="chart-patient-banner-body">
@@ -468,7 +478,13 @@ export default function EncounterView({
                                     ))}
                                 </div>
                                 <div className="composer">
-                                    <div className="bvie-mode-switcher" role="group" aria-label="Student input mode">
+                                    <div
+                                        className="bvie-mode-switcher liquid-pill-track"
+                                        role="group"
+                                        aria-label="Student input mode"
+                                        ref={voiceModePill.containerRef}
+                                    >
+                                        <span className="liquid-pill-indicator liquid-pill-indicator--solid" ref={voiceModePill.pillRef} aria-hidden="true" />
                                         {[
                                             ['text', '⌨ Text'],
                                             ['dictation', '🎙️ Dictation (Review)'],
@@ -476,8 +492,9 @@ export default function EncounterView({
                                         ].map(([mId, mLabel]) => (
                                             <button
                                                 key={mId}
+                                                ref={voiceModePill.registerItem(mId)}
                                                 type="button"
-                                                className={`bvie-mode-btn ${inputMode === mId ? 'active' : ''}`}
+                                                className={`bvie-mode-btn liquid-pill-item ${inputMode === mId ? 'active' : ''}`}
                                                 aria-pressed={inputMode === mId}
                                                 onClick={() => {
                                                     if (inputMode === 'live_voice' && mId !== 'live_voice') {
@@ -650,7 +667,7 @@ export default function EncounterView({
                     )}
 
                     {chartTab === 'diagnostics' && canOrderTests && (
-                        <div className="chart-page-stack">
+                        <div className="chart-page-stack motion-page-enter" key="page-diagnostics">
                             <div className="chart-section-card">
                                 <div className="chart-section-head">
                                     <div>
@@ -714,7 +731,7 @@ export default function EncounterView({
                     )}
 
                     {chartTab === 'medications' && (
-                        <div className="chart-page-stack">
+                        <div className="chart-page-stack motion-page-enter" key="page-medications">
                             <div className="chart-section-card">
                                 <div className="chart-section-head">
                                     <div>
@@ -789,7 +806,7 @@ export default function EncounterView({
                     )}
 
                     {chartTab === 'team_notes' && (
-                        <div className="chart-page-stack">
+                        <div className="chart-page-stack motion-page-enter" key="page-team_notes">
                             <div className="chart-section-card">
                                 <div className="chart-section-head">
                                     <div>
@@ -878,7 +895,7 @@ export default function EncounterView({
                     )}
 
                     {chartTab === 'handover_submit' && (
-                        <div className="chart-page-stack">
+                        <div className="chart-page-stack motion-page-enter" key="page-handover_submit">
                             <div className="chart-section-card">
                                 <div className="chart-section-head">
                                     <div>

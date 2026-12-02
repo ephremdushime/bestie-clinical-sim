@@ -194,6 +194,22 @@ export default function App() {
     const [report, setReport] = useState(null);
     const [timeLeft, setTimeLeft] = useState(null);
     const [hintVisible, setHintVisible] = useState(false);
+    const [theme, setTheme] = useState(() => {
+        try {
+            return localStorage.getItem('bcsTheme') === 'dark' ? 'dark' : 'light';
+        } catch {
+            return 'light';
+        }
+    });
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        try {
+            localStorage.setItem('bcsTheme', theme);
+        } catch {
+            // ignore storage errors in private contexts
+        }
+    }, [theme]);
 
     // Bedside Physiology & Multidisciplinary Care
     const [simState, setSimState] = useState(null);
@@ -1211,6 +1227,8 @@ export default function App() {
                 roleMeta={roleMeta}
                 vrPermitted={vrPermitted}
                 vrTargetCaseId={session?.case_id || caseId}
+                theme={theme}
+                onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
                 mobileNavOpen={mobileNavOpen}
                 onToggleMobileNav={() => setMobileNavOpen((o) => !o)}
                 onBrandClick={() => {

@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { apiRequest } from '../utils/api';
+import { getTimeOfDayGreeting } from '../utils/motion';
+import {
+    AnimatedNumber,
+    LongitudinalTrendChart,
+    SegmentedPaceGauge,
+    useLiquidPill,
+} from '../components/ui/MotionPrimitives';
 
 const SHORT_DOMAIN_LABELS = {
     communication: 'Communication',
@@ -113,6 +120,7 @@ export default function StudentPortfolioView({
     const [searchQuery, setSearchQuery] = useState('');
     const [exportBusy, setExportBusy] = useState(false);
     const [exportFeedback, setExportFeedback] = useState('');
+    const historyPill = useLiquidPill(historyTab, { radius: 7 });
 
     const caseTitleById = useMemo(() => {
         const map = new Map();
@@ -173,6 +181,50 @@ export default function StudentPortfolioView({
 
     const remediationTopics = studentPortfolioData?.remediation_topics || [];
     const learnerName = studentPortfolioData?.learner_name || account?.display_name || 'Student';
+    const greeting = getTimeOfDayGreeting();
+
+    const uniqueCompletedCaseCount = useMemo(() => {
+        const ids = new Set([
+            ...practiceEncounters.filter((e) => e.status === 'completed').map((e) => e.caseId),
+            ...osceEvaluations.map((ev) => ev.case_id).filter(Boolean),
+        ]);
+        return ids.size;
+    }, [practiceEncounters, osceEvaluations]);
+
+    const curriculumPacePct = Math.min(
+        100,
+        Math.round((uniqueCompletedCaseCount / Math.max(1, cases.length || 12)) * 100)
+    );
+
+    const trendPoints = useMemo(() => {
+        const combined = [];
+        practiceEncounters.forEach((s) => {
+            if (typeof s.score === 'number') {
+                combined.push({
+                    key: `p-${s.sessionId}`,
+                    timestamp: s.createdAt || '',
+                    shortLabel: `#${s.sessionId}`,
+                    label: s.title,
+                    meta: `Practice · ${formatDateStamp(s.createdAt)}`,
+                    score: s.score,
+                });
+            }
+        });
+        osceEvaluations.forEach((ev, idx) => {
+            if (typeof ev.percentage === 'number') {
+                combined.push({
+                    key: `o-${ev.evaluation_id || idx}`,
+                    timestamp: ev.created_at || '',
+                    shortLabel: `OSCE ${idx + 1}`,
+                    label: ev.station_title || ev.station_id || 'OSCE Station',
+                    meta: `OSCE · ${formatDateStamp(ev.created_at)}`,
+                    score: ev.percentage,
+                });
+            }
+        });
+        combined.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+        return combined.slice(-10);
+    }, [practiceEncounters, osceEvaluations]);
 
     const queryLower = searchQuery.trim().toLowerCase();
 
@@ -235,7 +287,7 @@ export default function StudentPortfolioView({
                         {getInitials(learnerName)}
                     </div>
                     <div className="portfolio-hero-copy">
-                        <div className="eyebrow">PERSONAL LEARNING PORTFOLIO</div>
+                        <div className="eyebrow">{greeting.toUpperCase()} · PERSONAL LEARNING PORTFOLIO</div>
                         <h1>{learnerName}&apos;s Portfolio</h1>
                         <p>
                             Longitudinal competency tracking across OSCE domains, formative practice encounters, faculty certifications, and targeted remediation.
@@ -275,39 +327,39 @@ export default function StudentPortfolioView({
             )}
 
             <section className="portfolio-kpi-grid" aria-label="Portfolio performance summary">
-                <article className="portfolio-kpi-card">
+                <article className="portfolio-kpi-card motion-stagger-item" style={{ '--stagger-i': 0 }}>
                     <div className="portfolio-kpi-top">
                         <small>CLINICAL ENCOUNTERS</small>
                         <span className="portfolio-kpi-icon" aria-hidden="true">🩺</span>
                     </div>
-                    <div className="portfolio-kpi-value">{totalPracticeEncounters}</div>
+                    <div className="portfolio-kpi-value"><AnimatedNumber value={totalPracticeEncounters} /></div>
                     <div className="portfolio-kpi-sub">
                         {completedPracticeCount} completed · {activePracticeCount} in progress
                     </div>
                 </article>
 
-                <article className="portfolio-kpi-card">
+                <article className="portfolio-kpi-card motion-stagger-item" style={{ '--stagger-i': 1 }}>
                     <div className="portfolio-kpi-top">
                         <small>OSCE STATIONS PASSED</small>
                         <span className="portfolio-kpi-icon" aria-hidden="true">⏱</span>
                     </div>
                     <div className="portfolio-kpi-value">
-                        {oscePasses}<span className="portfolio-kpi-denom">/{totalOsceEncounters}</span>
+                        <AnimatedNumber value={oscePasses} /><span className="portfolio-kpi-denom">/{totalOsceEncounters}</span>
                     </div>
                     <div className="portfolio-kpi-sub">
                         {totalOsceEncounters > 0 ? `${oscePassRate}% OSCE pass rate` : 'No timed OSCE completed yet'}
                     </div>
                 </article>
 
-                <article className="portfolio-kpi-card">
+                <article className="portfolio-kpi-card motion-stagger-item" style={{ '--stagger-i': 2 }}>
                     <div className="portfolio-kpi-top">
                         <small>{totalOsceEncounters > 0 ? 'AVERAGE OSCE SCORE' : 'FORMATIVE PRACTICE AVG'}</small>
                         <span className="portfolio-kpi-icon" aria-hidden="true">📈</span>
                     </div>
                     <div className="portfolio-kpi-value">
                         {totalOsceEncounters > 0
-                            ? `${osceAvgScore}%`
-                            : (practiceAvgScore !== null ? `${practiceAvgScore}%` : '—')}
+                            ? <AnimatedNumber value={osceAvgScore} decimals={osceAvgScore % 1 === 0 ? 0 : 1} suffix="%" />
+                            : (practiceAvgScore !== null ? <AnimatedNumber value={practiceAvgScore} suffix="%" /> : '—')}
                     </div>
                     <div className="portfolio-kpi-sub">
                         {totalOsceEncounters > 0
@@ -316,18 +368,56 @@ export default function StudentPortfolioView({
                     </div>
                 </article>
 
-                <article className="portfolio-kpi-card">
+                <article className="portfolio-kpi-card motion-stagger-item" style={{ '--stagger-i': 3 }}>
                     <div className="portfolio-kpi-top">
                         <small>FACULTY CERTIFICATIONS</small>
                         <span className="portfolio-kpi-icon" aria-hidden="true">🏅</span>
                     </div>
-                    <div className="portfolio-kpi-value">{certifiedCount}</div>
+                    <div className="portfolio-kpi-value"><AnimatedNumber value={certifiedCount} /></div>
                     <div className="portfolio-kpi-sub">
                         {pendingCertCount > 0
                             ? `${pendingCertCount} awaiting faculty sign-off`
                             : (certifiedCount > 0 ? 'All evaluations certified' : 'Ready for faculty review')}
                     </div>
                 </article>
+            </section>
+
+            <section className="portfolio-trend-row">
+                <div className="panel portfolio-card motion-stagger-item" style={{ '--stagger-i': 4 }}>
+                    <LongitudinalTrendChart
+                        points={trendPoints}
+                        title="Clinical Score Trajectory"
+                        subtitle="Interactive longitudinal performance across scored practice and OSCE sessions"
+                    />
+                </div>
+                <div className="panel portfolio-card portfolio-pace-column motion-stagger-item" style={{ '--stagger-i': 5 }}>
+                    <SegmentedPaceGauge
+                        kicker="CLINICAL CURRICULUM PACE"
+                        title="Case Library Coverage"
+                        percent={curriculumPacePct}
+                        caption={`${uniqueCompletedCaseCount} of ${cases.length || 12} clinical scenarios completed`}
+                        segments={24}
+                    />
+                    <div className="portfolio-next-up">
+                        <div className="portfolio-next-up-head">
+                            <span className="pulse-dot" aria-hidden="true" />
+                            <small>NEXT RECOMMENDED STEP</small>
+                        </div>
+                        <b>{totalOsceEncounters === 0 ? 'Attempt Your First Timed OSCE Station' : 'Continue High-Acuity Clinical Mastery'}</b>
+                        <p>
+                            {totalOsceEncounters === 0
+                                ? 'Build your 5-domain OSCE radar chart and earn faculty certification across acute respiratory scenarios.'
+                                : `${oscePasses} of ${totalOsceEncounters} OSCE stations passed · ${completedPracticeCount} practice encounters logged.`}
+                        </p>
+                        <button
+                            type="button"
+                            className="secondary small-btn"
+                            onClick={totalOsceEncounters === 0 ? onOpenOsceStations : onStartPractice}
+                        >
+                            {totalOsceEncounters === 0 ? 'Open OSCE Stations →' : 'Launch Next Case →'}
+                        </button>
+                    </div>
+                </div>
             </section>
 
             <div className="portfolio-analytics-grid">
@@ -470,7 +560,13 @@ export default function StudentPortfolioView({
                     </div>
 
                     <div className="portfolio-history-controls">
-                        <div className="portfolio-filter-tabs" role="tablist" aria-label="Filter clinical history">
+                        <div
+                            className="portfolio-filter-tabs liquid-pill-track"
+                            role="tablist"
+                            aria-label="Filter clinical history"
+                            ref={historyPill.containerRef}
+                        >
+                            <span className="liquid-pill-indicator liquid-pill-indicator--solid" ref={historyPill.pillRef} aria-hidden="true" />
                             {[
                                 ['all', `All (${osceEvaluations.length + practiceEncounters.length})`],
                                 ['osce', `OSCE (${osceEvaluations.length})`],
@@ -478,10 +574,11 @@ export default function StudentPortfolioView({
                             ].map(([id, label]) => (
                                 <button
                                     key={id}
+                                    ref={historyPill.registerItem(id)}
                                     type="button"
                                     role="tab"
                                     aria-selected={historyTab === id}
-                                    className={`portfolio-filter-btn ${historyTab === id ? 'active' : ''}`}
+                                    className={`portfolio-filter-btn liquid-pill-item ${historyTab === id ? 'active' : ''}`}
                                     onClick={() => setHistoryTab(id)}
                                 >
                                     {label}

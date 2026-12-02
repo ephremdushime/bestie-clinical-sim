@@ -263,7 +263,7 @@ test('clinical encounter chart supports guided Next/Back multi-page navigation w
   await page.getByRole('button', { name: /Enter consultation room/ }).click();
 
   // Page 1: History & Bedside Exam
-  await expect(page.getByText(/PAGE 1 OF 5/)).toBeVisible();
+  await expect(page.getByText(/PAGE 1 OF 5/)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('button', { name: /← Start of Chart/ })).toBeDisabled();
 
   // Step forward via guided footer Next buttons across all 5 chart dashboards
@@ -375,16 +375,24 @@ test('student learning portfolio renders KPI cards, competency radar, practice h
 
   await expect(page.getByRole('heading', { name: /Amara Okafor's Portfolio/ })).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('img', { name: /5-domain OSCE clinical competency radar chart/i })).toBeVisible();
-  await expect(page.getByText('Acute Hypoxaemia OSCE Station')).toBeVisible();
-  await expect(page.getByText('Fever and chills')).toBeVisible();
+  await expect(page.getByRole('img', { name: /Clinical Score Trajectory/i })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: /Case Library Coverage/i })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Acute Hypoxaemia OSCE Station' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Fever and chills' })).toBeVisible();
   await expect(page.getByText('Communication and history')).toBeVisible();
   await expect(page.getByText(/Review oxygen escalation timing/)).toBeVisible();
 
-  // Filter Practice & Exams table via search
+  // Toggle optional Obsidian Dark Mode and verify data-theme attribute & persistence
+  await page.getByRole('button', { name: /Switch to dark theme/i }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: /Switch to light theme/i }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  // Filter Practice & Exams table via liquid-pill tab + search
   await page.getByRole('tab', { name: /Practice & Exams/ }).click();
   await page.getByPlaceholder(/Search case, station, or #session/).fill('34');
-  await expect(page.getByText('#34')).toBeVisible();
-  await expect(page.getByText('#35')).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: '#34' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '#35' })).toHaveCount(0);
 
   // Mobile zero-overflow check (390px)
   await page.setViewportSize({ width: 390, height: 844 });

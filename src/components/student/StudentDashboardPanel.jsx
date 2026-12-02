@@ -1,5 +1,7 @@
 import React from 'react';
 import { StatusBadge } from '../ui/WorkspacePrimitives';
+import { AnimatedNumber, SegmentedPaceGauge } from '../ui/MotionPrimitives';
+import { getTimeOfDayGreeting } from '../../utils/motion';
 
 export default function StudentDashboardPanel({
     account,
@@ -23,13 +25,22 @@ export default function StudentDashboardPanel({
     const latestFeedback = studentPortfolioData?.recent_evaluations?.[0] || practiceList[0] || null;
     const remediation = osceAttempts > 0 ? (studentPortfolioData?.remediation_topics?.[0] || null) : null;
 
+    const uniqueCompletedCases = new Set([
+        ...practiceList.filter((item) => item.status === 'completed').map((item) => item.case_id),
+        ...(studentPortfolioData?.recent_evaluations || []).map((ev) => ev.case_id).filter(Boolean),
+    ]);
+    const totalCatalogCount = Math.max(1, cases.length);
+    const curriculumPacePct = Math.min(100, Math.round((uniqueCompletedCases.size / totalCatalogCount) * 100));
+    const firstName = String(account?.display_name || 'Clinician').trim().split(/\s+/)[0];
+    const greeting = getTimeOfDayGreeting();
+
     return (
         <section className="student-dashboard-strip" aria-label="Student learning progress and next activity">
-            <div className="student-dash-card student-dash-card--primary">
+            <div className="student-dash-card student-dash-card--primary motion-stagger-item" style={{ '--stagger-i': 0 }}>
                 <div className="student-dash-head">
                     <div>
                         <small className="student-dash-kicker">
-                            {session ? 'ACTIVE CLINICAL ENCOUNTER' : 'RECOMMENDED NEXT ACTIVITY · RESPIRATORY MEDICINE'}
+                            {session ? 'ACTIVE CLINICAL ENCOUNTER' : `${greeting.toUpperCase()}, ${firstName.toUpperCase()} · RESPIRATORY MEDICINE`}
                         </small>
                         <h3>
                             {session
@@ -69,7 +80,7 @@ export default function StudentDashboardPanel({
                 </div>
             </div>
 
-            <div className="student-dash-card">
+            <div className="student-dash-card motion-stagger-item" style={{ '--stagger-i': 1 }}>
                 <div className="student-dash-head">
                     <div>
                         <small className="student-dash-kicker">LEARNING PROGRESS · {account.display_name.toUpperCase()}</small>
@@ -85,17 +96,25 @@ export default function StudentDashboardPanel({
                 <div className="student-progress-meta">
                     <div>
                         <small>Practice Sessions</small>
-                        <b>{completedPracticeCount}</b>
+                        <b><AnimatedNumber value={completedPracticeCount} /></b>
                     </div>
                     <div>
                         <small>OSCE Stations</small>
-                        <b>{osceAttempts}</b>
+                        <b><AnimatedNumber value={osceAttempts} /></b>
                     </div>
                     <div>
                         <small>Available Cases</small>
-                        <b>{cases.length}</b>
+                        <b><AnimatedNumber value={cases.length} /></b>
                     </div>
                 </div>
+
+                <SegmentedPaceGauge
+                    kicker="CURRICULUM COVERAGE"
+                    title="Scenario Completion Pace"
+                    percent={curriculumPacePct}
+                    caption={`${uniqueCompletedCases.size} of ${cases.length} unique clinical scenarios completed`}
+                    segments={20}
+                />
 
                 {remediation ? (
                     <p className="student-dash-feedback">
