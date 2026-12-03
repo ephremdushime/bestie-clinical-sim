@@ -5,6 +5,10 @@ import * as THREE from 'three';
 // Auto-detects humanoid skeletons and Apple ARKit 52 / Oculus 15 blendshapes
 // exported from Avaturn, MetaPerson / Avatar SDK, Blender MPFB2 / Rigify,
 // Mixamo, or VRM-converted `.glb` files.
+//
+// Uses parent-world-space quaternion conjugation and direction-vector aiming
+// so retargeting works identically across Avaturn, Mixamo, MetaPerson, VRM,
+// and Blender rigs regardless of each exporter's local bone axes or T/A-pose!
 // ============================================================================
 
 const BONE_PATTERNS = Object.freeze({
@@ -22,10 +26,14 @@ const BONE_PATTERNS = Object.freeze({
   rightArm: [/(?:^|[:_.\-]|mixamorig)(rightarm|rightupperarm|upperarm_r|upper_arm\.r|j_bip_r_upperarm)$/i],
   leftForeArm: [/(?:^|[:_.\-]|mixamorig)(leftforearm|leftlowerarm|lowerarm_l|forearm\.l|j_bip_l_lowerarm)$/i],
   rightForeArm: [/(?:^|[:_.\-]|mixamorig)(rightforearm|rightlowerarm|lowerarm_r|forearm\.r|j_bip_r_lowerarm)$/i],
+  leftHand: [/(?:^|[:_.\-]|mixamorig)(lefthand|hand_l|hand\.l|j_bip_l_hand)$/i],
+  rightHand: [/(?:^|[:_.\-]|mixamorig)(righthand|hand_r|hand\.r|j_bip_r_hand)$/i],
   leftUpLeg: [/(?:^|[:_.\-]|mixamorig)(leftupleg|leftupperleg|thigh_l|thigh\.l|j_bip_l_upperleg)$/i],
   rightUpLeg: [/(?:^|[:_.\-]|mixamorig)(rightupleg|rightupperleg|thigh_r|thigh\.r|j_bip_r_upperleg)$/i],
   leftLeg: [/(?:^|[:_.\-]|mixamorig)(leftleg|leftlowerleg|calf_l|shin\.l|j_bip_l_lowerleg)$/i],
   rightLeg: [/(?:^|[:_.\-]|mixamorig)(rightleg|rightlowerleg|calf_r|shin\.r|j_bip_r_lowerleg)$/i],
+  leftFoot: [/(?:^|[:_.\-]|mixamorig)(leftfoot|foot_l|foot\.l|j_bip_l_foot)$/i],
+  rightFoot: [/(?:^|[:_.\-]|mixamorig)(rightfoot|foot_r|foot\.r|j_bip_r_foot)$/i],
 });
 
 /**
@@ -65,59 +73,59 @@ export const ARKIT_VISEME_TARGETS = Object.freeze(
 export const ARKIT_EXPRESSION_MAP = Object.freeze({
   neutral: {},
   pain_grimace: {
-    browDownLeft: 0.72,
-    browDownRight: 0.72,
-    browInnerUp: 0.42,
-    eyeSquintLeft: 0.68,
-    eyeSquintRight: 0.68,
-    noseSneerLeft: 0.45,
-    noseSneerRight: 0.45,
-    mouthFrownLeft: 0.48,
-    mouthFrownRight: 0.48,
-    mouthStretchLeft: 0.32,
-    mouthStretchRight: 0.32,
-    jawOpen: 0.24,
+    browDownLeft: 0.55,
+    browDownRight: 0.55,
+    browInnerUp: 0.34,
+    eyeSquintLeft: 0.45,
+    eyeSquintRight: 0.45,
+    noseSneerLeft: 0.28,
+    noseSneerRight: 0.28,
+    mouthFrownLeft: 0.36,
+    mouthFrownRight: 0.36,
+    mouthStretchLeft: 0.20,
+    mouthStretchRight: 0.20,
+    jawOpen: 0.12,
   },
   dyspnoeic_gasp: {
-    browInnerUp: 0.65,
-    browOuterUpLeft: 0.25,
-    browOuterUpRight: 0.25,
-    eyeWideLeft: 0.38,
-    eyeWideRight: 0.38,
-    jawOpen: 0.46,
-    mouthFunnel: 0.32,
-    noseSneerLeft: 0.22,
-    noseSneerRight: 0.22,
+    browInnerUp: 0.42,
+    browOuterUpLeft: 0.14,
+    browOuterUpRight: 0.14,
+    eyeWideLeft: 0.12,
+    eyeWideRight: 0.12,
+    jawOpen: 0.20,
+    mouthFunnel: 0.14,
+    noseSneerLeft: 0.12,
+    noseSneerRight: 0.12,
   },
   anxious_frown: {
-    browInnerUp: 0.60,
-    browDownLeft: 0.32,
-    browDownRight: 0.32,
-    mouthFrownLeft: 0.38,
-    mouthFrownRight: 0.38,
-    eyeWideLeft: 0.18,
-    eyeWideRight: 0.18,
+    browInnerUp: 0.46,
+    browDownLeft: 0.24,
+    browDownRight: 0.24,
+    mouthFrownLeft: 0.28,
+    mouthFrownRight: 0.28,
+    eyeWideLeft: 0.10,
+    eyeWideRight: 0.10,
   },
   fatigued_droop: {
-    eyeBlinkLeft: 0.42,
-    eyeBlinkRight: 0.42,
-    browInnerUp: 0.22,
-    mouthFrownLeft: 0.24,
-    mouthFrownRight: 0.24,
-    jawOpen: 0.10,
+    eyeBlinkLeft: 0.38,
+    eyeBlinkRight: 0.38,
+    browInnerUp: 0.18,
+    mouthFrownLeft: 0.18,
+    mouthFrownRight: 0.18,
+    jawOpen: 0.06,
   },
   confused_gaze: {
-    browDownLeft: 0.50,
-    browOuterUpRight: 0.45,
-    eyeSquintLeft: 0.28,
-    mouthFrownLeft: 0.20,
-    mouthFrownRight: 0.20,
+    browDownLeft: 0.40,
+    browOuterUpRight: 0.35,
+    eyeSquintLeft: 0.22,
+    mouthFrownLeft: 0.16,
+    mouthFrownRight: 0.16,
   },
   relieved_calm: {
-    mouthSmileLeft: 0.36,
-    mouthSmileRight: 0.36,
-    cheekSquintLeft: 0.20,
-    cheekSquintRight: 0.20,
+    mouthSmileLeft: 0.30,
+    mouthSmileRight: 0.30,
+    cheekSquintLeft: 0.16,
+    cheekSquintRight: 0.16,
   },
 });
 
@@ -129,56 +137,57 @@ export const ARKIT_EXPRESSION_TARGETS = Object.freeze(
   )
 );
 
-const BED_POSTURE_EULERS = Object.freeze({
+// Bed posture presets defined in patient.group coordinates (+Y up, +Z toward foot of bed, -Z toward pillow/headboard)
+const BED_POSTURE_PRESETS = Object.freeze({
   semi_recumbent: {
-    rootTiltX: -0.55,
-    hipFlexX: 0.56,
-    kneeFlexX: 0.14,
-    spinePitchX: 0.04,
-    neckPitchX: 0.28,
-    armDownZ: 1.18,
-    armFwdX: 0.18,
-    foreArmFlexX: -0.22,
+    torsoTiltX: -0.55,    // 31.5 deg back flush against Fowler backrest
+    neckForwardX: 0.24,   // Chin gently forward to meet bedside clinician's gaze
+    headAnchor: [0, 0.72, -0.075],
+    hipsAnchor: [0, 0.14, 0.30],
+    thighDir: [0.06, -0.14, 0.99],
+    calfDir: [0.04, -0.18, 0.98],
+    upperArmDir: [0.20, -0.82, 0.52],
+    foreArmDir: [0.04, -0.26, 0.96],
   },
   sitting_upright: {
-    rootTiltX: -0.22,
-    hipFlexX: 0.92,
-    kneeFlexX: 0.18,
-    spinePitchX: 0.08,
-    neckPitchX: 0.14,
-    armDownZ: 1.14,
-    armFwdX: 0.26,
-    foreArmFlexX: -0.32,
+    torsoTiltX: -0.18,
+    neckForwardX: 0.10,
+    headAnchor: [0, 0.79, 0.08],
+    hipsAnchor: [0, 0.14, 0.30],
+    thighDir: [0.06, -0.14, 0.99],
+    calfDir: [0.04, -0.18, 0.98],
+    upperArmDir: [0.22, -0.84, 0.46],
+    foreArmDir: [0.02, -0.22, 0.97],
   },
   leaning_forward: {
-    rootTiltX: -0.10,
-    hipFlexX: 1.12,
-    kneeFlexX: 0.20,
-    spinePitchX: 0.18,
-    neckPitchX: 0.10,
-    armDownZ: 1.10,
-    armFwdX: 0.40,
-    foreArmFlexX: -0.45,
+    torsoTiltX: 0.08,
+    neckForwardX: -0.06,
+    headAnchor: [0, 0.78, 0.22],
+    hipsAnchor: [0, 0.14, 0.28],
+    thighDir: [0.06, -0.14, 0.99],
+    calfDir: [0.04, -0.18, 0.98],
+    upperArmDir: [0.20, -0.78, 0.58],
+    foreArmDir: [-0.08, -0.26, 0.96],
   },
   supine_flat: {
-    rootTiltX: -1.42,
-    hipFlexX: 0.04,
-    kneeFlexX: 0.05,
-    spinePitchX: 0.0,
-    neckPitchX: 0.12,
-    armDownZ: 1.24,
-    armFwdX: 0.06,
-    foreArmFlexX: -0.10,
+    torsoTiltX: -1.42,
+    neckForwardX: 0.18,
+    headAnchor: [0, 0.26, -0.26],
+    hipsAnchor: [0, 0.12, 0.32],
+    thighDir: [0.04, -0.06, 1.0],
+    calfDir: [0.03, -0.08, 1.0],
+    upperArmDir: [0.18, -0.12, 0.97],
+    foreArmDir: [0.06, -0.06, 1.0],
   },
   guarded_flexed: {
-    rootTiltX: -0.38,
-    hipFlexX: 0.78,
-    kneeFlexX: 0.42,
-    spinePitchX: 0.14,
-    neckPitchX: 0.24,
-    armDownZ: 1.05,
-    armFwdX: 0.45,
-    foreArmFlexX: -0.75,
+    torsoTiltX: -0.34,
+    neckForwardX: 0.20,
+    headAnchor: [0, 0.75, 0.02],
+    hipsAnchor: [0, 0.14, 0.30],
+    thighDir: [0.06, 0.26, 0.96],
+    calfDir: [0.04, -0.38, 0.92],
+    upperArmDir: [0.14, -0.74, 0.65],
+    foreArmDir: [-0.36, -0.16, 0.92],
   },
 });
 
@@ -262,21 +271,99 @@ export function inspectHumanoidGlb(root) {
 }
 
 /**
- * Helper to apply an Euler delta relative to a bone's captured rest quaternion
- * so repeated posture/gaze updates never compound or drift.
+ * Applies a world-space / root-space Euler rotation relative to a bone's rest
+ * quaternion using parent-world-space quaternion conjugation so the rotation
+ * axis is 100% invariant to Mixamo / Avaturn / Blender local bone axes!
+ */
+export function applyBoneWorldEuler(root, rigInfo, slot, rx = 0, ry = 0, rz = 0, { fromCurrent = false } = {}) {
+  const bone = rigInfo?.bones?.[slot];
+  const rest = rigInfo?.restBoneQuaternions?.[slot];
+  if (!bone || !rest) return false;
+
+  if (!fromCurrent) {
+    bone.quaternion.copy(rest);
+  }
+  root?.updateMatrixWorld?.(true);
+
+  const rootWorldQ = new THREE.Quaternion();
+  if (root?.parent) {
+    root.parent.getWorldQuaternion(rootWorldQ);
+  }
+  const parentWorldQ = new THREE.Quaternion();
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(parentWorldQ);
+  }
+
+  // Express desired Euler in patient.group (root.parent) frame, converted to world frame
+  const targetDeltaInFrame = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+  const worldDeltaQ = rootWorldQ.clone().multiply(targetDeltaInFrame).multiply(rootWorldQ.clone().invert());
+
+  // Conjugate into bone.parent's local space: localDelta = inv(parentWorldQ) * worldDelta * parentWorldQ
+  const localDeltaQ = parentWorldQ.clone().invert().multiply(worldDeltaQ).multiply(parentWorldQ);
+  bone.quaternion.premultiply(localDeltaQ);
+  bone.updateMatrixWorld?.(true);
+  return true;
+}
+
+/**
+ * Backwards-compatible helper used by live gaze/breathing micro-animation loops
+ * (applies small root-frame rotation cleanly relative to captured rest/posed quaternion).
  */
 export function applyBoneOffsetEuler(rigInfo, slot, rx = 0, ry = 0, rz = 0) {
   const bone = rigInfo?.bones?.[slot];
-  const rest = rigInfo?.restBoneQuaternions?.[slot];
-  if (!bone || !rest) return;
+  const baseQ = rigInfo?.posedBoneQuaternions?.[slot] || rigInfo?.restBoneQuaternions?.[slot];
+  if (!bone || !baseQ) return;
+
+  bone.quaternion.copy(baseQ);
+  const parentWorldQ = new THREE.Quaternion();
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(parentWorldQ);
+  }
   const deltaQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
-  bone.quaternion.copy(rest).multiply(deltaQ);
+  const localDeltaQ = parentWorldQ.clone().invert().multiply(deltaQ).multiply(parentWorldQ);
+  bone.quaternion.premultiply(localDeltaQ);
+}
+
+/**
+ * Aims a limb bone so the vector from `bone` -> `childBone` aligns cleanly with
+ * `targetDirInParentFrame` (expressed in `root.parent` space, e.g. patient.group).
+ * Automatically adapts to T-pose, A-pose, or relaxed rest poses!
+ */
+function aimBoneTowardDirection(root, bone, childBone, targetDirInParentFrame) {
+  if (!bone || !childBone) return false;
+  root.updateMatrixWorld(true);
+
+  const startW = new THREE.Vector3();
+  const endW = new THREE.Vector3();
+  bone.getWorldPosition(startW);
+  childBone.getWorldPosition(endW);
+
+  const curDirW = endW.sub(startW);
+  if (curDirW.lengthSq() < 1e-6) return false;
+  curDirW.normalize();
+
+  const parentFrameQ = new THREE.Quaternion();
+  if (root.parent) {
+    root.parent.getWorldQuaternion(parentFrameQ);
+  }
+  const targetDirW = targetDirInParentFrame.clone().normalize().applyQuaternion(parentFrameQ);
+
+  const worldDeltaQ = new THREE.Quaternion().setFromUnitVectors(curDirW, targetDirW);
+  const parentWorldQ = new THREE.Quaternion();
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(parentWorldQ);
+  }
+  const localDeltaQ = parentWorldQ.clone().invert().multiply(worldDeltaQ).multiply(parentWorldQ);
+  bone.quaternion.premultiply(localDeltaQ);
+  bone.updateMatrixWorld(true);
+  return true;
 }
 
 /**
  * Normalizes a rigged humanoid GLB to realistic adult/pediatric stature and
  * retargets its T-pose / A-pose skeleton into a natural hospital bed posture
- * aligned with `patient.group` local space.
+ * with hips resting on the mattress, legs extending horizontally under the sheet,
+ * arms relaxed beside the torso, and head cradled directly on the pillow!
  */
 export function fitAndPoseHumanoidOnBed(root, rigInfo, {
   posture = 'semi_recumbent',
@@ -285,12 +372,19 @@ export function fitAndPoseHumanoidOnBed(root, rigInfo, {
 } = {}) {
   if (!root) return { scaleFactor: 1, posedBones: 0 };
 
-  // Reset root transform before measuring natural bounding height
+  // 1. Reset all detected bones to their captured rest quaternions & clear root transform
+  if (rigInfo?.bones && rigInfo?.restBoneQuaternions) {
+    for (const [slot, bone] of Object.entries(rigInfo.bones)) {
+      const rest = rigInfo.restBoneQuaternions[slot];
+      if (bone && rest) bone.quaternion.copy(rest);
+    }
+  }
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   root.scale.set(1, 1, 1);
   root.updateMatrixWorld?.(true);
 
+  // 2. Measure true standing height & normalize uniform scale
   let scaleFactor = 1.0;
   try {
     const box = new THREE.Box3().setFromObject(root);
@@ -307,64 +401,107 @@ export function fitAndPoseHumanoidOnBed(root, rigInfo, {
   const sy = bodyScale?.y ?? 1.0;
   const sz = bodyScale?.z ?? 1.0;
   root.scale.set(scaleFactor * sx, scaleFactor * sy, scaleFactor * sz);
+  root.updateMatrixWorld?.(true);
 
-  const preset = BED_POSTURE_EULERS[posture] || BED_POSTURE_EULERS.semi_recumbent;
+  const preset = BED_POSTURE_PRESETS[posture] || BED_POSTURE_PRESETS.semi_recumbent;
   let posedBones = 0;
 
   if (rigInfo?.hasHumanoidRig) {
-    // Place pelvis comfortably on the mattress top in patient.group local space
-    // (torso reclines backward toward headboard -Z, legs extend toward footboard +Z)
-    root.position.set(0, 0.16, 0.36);
-    root.rotation.set(preset.rootTiltX, 0, 0);
+    // 3. Recline entire avatar torso onto Fowler backrest angle around world +X
+    root.rotation.set(preset.torsoTiltX, 0, 0);
+    root.updateMatrixWorld(true);
 
-    // Counter-flex hips & slightly bend knees so legs rest naturally along mattress
-    if (rigInfo.bones.leftUpLeg) {
-      applyBoneOffsetEuler(rigInfo, 'leftUpLeg', -preset.hipFlexX, 0, -0.04);
-      posedBones++;
-    }
-    if (rigInfo.bones.rightUpLeg) {
-      applyBoneOffsetEuler(rigInfo, 'rightUpLeg', -preset.hipFlexX, 0, 0.04);
-      posedBones++;
-    }
-    if (rigInfo.bones.leftLeg) {
-      applyBoneOffsetEuler(rigInfo, 'leftLeg', preset.kneeFlexX, 0, 0);
-      posedBones++;
-    }
-    if (rigInfo.bones.rightLeg) {
-      applyBoneOffsetEuler(rigInfo, 'rightLeg', preset.kneeFlexX, 0, 0);
-      posedBones++;
-    }
+    // 4. Aim thighs horizontally forward along mattress (+Z) and calves smoothly under bed sheet
+    const { leftUpLeg, rightUpLeg, leftLeg, rightLeg, leftFoot, rightFoot } = rigInfo.bones;
+    const thighTargetL = new THREE.Vector3(preset.thighDir[0], preset.thighDir[1], preset.thighDir[2]);
+    const thighTargetR = new THREE.Vector3(-preset.thighDir[0], preset.thighDir[1], preset.thighDir[2]);
+    const calfTargetL = new THREE.Vector3(preset.calfDir[0], preset.calfDir[1], preset.calfDir[2]);
+    const calfTargetR = new THREE.Vector3(-preset.calfDir[0], preset.calfDir[1], preset.calfDir[2]);
 
-    // Gentle spine & cervical flexion so patient's eyes naturally meet bedside clinician
-    if (rigInfo.bones.spine) {
-      applyBoneOffsetEuler(rigInfo, 'spine', preset.spinePitchX, 0, 0);
+    if (leftUpLeg && leftLeg && aimBoneTowardDirection(root, leftUpLeg, leftLeg, thighTargetL)) {
+      posedBones++;
+    } else if (leftUpLeg && applyBoneWorldEuler(root, rigInfo, 'leftUpLeg', -Math.PI / 2 - preset.torsoTiltX, 0, 0)) {
       posedBones++;
     }
-    if (rigInfo.bones.spine1) {
-      applyBoneOffsetEuler(rigInfo, 'spine1', preset.spinePitchX * 0.8, 0, 0);
+    if (rightUpLeg && rightLeg && aimBoneTowardDirection(root, rightUpLeg, rightLeg, thighTargetR)) {
       posedBones++;
-    }
-    if (rigInfo.bones.neck) {
-      applyBoneOffsetEuler(rigInfo, 'neck', preset.neckPitchX, 0, 0);
+    } else if (rightUpLeg && applyBoneWorldEuler(root, rigInfo, 'rightUpLeg', -Math.PI / 2 - preset.torsoTiltX, 0, 0)) {
       posedBones++;
     }
 
-    // Relax arms out of T-pose / A-pose down beside torso onto hospital bed
-    if (rigInfo.bones.leftArm) {
-      applyBoneOffsetEuler(rigInfo, 'leftArm', preset.armFwdX, 0, preset.armDownZ);
+    if (leftLeg && leftFoot && aimBoneTowardDirection(root, leftLeg, leftFoot, calfTargetL)) {
+      posedBones++;
+    } else if (leftLeg && applyBoneWorldEuler(root, rigInfo, 'leftLeg', 0.12, 0, 0)) {
       posedBones++;
     }
-    if (rigInfo.bones.rightArm) {
-      applyBoneOffsetEuler(rigInfo, 'rightArm', preset.armFwdX, 0, -preset.armDownZ);
+    if (rightLeg && rightFoot && aimBoneTowardDirection(root, rightLeg, rightFoot, calfTargetR)) {
+      posedBones++;
+    } else if (rightLeg && applyBoneWorldEuler(root, rigInfo, 'rightLeg', 0.12, 0, 0)) {
       posedBones++;
     }
-    if (rigInfo.bones.leftForeArm) {
-      applyBoneOffsetEuler(rigInfo, 'leftForeArm', preset.foreArmFlexX, 0, 0);
+
+    // 5. Gently flex cervical neck forward so eyes naturally meet the bedside clinician
+    if (rigInfo.bones.neck && applyBoneWorldEuler(root, rigInfo, 'neck', preset.neckForwardX, 0, 0)) {
       posedBones++;
     }
-    if (rigInfo.bones.rightForeArm) {
-      applyBoneOffsetEuler(rigInfo, 'rightForeArm', preset.foreArmFlexX, 0, 0);
+
+    // 6. Aim upper arms & forearms naturally down beside torso onto the hospital bed
+    // (+X is patient's anatomical left when facing +Z!)
+    const { leftArm, rightArm, leftForeArm, rightForeArm, leftHand, rightHand } = rigInfo.bones;
+    const uArmL = new THREE.Vector3(preset.upperArmDir[0], preset.upperArmDir[1], preset.upperArmDir[2]);
+    const uArmR = new THREE.Vector3(-preset.upperArmDir[0], preset.upperArmDir[1], preset.upperArmDir[2]);
+    const fArmL = new THREE.Vector3(preset.foreArmDir[0], preset.foreArmDir[1], preset.foreArmDir[2]);
+    const fArmR = new THREE.Vector3(-preset.foreArmDir[0], preset.foreArmDir[1], preset.foreArmDir[2]);
+
+    if (leftArm && leftForeArm && aimBoneTowardDirection(root, leftArm, leftForeArm, uArmL)) {
       posedBones++;
+    } else if (leftArm && applyBoneWorldEuler(root, rigInfo, 'leftArm', 0.2, 0, -1.15)) {
+      posedBones++;
+    }
+    if (rightArm && rightForeArm && aimBoneTowardDirection(root, rightArm, rightForeArm, uArmR)) {
+      posedBones++;
+    } else if (rightArm && applyBoneWorldEuler(root, rigInfo, 'rightArm', 0.2, 0, 1.15)) {
+      posedBones++;
+    }
+
+    if (leftForeArm && leftHand && aimBoneTowardDirection(root, leftForeArm, leftHand, fArmL)) {
+      posedBones++;
+    } else if (leftForeArm && applyBoneWorldEuler(root, rigInfo, 'leftForeArm', -0.25, 0, 0)) {
+      posedBones++;
+    }
+    if (rightForeArm && rightHand && aimBoneTowardDirection(root, rightForeArm, rightHand, fArmR)) {
+      posedBones++;
+    } else if (rightForeArm && applyBoneWorldEuler(root, rigInfo, 'rightForeArm', -0.25, 0, 0)) {
+      posedBones++;
+    }
+
+    // 7. Capture posed baseline quaternions so live breathing/gaze animate AROUND the bed posture!
+    rigInfo.posedBoneQuaternions = {};
+    for (const [slot, bone] of Object.entries(rigInfo.bones)) {
+      if (bone) {
+        rigInfo.posedBoneQuaternions[slot] = bone.quaternion.clone();
+      }
+    }
+
+    // 8. Anchor the POSED skeleton directly onto the bed pillow & mattress!
+    // Measuring the actual posed bone position eliminates any feet-vs-hips origin offset.
+    root.updateMatrixWorld(true);
+    const anchorBone = rigInfo.bones.head || rigInfo.bones.hips;
+    const anchorTarget = rigInfo.bones.head
+      ? new THREE.Vector3(preset.headAnchor[0], preset.headAnchor[1], preset.headAnchor[2])
+      : new THREE.Vector3(preset.hipsAnchor[0], preset.hipsAnchor[1], preset.hipsAnchor[2]);
+
+    if (anchorBone) {
+      const actualWorld = new THREE.Vector3();
+      anchorBone.getWorldPosition(actualWorld);
+      const actualInParent = root.parent
+        ? root.parent.worldToLocal(actualWorld.clone())
+        : actualWorld.clone();
+
+      root.position.add(anchorTarget.clone().sub(actualInParent));
+      root.updateMatrixWorld(true);
+    } else {
+      root.position.set(0, -0.55, 0.35);
     }
   } else {
     // Non-skeletal static or head-only GLB mesh: seat cleanly on bed pillow/torso frame
@@ -376,11 +513,17 @@ export function fitAndPoseHumanoidOnBed(root, rigInfo, {
 
 /**
  * Fits and poses a standing rigged humanoid GLB for clinical staff (Nurse, Student, Consultant),
- * grounding feet at y = 0 and relaxing T-pose arms to natural standing posture.
+ * grounding feet at y = 0 and relaxing T-pose/A-pose arms cleanly to natural standing posture.
  */
 export function fitAndPoseStandingStaff(root, rigInfo, { targetHeight = 1.72 } = {}) {
   if (!root) return { scaleFactor: 1, posedBones: 0 };
 
+  if (rigInfo?.bones && rigInfo?.restBoneQuaternions) {
+    for (const [slot, bone] of Object.entries(rigInfo.bones)) {
+      const rest = rigInfo.restBoneQuaternions[slot];
+      if (bone && rest) bone.quaternion.copy(rest);
+    }
+  }
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   root.scale.set(1, 1, 1);
@@ -402,24 +545,35 @@ export function fitAndPoseStandingStaff(root, rigInfo, { targetHeight = 1.72 } =
 
   root.scale.setScalar(scaleFactor);
   root.position.y = -minY;
+  root.updateMatrixWorld?.(true);
 
   let posedBones = 0;
   if (rigInfo?.hasHumanoidRig) {
-    if (rigInfo.bones.leftArm) {
-      applyBoneOffsetEuler(rigInfo, 'leftArm', 0.06, 0, 1.22);
+    const { leftArm, rightArm, leftForeArm, rightForeArm, leftHand, rightHand } = rigInfo.bones;
+    if (leftArm && leftForeArm && aimBoneTowardDirection(root, leftArm, leftForeArm, new THREE.Vector3(0.14, -0.98, 0.08))) {
+      posedBones++;
+    } else if (leftArm && applyBoneWorldEuler(root, rigInfo, 'leftArm', 0.06, 0, -1.2)) {
       posedBones++;
     }
-    if (rigInfo.bones.rightArm) {
-      applyBoneOffsetEuler(rigInfo, 'rightArm', 0.06, 0, -1.22);
+    if (rightArm && rightForeArm && aimBoneTowardDirection(root, rightArm, rightForeArm, new THREE.Vector3(-0.14, -0.98, 0.08))) {
+      posedBones++;
+    } else if (rightArm && applyBoneWorldEuler(root, rigInfo, 'rightArm', 0.06, 0, 1.2)) {
       posedBones++;
     }
-    if (rigInfo.bones.leftForeArm) {
-      applyBoneOffsetEuler(rigInfo, 'leftForeArm', -0.18, 0, 0);
+    if (leftForeArm && leftHand && aimBoneTowardDirection(root, leftForeArm, leftHand, new THREE.Vector3(0.06, -0.95, 0.30))) {
+      posedBones++;
+    } else if (leftForeArm && applyBoneWorldEuler(root, rigInfo, 'leftForeArm', -0.18, 0, 0)) {
       posedBones++;
     }
-    if (rigInfo.bones.rightForeArm) {
-      applyBoneOffsetEuler(rigInfo, 'rightForeArm', -0.18, 0, 0);
+    if (rightForeArm && rightHand && aimBoneTowardDirection(root, rightForeArm, rightHand, new THREE.Vector3(-0.06, -0.95, 0.30))) {
       posedBones++;
+    } else if (rightForeArm && applyBoneWorldEuler(root, rigInfo, 'rightForeArm', -0.18, 0, 0)) {
+      posedBones++;
+    }
+
+    rigInfo.posedBoneQuaternions = {};
+    for (const [slot, bone] of Object.entries(rigInfo.bones)) {
+      if (bone) rigInfo.posedBoneQuaternions[slot] = bone.quaternion.clone();
     }
   }
 
@@ -451,7 +605,6 @@ export function applyVisemeToGlb(morphMeshes, viseme = 'sil', weight = 0.0, jawS
   if (!Array.isArray(morphMeshes) || morphMeshes.length === 0) return;
   const w = Math.min(1.0, Math.max(0.0, Number(weight) || 0));
 
-  // Clear previous ARKit mouth shapes first
   for (const targetName of ARKIT_VISEME_TARGETS) {
     setGlbMorphWeight(morphMeshes, targetName, 0.0);
   }
@@ -464,7 +617,6 @@ export function applyVisemeToGlb(morphMeshes, viseme = 'sil', weight = 0.0, jawS
         setGlbMorphWeight(morphMeshes, morphName, baseWeight * w);
       }
     }
-    // Preserve explicit jawOpen compatibility when caller passes a direct jaw magnitude
     if (jawScaleFallback > 0) {
       const targetJaw = arkitWeights?.jawOpen ? Math.max(arkitWeights.jawOpen * w, jawScaleFallback) : jawScaleFallback;
       setGlbMorphWeight(morphMeshes, 'jawOpen', targetJaw);

@@ -254,6 +254,12 @@ export class DigitalHumanController {
     this.glbRigInfo = inspectHumanoidGlb(this.gltfScene);
     this.morphTargetMeshes = this.glbRigInfo.morphMeshes;
 
+    if (this.patientRig?.group && this.gltfScene.isObject3D) {
+      this.patientRig.group.add(this.gltfScene);
+      // Hide procedural body meshes cleanly while keeping pillow, O2 mask, IV & clinical interactables
+      this.patientRig.setProceduralBodyVisible?.(false);
+    }
+
     if (this.glbRigInfo.hasHumanoidRig) {
       fitAndPoseHumanoidOnBed(this.gltfScene, this.glbRigInfo, {
         posture: this.state.posture || this.currentProfile?.baselinePosture || 'semi_recumbent',
@@ -270,12 +276,6 @@ export class DigitalHumanController {
       }
     } else {
       this.mixer = null;
-    }
-
-    if (this.patientRig?.group && this.gltfScene.isObject3D) {
-      this.patientRig.group.add(this.gltfScene);
-      // Hide procedural body meshes cleanly while keeping pillow, O2 mask, IV & clinical interactables
-      this.patientRig.setProceduralBodyVisible?.(false);
     }
   }
 

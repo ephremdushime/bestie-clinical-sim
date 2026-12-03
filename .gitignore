@@ -9,4 +9,7 @@ test-results/
 playwright-report/
 scratch/
 .pytest_cache/
+public/models/**/*.glb
+public/models/**/*.gltf
+
 

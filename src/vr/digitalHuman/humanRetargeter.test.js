@@ -152,8 +152,8 @@ describe('Phase B — Photorealistic Humanoid GLB Retargeter & ARKit 52 Mapping'
 
     // Apply pain_grimace expression -> drives ARKit browDown + eyeSquint
     applyExpressionToGlb(rigInfo.morphMeshes, 'pain_grimace', SUPPORTED_EXPRESSIONS);
-    assert.ok(bodyMesh.morphTargetInfluences[bodyMesh.morphTargetDictionary.browDownLeft] > 0.65);
-    assert.ok(bodyMesh.morphTargetInfluences[bodyMesh.morphTargetDictionary.eyeSquintRight] > 0.6);
+    assert.ok(bodyMesh.morphTargetInfluences[bodyMesh.morphTargetDictionary.browDownLeft] > 0.5);
+    assert.ok(bodyMesh.morphTargetInfluences[bodyMesh.morphTargetDictionary.eyeSquintRight] > 0.4);
   });
 
   it('integrates with DigitalHumanController: hides procedural body on GLB bind and restores cleanly on unload', async () => {
