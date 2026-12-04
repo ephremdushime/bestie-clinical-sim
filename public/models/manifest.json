@@ -1,0 +1,6 @@
+{
+  "schemaVersion": "1.0",
+  "notes": "Drop rigged photorealistic human .glb files (Avaturn, MetaPerson, or Blender MPFB2) into public/models/patients/ or public/models/staff/ and map them below. Empty maps fall back silently to the built-in anatomical rig with zero 404s.",
+  "patients": {},
+  "staff": {}
+}

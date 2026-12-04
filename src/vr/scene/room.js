@@ -22,7 +22,7 @@ import {
   createEmergencyMedicationTray,
 } from './hospitalTools.js';
 import { createClinicalStaffMember } from './clinicalStaff.js';
-import { loadHospitalAsset } from './assetLoader.js';
+import { loadHospitalAsset, loadRawGlb } from './assetLoader.js';
 
 import { buildHospitalWindowAndVista } from './environmentVista.js';
 import {
@@ -58,31 +58,39 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   const interactables = [];
   const staffMembers = [];
 
-  // 1. HOSPITAL ILLUMINATION & DIRECTIONAL SHADOW CASTERS
-  root.add(new THREE.HemisphereLight(0xf8fafc, 0x64748b, 0.95));
+  // 1. CALIBRATED CLINICAL PBR ILLUMINATION (3-Point Natural Depth & Clear Facial Readability Across All Skin Tones)
+  root.add(new THREE.HemisphereLight(0xf1f7ff, 0x475569, 0.78));
 
-  // Key Clinical Ceiling Light (casts soft shadows onto bed and floor)
-  const mainKey = new THREE.DirectionalLight(0xffffff, 2.2);
-  mainKey.position.set(0.6, 2.8, -0.4);
+  // Key Clinical Overhead Light (soft directional modeling for facial anatomy & shadows)
+  const mainKey = new THREE.DirectionalLight(0xfffaf2, 1.32);
+  mainKey.position.set(0.95, 2.65, -0.15);
   mainKey.castShadow = true;
-  mainKey.shadow.mapSize.width = 2048;
-  mainKey.shadow.mapSize.height = 2048;
-  mainKey.shadow.camera.near = 0.1;
-  mainKey.shadow.camera.far = 8.0;
-  mainKey.shadow.camera.left = -2.5;
-  mainKey.shadow.camera.right = 2.5;
-  mainKey.shadow.camera.top = 2.5;
-  mainKey.shadow.camera.bottom = -2.5;
-  mainKey.shadow.bias = -0.0005;
+  mainKey.shadow.mapSize.width = 1024;
+  mainKey.shadow.mapSize.height = 1024;
+  mainKey.shadow.camera.near = 0.2;
+  mainKey.shadow.camera.far = 7.5;
+  mainKey.shadow.camera.left = -2.6;
+  mainKey.shadow.camera.right = 2.6;
+  mainKey.shadow.camera.top = 2.6;
+  mainKey.shadow.camera.bottom = -2.6;
+  mainKey.shadow.bias = -0.0004;
+  mainKey.shadow.normalBias = 0.02;
+  mainKey.shadow.radius = 2.5;
   root.add(mainKey);
 
-  // Soft bedside examination spotlight
-  const examSpot = new THREE.SpotLight(0xfffbeb, 4.5, 6.0, Math.PI / 4, 0.45, 1.2);
-  examSpot.position.set(0, 2.75, -1.4);
-  examSpot.target.position.set(0, 0.85, -1.4);
-  examSpot.castShadow = true;
+  // Calibrated Frontal Bedside Examination Spotlight (warm gentle modeling on patient face & eyes)
+  const examSpot = new THREE.SpotLight(0xfff7ed, 2.2, 5.5, Math.PI / 3.4, 0.68, 1.3);
+  examSpot.position.set(0.25, 2.25, -0.45);
+  examSpot.target.position.set(0, 1.48, -1.40);
+  examSpot.castShadow = false;
   root.add(examSpot);
   root.add(examSpot.target);
+
+  // Cool Natural Window Fill Rim Light (subtle cross-light from West panoramic window)
+  const windowFill = new THREE.DirectionalLight(0xd4eaff, 0.56);
+  windowFill.position.set(-2.8, 1.85, 0.25);
+  windowFill.castShadow = false;
+  root.add(windowFill);
 
   // 2. HIGH-GLOSS ANTI-MICROBIAL VINYL FLOORING
   const floorTex = makeTexture(1024, 1024, (ctx) => {
@@ -125,16 +133,34 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   const skirtWest = box(0.04, 0.14, 6.6, skirtingM); skirtWest.position.set(-3.28, 0.07, 0); root.add(skirtWest);
   const skirtEast = box(0.04, 0.14, 6.6, skirtingM); skirtEast.position.set(3.28, 0.07, 0); root.add(skirtEast);
 
-  // 3. ARCHITECTURAL WALLS & EXTRUDED 3D IMPACT BUMPER RAILS
+  // 3. ARCHITECTURAL WALLS WITH SUBTLE MATTE CLINICAL PLASTER & VERTICAL AO DEPTH
+  const wallTex = makeTexture(512, 512, (ctx) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0.0, '#d8e1ea');   // Subtle ambient occlusion near ceiling soffit
+    grad.addColorStop(0.14, '#e6ecf2');
+    grad.addColorStop(0.84, '#e4ebf1');
+    grad.addColorStop(1.0, '#cbd5e1');   // Subtle ambient occlusion near floor skirting
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle matte paint micro-grain (deterministic)
+    for (let i = 0; i < 1800; i++) {
+      const gx = (i * 197) % 512;
+      const gy = (i * 353) % 512;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(15, 23, 42, 0.018)' : 'rgba(255, 255, 255, 0.025)';
+      ctx.fillRect(gx, gy, 2, 2);
+    }
+  });
   const wallM = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
-    roughness: 0.65,
+    map: wallTex,
+    roughness: 0.84,
     metalness: 0.02,
+    side: THREE.DoubleSide,
   });
 
-  // North, South, and East Perimeter Walls
+  // North, South, and East Perimeter Walls (Sealed Enclosure)
   [[0, 1.45, -3.3, 0], [0, 1.45, 3.3, Math.PI], [3.3, 1.45, 0, -Math.PI / 2]].forEach(([x, y, z, r]) => {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 2.9), wallM);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(6.66, 2.94), wallM);
     w.position.set(x, y, z);
     w.rotation.y = r;
     w.receiveShadow = true;
@@ -282,16 +308,18 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
 
   root.add(doorGroup);
 
-  // 5. MODULAR ACOUSTIC CEILING GRID & RECESSED 600x600 TROFFERS
+  // 5. ENCLOSED ACOUSTIC CEILING GRID & FLUSH RECESSED 600x600 LED TROFFERS
   const ceilTex = makeTexture(512, 512, (ctx) => {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#e7edf3';
     ctx.fillRect(0, 0, 512, 512);
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, 512, 512);
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-    for (let i = 0; i < 400; i++) {
-      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 1.5);
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.10)';
+    for (let i = 0; i < 360; i++) {
+      const cx = (i * 173) % 512;
+      const cy = (i * 281) % 512;
+      ctx.fillRect(cx, cy, 3, 1.5);
     }
   });
   ceilTex.wrapS = THREE.RepeatWrapping;
@@ -299,27 +327,37 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   ceilTex.repeat.set(11, 11);
 
   const ceil = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.6, 6.6),
-    new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.92, metalness: 0.02 })
+    new THREE.PlaneGeometry(6.7, 6.7),
+    new THREE.MeshStandardMaterial({
+      map: ceilTex,
+      roughness: 0.90,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
   );
   ceil.position.y = 2.90;
   ceil.rotation.x = Math.PI / 2;
   root.add(ceil);
 
-  // 4 Glowing Recessed Daylight Light Panels
+  // 4 Flush Recessed Soft-Diffuser LED Troffers (No floating dark boxes above ceiling)
+  const trimM = mat(0x94a3b8, 0.32, 0.65);
+  const diffuserM = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xf8fafc,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+    metalness: 0.0,
+  });
   [[-1.4, -1.2], [1.4, -1.2], [-1.4, 1.2], [1.4, 1.2]].forEach(([lx, lz]) => {
-    const troffer = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 0.92),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    troffer.position.set(lx, 2.89, lz);
+    const trim = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98), trimM);
+    trim.position.set(lx, 2.896, lz);
+    trim.rotation.x = Math.PI / 2;
+    root.add(trim);
+
+    const troffer = new THREE.Mesh(new THREE.PlaneGeometry(0.90, 0.90), diffuserM);
+    troffer.position.set(lx, 2.893, lz);
     troffer.rotation.x = Math.PI / 2;
     root.add(troffer);
-
-    const frameM = mat(0x64748b, 0.2, 0.8);
-    const trofferFrame = box(0.96, 0.02, 0.96, frameM);
-    trofferFrame.position.set(lx, 2.895, lz);
-    root.add(trofferFrame);
   });
 
   // 6. HIGH-FIDELITY MEDICAL HEADWALL (Behind Bed)
@@ -426,10 +464,10 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
   mattress.position.y = 0.58;
   bed.add(mattress);
 
-  // Articulated Fowler's Backrest Platform
-  const backPlatform = box(0.98, 0.15, 0.95, mattressM);
-  backPlatform.position.set(0, 0.86, -0.68);
-  backPlatform.rotation.x = -0.55;
+  // Articulated Fowler's Backrest Platform (Tilts UP toward headboard -Z to cradle patient back)
+  const backPlatform = box(0.96, 0.14, 0.92, mattressM);
+  backPlatform.position.set(0, 0.76, -0.58);
+  backPlatform.rotation.x = 0.52;
   bed.add(backPlatform);
 
   const headboard = box(1.08, 0.55, 0.04, mat(0x9a3412, 0.5, 0.1));
@@ -582,6 +620,9 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
       tex.needsUpdate = true;
     },
   };
+
+  // Paint initial clinical standby header so monitor never starts as a solid black rectangle
+  monitor.draw(null, 'STANDBY', 0.0, false);
 
   // 10. AUTHENTIC MEDICAL EQUIPMENT & TOOLS
   if (department === 'resus') {
@@ -793,6 +834,59 @@ export function buildRoom(initialPhenotype = 'black-male', department = 'resus')
     staffMembers.forEach(s => s.update(delta, playerPos));
   };
 
-  return { root, patient, monitor, interactables, screen, staffMembers, nurse, studentPeer, consultant, abcdeStation, medTray, update, bed, backPlatform };
+  // Optional manifest auto-loader for user-supplied photorealistic rigged GLB avatars
+  // Reads /models/manifest.json (defaults empty -> zero 404 console errors).
+  const loadManifestAvatars = async (caseOrPhenotypeId = initialPhenotype) => {
+    if (typeof fetch !== 'function') return null;
+    try {
+      const res = await fetch('/models/manifest.json', { cache: 'no-cache' });
+      if (!res.ok) return null;
+      const manifest = await res.json();
+      const patientMap = manifest?.patients || {};
+      const patientGlbUrl =
+        patientMap[caseOrPhenotypeId] ||
+        patientMap[patient.getPhenotype?.()] ||
+        patientMap.default ||
+        null;
+
+      if (patientGlbUrl && patient.controller) {
+        await patient.controller.loadPatientAppearance(caseOrPhenotypeId, {
+          glbUrl: patientGlbUrl,
+          assetLoader: loadRawGlb,
+          applyBaselinePathology: false,
+        });
+      }
+
+      const staffMap = manifest?.staff || {};
+      if (staffMap.nurse) nurse.loadStaffGlb?.(staffMap.nurse);
+      if (staffMap.student) studentPeer.loadStaffGlb?.(staffMap.student);
+      if (staffMap.consultant) consultant.loadStaffGlb?.(staffMap.consultant);
+
+      return {
+        patientGlbUrl,
+        isRiggedGlbAsset: Boolean(patient.controller?.isRiggedGlbAsset),
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    root,
+    patient,
+    monitor,
+    interactables,
+    screen,
+    staffMembers,
+    nurse,
+    studentPeer,
+    consultant,
+    abcdeStation,
+    medTray,
+    update,
+    loadManifestAvatars,
+    bed,
+    backPlatform,
+  };
 }
 

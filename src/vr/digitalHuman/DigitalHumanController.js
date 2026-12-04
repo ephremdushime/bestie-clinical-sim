@@ -8,6 +8,15 @@ import {
   SUPPORTED_POSTURES,
   resolvePatientProfile,
 } from './patientProfiles.js';
+import {
+  ARKIT_VISEME_TARGETS,
+  inspectHumanoidGlb,
+  fitAndPoseHumanoidOnBed,
+  applyBoneOffsetEuler,
+  applyVisemeToGlb,
+  applyExpressionToGlb,
+  setGlbMorphWeight,
+} from './humanRetargeter.js';
 
 // ============================================================================
 // BESTIE VIRTUAL TEACHING HOSPITAL — DIGITAL HUMAN CONTROLLER (Phase 2)
@@ -91,9 +100,11 @@ export class DigitalHumanController {
     this.renderMode = 'procedural_anatomical_rig';
     this.activeGlbUrl = null;
     this.gltfScene = null;
+    this.glbRigInfo = null;
     this.mixer = null;
     this.animationClips = new Map();
     this.morphTargetMeshes = [];
+    this._blinkTimer = 2.6;
 
     // Canonical controller state
     this.state = {
@@ -168,13 +179,7 @@ export class DigitalHumanController {
     }
 
     if (!gltfLoaded) {
-      this.isRiggedGlbAsset = false;
-      this.renderMode = 'procedural_anatomical_rig';
-      this.activeGlbUrl = null;
-      this.gltfScene = null;
-      this.mixer = null;
-      this.animationClips.clear();
-      this.morphTargetMeshes = [];
+      this.unloadGlbAsset();
     }
 
     // 3. Apply baseline posture, emotion, expression, and breathing pattern
@@ -192,24 +197,73 @@ export class DigitalHumanController {
       phenotypeKey: profile.phenotypeKey,
       isRiggedGlbAsset: this.isRiggedGlbAsset,
       renderMode: this.renderMode,
+      activeGlbUrl: this.activeGlbUrl,
+      glbCapabilities: this._getGlbCapabilities(),
       voiceProfile: profile.voiceProfile,
       supportedLanguages: profile.supportedLanguages,
     };
   }
 
+  _getGlbCapabilities() {
+    if (!this.isRiggedGlbAsset || !this.glbRigInfo) {
+      return null;
+    }
+    return {
+      hasHumanoidRig: Boolean(this.glbRigInfo.hasHumanoidRig),
+      hasSkinnedMesh: Boolean(this.glbRigInfo.hasSkinnedMesh),
+      hasArkitMorphs: Boolean(this.glbRigInfo.hasArkitMorphs),
+      hasOculusVisemes: Boolean(this.glbRigInfo.hasOculusVisemes),
+      boneCount: Object.keys(this.glbRigInfo.bones || {}).length,
+      morphCount: this.glbRigInfo.availableMorphs?.size || 0,
+    };
+  }
+
+  /**
+   * Detaches any active rigged GLB avatar and cleanly restores the built-in
+   * procedural anatomical patient rig.
+   */
+  unloadGlbAsset() {
+    if (this.gltfScene && this.patientRig?.group && this.gltfScene.parent === this.patientRig.group) {
+      this.patientRig.group.remove(this.gltfScene);
+    }
+    this.isRiggedGlbAsset = false;
+    this.renderMode = 'procedural_anatomical_rig';
+    this.activeGlbUrl = null;
+    this.gltfScene = null;
+    this.glbRigInfo = null;
+    this.mixer = null;
+    this.animationClips.clear();
+    this.morphTargetMeshes = [];
+    this.patientRig?.setProceduralBodyVisible?.(true);
+    return { isRiggedGlbAsset: false, renderMode: this.renderMode };
+  }
+
   _bindGltfAsset(gltfObj, sourceUrl) {
+    // Detach any prior GLB scene first to avoid overlapping meshes
+    if (this.gltfScene && this.patientRig?.group && this.gltfScene.parent === this.patientRig.group) {
+      this.patientRig.group.remove(this.gltfScene);
+    }
+
     this.gltfScene = gltfObj.scene;
     this.activeGlbUrl = sourceUrl;
     this.isRiggedGlbAsset = true;
     this.renderMode = 'rigged_glb_asset';
-    this.morphTargetMeshes = [];
     this.animationClips.clear();
 
-    if (this.gltfScene.traverse) {
-      this.gltfScene.traverse((child) => {
-        if (child.morphTargetDictionary && child.morphTargetInfluences) {
-          this.morphTargetMeshes.push(child);
-        }
+    // Inspect humanoid skeleton + ARKit/Oculus morph target capabilities
+    this.glbRigInfo = inspectHumanoidGlb(this.gltfScene);
+    this.morphTargetMeshes = this.glbRigInfo.morphMeshes;
+
+    if (this.patientRig?.group && this.gltfScene.isObject3D) {
+      this.patientRig.group.add(this.gltfScene);
+      // Hide procedural body meshes cleanly while keeping pillow, O2 mask, IV & clinical interactables
+      this.patientRig.setProceduralBodyVisible?.(false);
+    }
+
+    if (this.glbRigInfo.hasHumanoidRig) {
+      fitAndPoseHumanoidOnBed(this.gltfScene, this.glbRigInfo, {
+        posture: this.state.posture || this.currentProfile?.baselinePosture || 'semi_recumbent',
+        bodyScale: this.currentProfile?.bodyScale || null,
       });
     }
 
@@ -220,10 +274,8 @@ export class DigitalHumanController {
           this.animationClips.set(clip.name, clip);
         }
       }
-    }
-
-    if (this.patientRig?.group && this.gltfScene.isObject3D) {
-      this.patientRig.group.add(this.gltfScene);
+    } else {
+      this.mixer = null;
     }
   }
 
@@ -245,10 +297,8 @@ export class DigitalHumanController {
     const resolved = SUPPORTED_EXPRESSIONS.includes(expression) ? expression : 'neutral';
     this.state.expression = resolved;
 
-    // Reset primary morph targets if GLB morph mesh is attached
-    for (const key of SUPPORTED_EXPRESSIONS) {
-      this._setMorphTarget(`expr_${key}`, key === resolved ? 1.0 : 0.0);
-    }
+    // Drive custom clinical `expr_*` morphs AND Apple ARKit 52 blendshapes
+    applyExpressionToGlb(this.morphTargetMeshes, resolved, SUPPORTED_EXPRESSIONS);
 
     if (this.patientRig) {
       if (resolved === 'pain_grimace') {
@@ -310,8 +360,31 @@ export class DigitalHumanController {
     }
 
     this.patientRig?.setGazeVector?.(this.state.gazeVector);
-    this._setMorphTarget('eyeLookOutLeft', Math.max(0, this.state.gazeVector.yaw));
-    this._setMorphTarget('eyeLookInLeft', Math.max(0, -this.state.gazeVector.yaw));
+    const yawPos = Math.max(0, this.state.gazeVector.yaw);
+    const yawNeg = Math.max(0, -this.state.gazeVector.yaw);
+    const pitchPos = Math.max(0, this.state.gazeVector.pitch);
+    const pitchNeg = Math.max(0, -this.state.gazeVector.pitch);
+    this._setMorphTarget('eyeLookOutLeft', yawPos);
+    this._setMorphTarget('eyeLookInLeft', yawNeg);
+    this._setMorphTarget('eyeLookInRight', yawPos);
+    this._setMorphTarget('eyeLookOutRight', yawNeg);
+    this._setMorphTarget('eyeLookUpLeft', pitchPos);
+    this._setMorphTarget('eyeLookUpRight', pitchPos);
+    this._setMorphTarget('eyeLookDownLeft', pitchNeg);
+    this._setMorphTarget('eyeLookDownRight', pitchNeg);
+    if (this.state.gazeVector.eyesClosed) {
+      this._setMorphTarget('eyeBlinkLeft', 1.0);
+      this._setMorphTarget('eyeBlinkRight', 1.0);
+    }
+    if (this.isRiggedGlbAsset && this.glbRigInfo?.bones?.head) {
+      applyBoneOffsetEuler(
+        this.glbRigInfo,
+        'head',
+        -this.state.gazeVector.pitch * 0.45,
+        this.state.gazeVector.yaw * 0.45,
+        0
+      );
+    }
     return { target: this.state.gazeTarget, ...this.state.gazeVector };
   }
 
@@ -341,8 +414,14 @@ export class DigitalHumanController {
     this.state.speechAmplitude = amplitude;
 
     const jawOpen = active ? (VISEME_JAW_OPEN[viseme] ?? 0.032) * amplitude : 0.0;
-    this._setMorphTarget(`viseme_${viseme}`, active ? amplitude : 0.0);
-    this._setMorphTarget('jawOpen', jawOpen * 20);
+    if (!active) {
+      for (const key of Object.keys(VISEME_JAW_OPEN)) {
+        if (key !== 'sil') this._setMorphTarget(`viseme_${key}`, 0.0);
+      }
+      applyVisemeToGlb(this.morphTargetMeshes, 'sil', 0.0, 0.0);
+    } else {
+      applyVisemeToGlb(this.morphTargetMeshes, viseme, amplitude, Math.min(1.0, jawOpen * 20));
+    }
 
     if (this.patientRig) {
       this.patientRig.setTalking?.(active);
@@ -376,8 +455,7 @@ export class DigitalHumanController {
     this.state.speechAmplitude = clampedAmp;
 
     const jawOpen = (VISEME_JAW_OPEN[viseme] ?? 0.028) * clampedWeight;
-    this._setMorphTarget(`viseme_${viseme}`, clampedWeight);
-    this._setMorphTarget('jawOpen', Math.min(1.0, jawOpen * 22));
+    applyVisemeToGlb(this.morphTargetMeshes, viseme, clampedWeight, Math.min(1.0, jawOpen * 22));
 
     if (this.patientRig) {
       this.patientRig.setTalking?.(true);
@@ -401,6 +479,9 @@ export class DigitalHumanController {
     this.state.speechAmplitude = 0.0;
     for (const key of Object.keys(VISEME_JAW_OPEN)) {
       if (key !== 'sil') this._setMorphTarget(`viseme_${key}`, 0.0);
+    }
+    for (const arkitTarget of ARKIT_VISEME_TARGETS) {
+      this._setMorphTarget(arkitTarget, 0.0);
     }
     this._setMorphTarget('jawOpen', 0.0);
     if (this.patientRig) {
@@ -470,6 +551,13 @@ export class DigitalHumanController {
       } else {
         this.patientRig.setTorsoTilt?.(tilt);
       }
+    }
+
+    if (this.isRiggedGlbAsset && this.gltfScene && this.glbRigInfo?.hasHumanoidRig) {
+      fitAndPoseHumanoidOnBed(this.gltfScene, this.glbRigInfo, {
+        posture: resolved,
+        bodyScale: this.currentProfile?.bodyScale || null,
+      });
     }
 
     return { posture: this.state.posture, torsoTiltRadians: tilt };
@@ -632,12 +720,57 @@ export class DigitalHumanController {
   }
 
   /**
-   * Frame update loop for skeletal AnimationMixer and procedural patient rig.
+   * Frame update loop for skeletal AnimationMixer, rigged GLB physiological
+   * motion (breathing, blinking, gaze/rigors), and procedural patient rig.
    */
   update(deltaSeconds = 0.016, elapsedSeconds = 0) {
     if (this.mixer) {
       this.mixer.update(deltaSeconds);
     }
+
+    if (this.isRiggedGlbAsset && this.glbRigInfo) {
+      // 1. Thoracic respiratory cadence synchronized with live respiratoryRate
+      const rrHz = Math.max(0.12, (this.state.respiratoryRate || 18) / 60);
+      const distressBoost = this.state.respiratoryRate >= 24 ? 1.55 : 1.0;
+      const breathWave = Math.sin(elapsedSeconds * Math.PI * 2 * rrHz);
+      const chestSlot = this.glbRigInfo.bones.spine2 ? 'spine2' : (this.glbRigInfo.bones.spine1 ? 'spine1' : null);
+      if (chestSlot) {
+        const rigorPitch = this.state.rigorsActive ? Math.sin(elapsedSeconds * 50) * 0.012 : 0;
+        applyBoneOffsetEuler(this.glbRigInfo, chestSlot, breathWave * 0.035 * distressBoost + rigorPitch, 0, 0);
+      }
+
+      // 2. Subtle natural head motion + gaze + febrile rigors
+      if (this.glbRigInfo.bones.head) {
+        const microYaw = this.state.isSpeaking
+          ? Math.sin(elapsedSeconds * 3.1) * 0.045
+          : Math.sin(elapsedSeconds * 0.55) * 0.018;
+        const rigorYaw = this.state.rigorsActive ? Math.sin(elapsedSeconds * 48) * 0.014 : 0;
+        applyBoneOffsetEuler(
+          this.glbRigInfo,
+          'head',
+          -(this.state.gazeVector?.pitch || 0) * 0.45 + breathWave * 0.012,
+          (this.state.gazeVector?.yaw || 0) * 0.45 + microYaw + rigorYaw,
+          0
+        );
+      }
+
+      // 3. Natural spontaneous blinking on ARKit avatars (unless eyes explicitly closed)
+      if (!this.state.gazeVector?.eyesClosed && this.glbRigInfo.hasArkitMorphs) {
+        this._blinkTimer -= deltaSeconds;
+        let blink = 0;
+        if (this._blinkTimer <= 0) {
+          blink = this._blinkTimer > -0.14 ? Math.sin(((0 - this._blinkTimer) / 0.14) * Math.PI) : 0;
+          if (this._blinkTimer <= -0.15) {
+            this._blinkTimer = 3.2 + ((elapsedSeconds * 1.7) % 2.4);
+          }
+        }
+        const baseDroop = this.state.expression === 'fatigued_droop' ? 0.42 : 0.0;
+        const finalBlink = Math.max(baseDroop, blink);
+        setGlbMorphWeight(this.morphTargetMeshes, 'eyeBlinkLeft', finalBlink);
+        setGlbMorphWeight(this.morphTargetMeshes, 'eyeBlinkRight', finalBlink);
+      }
+    }
+
     if (this.patientRig?.update) {
       this.patientRig.update(elapsedSeconds);
     }
@@ -649,6 +782,7 @@ export class DigitalHumanController {
       isRiggedGlbAsset: this.isRiggedGlbAsset,
       renderMode: this.renderMode,
       activeGlbUrl: this.activeGlbUrl,
+      glbCapabilities: this._getGlbCapabilities(),
       profile: this.currentProfile,
     };
   }

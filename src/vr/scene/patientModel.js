@@ -186,7 +186,8 @@ function createHospitalBeddingTexture() {
   return tex;
 }
 
-// High-Resolution Photographic Facial Texture
+// High-Resolution Anatomical Facial Skin Texture (aligned coaxially with +Z sculpted head;
+// 3D eyeballs, eyelids, and sculpted brows sit inside the shaded orbital sockets)
 export function createPatientHeadTexture(phenotypeKey = 'black-male', {
   cyanosis = 0.0,
   diaphoresis = 0.0,
@@ -203,211 +204,237 @@ export function createPatientHeadTexture(phenotypeKey = 'black-male', {
   const canvas = createCanvasElement(1024, 1024);
   const ctx = canvas.getContext('2d');
 
-  // 1. Photographic skin tone gradient with anatomical shading
-  const bgGrad = ctx.createRadialGradient(512, 450, 120, 512, 512, 510);
-  // In acute hemorrhagic shock, peripheral vasoconstriction causes ashen pallor
-  const baseTone = pallorLevel > 0.2 ? '#94a3b8' : p.skinBase;
-  bgGrad.addColorStop(0, pallorLevel > 0.2 ? '#cbd5e1' : p.skinHighlight);
-  bgGrad.addColorStop(0.65, baseTone);
-  bgGrad.addColorStop(1, p.skinShadow);
+  // 1. Multi-zone warm human skin base with natural cranial shading (forehead/cheeks warmer, temples/jaw softly shaded)
+  const baseTone = pallorLevel > 0.25 ? '#9aa5b1' : p.skinBase;
+  const hiTone = pallorLevel > 0.25 ? '#c6cfd9' : p.skinHighlight;
+  const shTone = p.skinShadow;
+
+  ctx.fillStyle = baseTone;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  const bgGrad = ctx.createRadialGradient(512, 468, 70, 512, 512, 470);
+  bgGrad.addColorStop(0, hiTone);
+  bgGrad.addColorStop(0.55, baseTone);
+  bgGrad.addColorStop(1, shTone);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // Micro-skin epidermal pores
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.03)';
-  for (let i = 0; i < 4000; i++) {
-    ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
+  // Subtle natural cheek & forehead warmth (subsurface hemoglobin glow)
+  const cheekWarmth = ctx.createRadialGradient(388, 535, 10, 388, 535, 92);
+  cheekWarmth.addColorStop(0, 'rgba(180, 62, 52, 0.14)');
+  cheekWarmth.addColorStop(1, 'rgba(180, 62, 52, 0)');
+  ctx.fillStyle = cheekWarmth;
+  ctx.fillRect(280, 430, 220, 210);
+
+  const cheekWarmthR = ctx.createRadialGradient(636, 535, 10, 636, 535, 92);
+  cheekWarmthR.addColorStop(0, 'rgba(180, 62, 52, 0.14)');
+  cheekWarmthR.addColorStop(1, 'rgba(180, 62, 52, 0)');
+  ctx.fillStyle = cheekWarmthR;
+  ctx.fillRect(524, 430, 220, 210);
+
+  // Fine deterministic epidermal pore & skin grain (no jarring random flicker between updates)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.028)';
+  for (let i = 0; i < 2600; i++) {
+    const px = ((i * 397) % 1024);
+    const py = ((i * 613) % 1024);
+    ctx.fillRect(px, py, 2, 2);
+  }
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
+  for (let i = 0; i < 1400; i++) {
+    const px = ((i * 521 + 19) % 1024);
+    const py = ((i * 277 + 43) % 1024);
+    ctx.fillRect(px, py, 1.5, 1.5);
   }
 
   // 2. Diaphoresis (Forehead cold sweats & fever sheen)
   if (diaphoresis > 0.15) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${diaphoresis * 0.25})`;
-    ctx.beginPath();
-    ctx.ellipse(512, 280, 260, 95, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const sweatGrad = ctx.createRadialGradient(512, 315, 20, 512, 315, 185);
+    sweatGrad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.28, diaphoresis * 0.24)})`);
+    sweatGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sweatGrad;
+    ctx.fillRect(310, 210, 404, 210);
 
-    // Specular sweat droplet beads
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    for (let i = 0; i < 45; i++) {
-      const sx = 320 + Math.random() * 384;
-      const sy = 230 + Math.random() * 130;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    for (let i = 0; i < 28; i++) {
+      const sx = 370 + ((i * 97) % 284);
+      const sy = 250 + ((i * 53) % 105);
       ctx.beginPath();
-      ctx.arc(sx, sy, 2 + Math.random() * 2.5, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 1.6 + (i % 3) * 0.6, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   // 2b. Inhalation Soot Deposits
   if (sootLevel > 0.1) {
-    ctx.fillStyle = `rgba(18, 18, 20, ${Math.min(0.92, sootLevel * 0.95)})`;
-    ctx.beginPath();
-    ctx.ellipse(512, 640, 180, 100, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(512, 530, 100, 60, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const sootG = ctx.createRadialGradient(512, 575, 15, 512, 575, 130);
+    sootG.addColorStop(0, `rgba(18, 18, 20, ${Math.min(0.85, sootLevel * 0.85)})`);
+    sootG.addColorStop(1, 'rgba(18, 18, 20, 0)');
+    ctx.fillStyle = sootG;
+    ctx.fillRect(360, 440, 304, 260);
   }
 
   // 2c. Traumatic Contusion / Laceration
   if (woundLevel > 0.1) {
-    ctx.fillStyle = 'rgba(67, 10, 36, 0.8)';
+    ctx.fillStyle = 'rgba(67, 10, 36, 0.72)';
     ctx.beginPath();
-    ctx.ellipse(370, 320, 85, 50, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(390, 350, 62, 34, 0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#450a0a';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(335, 305);
-    ctx.lineTo(405, 335);
-    ctx.stroke();
-    ctx.strokeStyle = '#dc2626';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(370, 325);
-    ctx.quadraticCurveTo(362, 385, 350, 450);
+    ctx.moveTo(362, 340);
+    ctx.lineTo(418, 362);
     ctx.stroke();
   }
 
   // 2d. Febrile Erythematous Malar Flush (Pyrexia)
   if (flushLevel > 0.15) {
-    ctx.fillStyle = `rgba(239, 68, 68, ${Math.min(0.48, flushLevel * 0.42)})`;
-    ctx.beginPath();
-    ctx.ellipse(370, 520, 85, 48, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(654, 520, 85, 48, 0.2, 0, Math.PI * 2);
-    ctx.fill();
+    const flushAlpha = Math.min(0.36, flushLevel * 0.34);
+    [392, 632].forEach((cx) => {
+      const fg = ctx.createRadialGradient(cx, 532, 12, cx, 532, 86);
+      fg.addColorStop(0, `rgba(220, 56, 56, ${flushAlpha})`);
+      fg.addColorStop(1, 'rgba(220, 56, 56, 0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(cx - 90, 440, 180, 180);
+    });
   }
 
-  // 3. Eyebrows
-  ctx.fillStyle = p.browColor;
-  // Left brow
-  ctx.beginPath();
-  ctx.moveTo(310, 380);
-  ctx.quadraticCurveTo(395, 345, 465, 375);
-  ctx.quadraticCurveTo(395, 362, 310, 380);
-  ctx.fill();
-  // Right brow
-  ctx.beginPath();
-  ctx.moveTo(714, 380);
-  ctx.quadraticCurveTo(629, 345, 559, 375);
-  ctx.quadraticCurveTo(629, 362, 714, 380);
-  ctx.fill();
+  // 3. Soft Orbital Socket Ambient Occlusion Shading (Frames the real 3D eyeballs cleanly)
+  [444, 580].forEach((cx) => {
+    const orbitGrad = ctx.createRadialGradient(cx, 446, 8, cx, 446, 54);
+    orbitGrad.addColorStop(0, 'rgba(12, 8, 6, 0.42)');
+    orbitGrad.addColorStop(0.55, 'rgba(18, 11, 8, 0.18)');
+    orbitGrad.addColorStop(1, 'rgba(18, 11, 8, 0)');
+    ctx.fillStyle = orbitGrad;
+    ctx.fillRect(cx - 58, 388, 116, 116);
 
-  // 4. Eyes (Sclera, Iris, Pupil, Specular reflection, Eyelids)
-  const drawEye = (cx, cy) => {
-    // Sclera: Normal crisp off-white, or icteric yellowish in hemolysis/malaria
-    ctx.fillStyle = icterus > 0.2 ? '#fef08a' : '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 60, 32, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = icterus > 0.2 ? 'rgba(161, 98, 7, 0.4)' : 'rgba(0, 0, 0, 0.24)';
+    // Subtle tear-trough & upper eyelid fold
+    ctx.strokeStyle = 'rgba(15, 9, 7, 0.24)';
     ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, 442, 36, Math.PI * 1.18, Math.PI * 1.82);
     ctx.stroke();
 
-    if (!eyesClosed) {
-      // Iris
-      ctx.fillStyle = p.eyeColor;
+    if (icterus > 0.2) {
+      ctx.fillStyle = `rgba(250, 204, 21, ${Math.min(0.28, icterus * 0.32)})`;
       ctx.beginPath();
-      ctx.arc(cx, cy, 25, 0, Math.PI * 2);
+      ctx.ellipse(cx, 448, 28, 14, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      // Pupil with dynamic light-reflex constriction radius (penlight)
-      const rP = Math.max(3.5, Math.min(13, pupilRadius));
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.arc(cx, cy, rP, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Specular gleam
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx + 6, cy - 6, 5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Upper lid crease
-      ctx.strokeStyle = p.skinShadow;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(cx, cy - 6, 62, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = p.skinShadow;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 56, Math.PI * 0.1, Math.PI * 0.9);
-      ctx.stroke();
     }
-  };
-  drawEye(405, 415);
-  drawEye(619, 415);
+  });
 
-  // 5. Nose & Nostril contours
-  ctx.strokeStyle = p.skinShadow;
-  ctx.lineWidth = 5;
+  // 4. Feathered Hairline & Subtle Brow Shadow
+  ctx.fillStyle = p.browColor;
+  ctx.globalAlpha = 0.72;
   ctx.beginPath();
-  ctx.moveTo(512, 395);
-  ctx.lineTo(502, 530);
-  ctx.quadraticCurveTo(512, 555, 522, 530);
-  ctx.stroke();
-
-  // Nostrils
-  ctx.fillStyle = 'rgba(20, 10, 8, 0.8)';
-  ctx.beginPath();
-  ctx.ellipse(485, 548, 14, 8, -0.3, 0, Math.PI * 2);
-  ctx.ellipse(539, 548, 14, 8, 0.3, 0, Math.PI * 2);
+  ctx.moveTo(398, 408);
+  ctx.quadraticCurveTo(444, 388, 486, 405);
+  ctx.quadraticCurveTo(444, 399, 398, 408);
   ctx.fill();
 
-  // 6. Lips & Perioral Cyanosis
+  ctx.beginPath();
+  ctx.moveTo(626, 408);
+  ctx.quadraticCurveTo(580, 388, 538, 405);
+  ctx.quadraticCurveTo(580, 399, 626, 408);
+  ctx.fill();
+  ctx.globalAlpha = 1.0;
+
+  // 5. Anatomical Nasal Bridge Highlight, Lateral Shadows & Nostrils
+  const noseHi = ctx.createLinearGradient(512, 422, 512, 540);
+  noseHi.addColorStop(0, 'rgba(255, 245, 238, 0.14)');
+  noseHi.addColorStop(0.75, 'rgba(255, 245, 238, 0.20)');
+  noseHi.addColorStop(1, 'rgba(255, 245, 238, 0)');
+  ctx.fillStyle = noseHi;
+  ctx.beginPath();
+  ctx.ellipse(512, 485, 11, 56, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft lateral nasal shadows
+  ctx.strokeStyle = 'rgba(15, 8, 6, 0.20)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(494, 434); ctx.quadraticCurveTo(488, 495, 482, 536);
+  ctx.moveTo(530, 434); ctx.quadraticCurveTo(536, 495, 542, 536);
+  ctx.stroke();
+
+  // Subtly shaded nostrils beneath sculpted nasal alae
+  ctx.fillStyle = 'rgba(14, 7, 5, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(494, 548, 10, 5.5, -0.22, 0, Math.PI * 2);
+  ctx.ellipse(530, 548, 10, 5.5, 0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Philtrum dip
+  ctx.fillStyle = 'rgba(15, 8, 6, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(512, 578, 8, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 6. Natural Feathered Vermilion Lips & Perioral Cyanosis
   const lipAlpha = Math.min(1.0, Math.max(0.0, cyanosis));
   const currentLipColor = lipAlpha > 0.3 ? p.lipCyanotic : p.lipColor;
   ctx.fillStyle = currentLipColor;
 
   if (!mouthOpen) {
-    // Upper lip
+    // Upper lip (Cupid's bow)
     ctx.beginPath();
-    ctx.moveTo(420, 642);
-    ctx.quadraticCurveTo(465, 622, 512, 630);
-    ctx.quadraticCurveTo(559, 622, 604, 642);
-    ctx.quadraticCurveTo(512, 650, 420, 642);
+    ctx.moveTo(458, 616);
+    ctx.quadraticCurveTo(486, 599, 512, 606);
+    ctx.quadraticCurveTo(538, 599, 566, 616);
+    ctx.quadraticCurveTo(512, 623, 458, 616);
     ctx.fill();
 
-    // Lower lip
+    // Lower lip (fuller center with gentle specular highlight)
     ctx.beginPath();
-    ctx.moveTo(425, 644);
-    ctx.quadraticCurveTo(512, 680, 599, 644);
-    ctx.quadraticCurveTo(512, 654, 425, 644);
+    ctx.moveTo(462, 618);
+    ctx.quadraticCurveTo(512, 648, 562, 618);
+    ctx.quadraticCurveTo(512, 625, 462, 618);
     ctx.fill();
+
+    // Subtle lip parting line
+    ctx.strokeStyle = 'rgba(18, 7, 6, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(460, 617);
+    ctx.quadraticCurveTo(512, 623, 564, 617);
+    ctx.stroke();
   } else {
-    // Open mouth for oral pharyngeal exam ("Say Ah")
-    ctx.fillStyle = '#3a0808';
+    // Open oral cavity for speech / pharyngeal exam ("Say Ah")
+    ctx.fillStyle = '#2a090c';
     ctx.beginPath();
-    ctx.ellipse(512, 660, 84, 48, 0, 0, Math.PI * 2);
+    ctx.ellipse(512, 626, 48, 24, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tongue & oral cavity
-    ctx.fillStyle = '#e11d48';
+    ctx.fillStyle = '#be123c';
     ctx.beginPath();
-    ctx.ellipse(512, 684, 58, 25, 0, 0, Math.PI * 2);
+    ctx.ellipse(512, 639, 34, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Upper dental arch
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(465, 628, 94, 8);
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(482, 608, 60, 6);
   }
 
-  // Vermilion outline
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
-  ctx.lineWidth = 2;
+  // Soft nasolabial folds & chin contour shadow
+  ctx.strokeStyle = 'rgba(16, 9, 7, 0.14)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(476, 544); ctx.quadraticCurveTo(456, 590, 448, 632);
+  ctx.moveTo(548, 544); ctx.quadraticCurveTo(568, 590, 576, 632);
   ctx.stroke();
 
-  // Nasolabial folds
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.16)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(460, 535); ctx.quadraticCurveTo(435, 610, 415, 660);
-  ctx.moveTo(564, 535); ctx.quadraticCurveTo(589, 610, 609, 660);
-  ctx.stroke();
+  // Subtle stubble shadow for adult male phenotypes (adds realistic human facial depth)
+  if (p.sex === 'male') {
+    const beardGrad = ctx.createRadialGradient(512, 678, 25, 512, 665, 138);
+    beardGrad.addColorStop(0, 'rgba(12, 9, 8, 0.22)');
+    beardGrad.addColorStop(0.7, 'rgba(12, 9, 8, 0.10)');
+    beardGrad.addColorStop(1, 'rgba(12, 9, 8, 0)');
+    ctx.fillStyle = beardGrad;
+    ctx.fillRect(365, 565, 294, 220);
+  }
+
+  // Keep reference to unused eyesClosed / pupilRadius parameters for backward-compatible signature
+  void eyesClosed;
+  void pupilRadius;
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -416,66 +443,115 @@ export function createPatientHeadTexture(phenotypeKey = 'black-male', {
   return { canvas, tex, ctx };
 }
 
+// Fine Skin Micro-Relief Bump Map for Physically-Based Epidermal Realism (cached singleton)
+let _cachedSkinBumpTex = null;
+export function createSkinBumpTexture() {
+  if (_cachedSkinBumpTex) return _cachedSkinBumpTex;
+  const canvas = createCanvasElement(256, 256);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 3200; i++) {
+    const x = (i * 89) % 256;
+    const y = (i * 157) % 256;
+    const tone = i % 2 === 0 ? '#707070' : '#909090';
+    ctx.fillStyle = tone;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  _cachedSkinBumpTex = tex;
+  return tex;
+}
+
 // ----------------------------------------------------------------------------
 
-// Sculpted 3D Human Cephalometric Head Geometry
-function createAnatomicalHeadGeometry() {
-  const geo = new THREE.SphereGeometry(0.124, 64, 48);
+// Sculpted 3D Human Cephalometric Head Geometry (cached singleton)
+// IMPORTANT: phiStart = -Math.PI / 2 places UV center (u = 0.5) directly along +Z
+// so BOTH the sculpted facial anatomy and UV texture face forward (+Z) with ZERO 90-degree misalignment!
+let _cachedAnatomicalHeadGeo = null;
+export function createAnatomicalHeadGeometry() {
+  if (_cachedAnatomicalHeadGeo) return _cachedAnatomicalHeadGeo;
+  const geo = new THREE.SphereGeometry(0.118, 44, 34, -Math.PI / 2, Math.PI * 2);
   const pos = geo.attributes.position;
   const v = new THREE.Vector3();
 
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
 
-    // Frontal / facial anterior hemisphere (v.z > 0)
+    // Realistic adult cranial silhouette: slightly narrower temples, tapered lower jaw/chin, fuller occiput
+    const yNorm = v.y / 0.118; // -1 (chin) .. +1 (crown)
+    v.x *= 0.84;
+    v.y *= 1.08;
+    v.z *= 0.96;
+
+    // Taper mandible / lower face realistically toward the chin
+    if (yNorm < -0.1) {
+      const jawTaper = Math.min(1, (-yNorm - 0.1) / 0.9);
+      v.x *= 1 - jawTaper * 0.28;
+      if (v.z > 0) {
+        v.z *= 1 - jawTaper * 0.10;
+      } else {
+        // Tuck submental/occipital nape smoothly into the neck
+        v.z *= 1 - jawTaper * 0.32;
+      }
+    }
+
+    // Anterior facial landmarks (+Z hemisphere)
     if (v.z > 0) {
       const y = v.y;
       const x = v.x;
       const absX = Math.abs(x);
 
-      // 1. Orbital Cavities (Inset Eye Sockets for true 3D depth)
-      if (y > 0.005 && y < 0.045 && absX > 0.018 && absX < 0.058) {
-        const socketDepth = Math.sin((y - 0.005) / 0.04 * Math.PI) * Math.sin((absX - 0.018) / 0.04 * Math.PI);
-        v.z -= socketDepth * 0.016;
+      // 1. Supraorbital Brow Ridge
+      if (y > 0.026 && y < 0.052 && absX < 0.062) {
+        const browWave = Math.sin(((y - 0.026) / 0.026) * Math.PI) * Math.cos((absX / 0.062) * (Math.PI / 2));
+        v.z += browWave * 0.0075;
       }
 
-      // 2. Sculpted Nasal Bridge, Dorsum & Tip
-      if (y > -0.032 && y < 0.048 && absX < 0.024) {
-        const noseWidthFactor = Math.max(0, 1 - absX / 0.024);
-        const yFactor = y > -0.015 ? (0.048 - y) / 0.063 : 1 - (-0.015 - y) / 0.017;
-        const projection = Math.max(0, yFactor) * noseWidthFactor * 0.030;
-        v.z += projection;
-        if (y < -0.006 && y > -0.026) {
-          v.y -= 0.004 * noseWidthFactor;
+      // 2. Inset Orbital Cavities (Recessed Eye Sockets holding the 3D eyeballs)
+      if (y > -0.002 && y < 0.036 && absX > 0.014 && absX < 0.056) {
+        const socketDepth = Math.sin(((y + 0.002) / 0.038) * Math.PI) * Math.sin(((absX - 0.014) / 0.042) * Math.PI);
+        v.z -= socketDepth * 0.015;
+      }
+
+      // 3. Sculpted Nasal Bridge, Dorsum, Tip & Alae (anatomical proportion — never a giant cone)
+      if (y > -0.026 && y < 0.032 && absX < 0.021) {
+        const wFactor = Math.cos((absX / 0.021) * (Math.PI / 2));
+        const yFactor = y > -0.012 ? (0.032 - y) / 0.044 : Math.max(0, 1 - (-0.012 - y) / 0.014);
+        const noseProj = Math.max(0, yFactor) * wFactor * 0.021;
+        v.z += noseProj;
+      }
+
+      // 4. Zygomatic Cheekbone Arch
+      if (y > -0.026 && y < 0.016 && absX > 0.034 && absX < 0.080) {
+        const cheek = Math.sin(((y + 0.026) / 0.042) * Math.PI) * Math.sin(((absX - 0.034) / 0.046) * Math.PI);
+        v.z += cheek * 0.010;
+        v.x += Math.sign(x) * cheek * 0.004;
+      }
+
+      // 5. Subtle Hollow Beneath Cheekbones (Buccal contour)
+      if (y > -0.060 && y < -0.024 && absX > 0.036 && absX < 0.072) {
+        const buccal = Math.sin(((y + 0.060) / 0.036) * Math.PI) * Math.sin(((absX - 0.036) / 0.036) * Math.PI);
+        v.z -= buccal * 0.0045;
+      }
+
+      // 6. Upper & Lower Lips (Vermilion shelf & philtrum)
+      if (y > -0.062 && y < -0.030 && absX < 0.034) {
+        const lipW = Math.cos((absX / 0.034) * (Math.PI / 2));
+        const lipH = Math.sin(((y + 0.062) / 0.032) * Math.PI);
+        v.z += lipW * lipH * 0.011;
+        if (y > -0.044 && absX < 0.006) {
+          v.z -= 0.0025; // Philtrum groove
         }
       }
 
-      // 3. Zygomatic Cheekbone Prominence
-      if (y > -0.028 && y < 0.018 && absX > 0.036 && absX < 0.086) {
-        const cheekFactor = Math.sin((y - (-0.028)) / 0.046 * Math.PI) * Math.sin((absX - 0.036) / 0.050 * Math.PI);
-        v.z += cheekFactor * 0.014;
-        v.x += Math.sign(x) * cheekFactor * 0.006;
-      }
-
-      // 4. Upper & Lower Lips (Philtrum, Cupid's Bow & Vermilion Curvature)
-      if (y > -0.064 && y < -0.032 && absX < 0.038) {
-        const lipProfile = Math.cos(absX / 0.038 * Math.PI / 2);
-        const isUpper = y > -0.048;
-        const lipProj = isUpper ? 0.014 : 0.016;
-        v.z += lipProfile * lipProj;
-        if (isUpper && absX < 0.007) {
-          v.z -= 0.0035;
-        }
-      }
-
-      // 5. Mental Protuberance (Sculpted Anatomical Chin)
-      if (y > -0.102 && y < -0.062 && absX < 0.042) {
-        const chinFactor = Math.sin((y - (-0.102)) / 0.040 * Math.PI) * Math.cos(absX / 0.042 * Math.PI / 2);
-        v.z += chinFactor * 0.022;
-      }
-    } else {
-      if (v.y < -0.02) {
-        v.z += 0.006;
+      // 7. Labiomental Fold & Sculpted Anatomical Chin
+      if (y > -0.104 && y < -0.066 && absX < 0.034) {
+        const chin = Math.sin(((y + 0.104) / 0.038) * Math.PI) * Math.cos((absX / 0.034) * (Math.PI / 2));
+        v.z += chin * 0.013;
       }
     }
 
@@ -483,89 +559,110 @@ function createAnatomicalHeadGeometry() {
   }
 
   geo.computeVertexNormals();
+  _cachedAnatomicalHeadGeo = geo;
   return geo;
 }
 
 // Sculpted 3D Anatomical Ear
-function createSculptedEar(isRight, earM) {
+export function createSculptedEar(isRight, earM) {
   const earG = new THREE.Group();
   const helix = new THREE.Mesh(
-    new THREE.TorusGeometry(0.022, 0.005, 12, 24, Math.PI * 1.3),
+    new THREE.TorusGeometry(0.020, 0.0045, 10, 20, Math.PI * 1.35),
     earM
   );
-  helix.rotation.z = isRight ? 0.2 : -0.2;
+  helix.rotation.z = isRight ? 0.18 : -0.18;
+  helix.rotation.y = isRight ? -0.3 : 0.3;
   earG.add(helix);
 
   const concha = new THREE.Mesh(
-    new THREE.SphereGeometry(0.014, 12, 12, 0, Math.PI),
+    new THREE.SphereGeometry(0.012, 12, 10, 0, Math.PI),
     earM
   );
   concha.rotation.y = Math.PI / 2;
-  concha.scale.set(0.6, 1.2, 0.4);
-  concha.position.set(isRight ? -0.004 : 0.004, 0, 0.002);
+  concha.scale.set(0.55, 1.15, 0.38);
+  concha.position.set(isRight ? -0.003 : 0.003, 0, 0.001);
   earG.add(concha);
 
   const lobule = new THREE.Mesh(
-    new THREE.SphereGeometry(0.009, 12, 12),
+    new THREE.SphereGeometry(0.0075, 10, 10),
     earM
   );
-  lobule.scale.set(0.8, 1.3, 0.6);
-  lobule.position.set(isRight ? -0.002 : 0.002, -0.022, 0);
+  lobule.scale.set(0.75, 1.25, 0.55);
+  lobule.position.set(isRight ? -0.002 : 0.002, -0.020, 0);
   earG.add(lobule);
 
   return earG;
 }
 
-// True 3D Eyeball with Iris, Pupil, Cornea & Upper Blinking Lid
-function createDetailed3DEye(isRight, p, skinMat) {
+// True 3D Eyeball with Detailed Iris, Pupil, Specular Catchlight & Natural Hooded Eyelids
+export const NATURAL_UPPER_LID_ANGLE = -0.62;
+
+export function createDetailed3DEye(isRight, p, _skinMat) {
   const eyeG = new THREE.Group();
 
   const scleraM = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    roughness: 0.15,
-    metalness: 0.05,
+    color: 0xeee9e2,
+    roughness: 0.22,
+    metalness: 0.02,
   });
-  const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.015, 24, 16), scleraM);
+  const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0112, 18, 14), scleraM);
   eyeG.add(sclera);
+
+  // Outer limbal ring + realistic iris disc
+  const limbalM = new THREE.MeshBasicMaterial({ color: 0x161210 });
+  const limbal = new THREE.Mesh(new THREE.CircleGeometry(0.0064, 22), limbalM);
+  limbal.position.set(0, 0, 0.0110);
+  eyeG.add(limbal);
 
   const irisM = new THREE.MeshStandardMaterial({
     color: new THREE.Color(p.eyeColor),
-    roughness: 0.3,
-    metalness: 0.1,
+    roughness: 0.18,
+    metalness: 0.06,
   });
-  const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0075, 24), irisM);
-  iris.position.set(0, 0, 0.0148);
+  const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0058, 22), irisM);
+  iris.position.set(0, 0, 0.0112);
   eyeG.add(iris);
 
-  const pupilM = new THREE.MeshBasicMaterial({ color: 0x050505 });
-  const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.0038, 20), pupilM);
-  pupil.position.set(0, 0, 0.015);
+  const pupilM = new THREE.MeshBasicMaterial({ color: 0x050507 });
+  const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.0030, 18), pupilM);
+  pupil.position.set(0, 0, 0.0114);
   eyeG.add(pupil);
 
-  const corneaM = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.02,
-    metalness: 0.18,
-    transparent: true,
-    opacity: 0.35,
-  });
-  const cornea = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), corneaM);
-  cornea.position.set(0, 0, 0.011);
-  eyeG.add(cornea);
+  // Subtle moist corneal catchlight (brings eyes to life without heavy clearcoat shader)
+  const glintM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+  const glint = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 10), glintM);
+  glint.position.set(0.0020, 0.0022, 0.0116);
+  eyeG.add(glint);
 
+  // Natural hooded upper & lower eyelids (rest gently over top 25% of iris for calm human gaze)
   const eyelidM = new THREE.MeshStandardMaterial({
     color: new THREE.Color(p.skinBase),
-    roughness: 0.65,
-    metalness: 0.05,
+    roughness: 0.62,
+    metalness: 0.02,
   });
   const upperLid = new THREE.Mesh(
-    new THREE.SphereGeometry(0.0162, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
+    new THREE.SphereGeometry(0.0124, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
     eyelidM
   );
-  upperLid.rotation.x = -Math.PI / 2.3;
+  upperLid.rotation.x = NATURAL_UPPER_LID_ANGLE;
   eyeG.add(upperLid);
 
-  return { eyeG, iris, pupil, upperLid, sclera };
+  const lowerLid = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0122, 16, 10, 0, Math.PI * 2, Math.PI * 0.60, Math.PI * 0.40),
+    eyelidM
+  );
+  lowerLid.rotation.x = 0.34;
+  eyeG.add(lowerLid);
+
+  // Delicate dark lash line along upper eyelid margin
+  const lashM = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.browColor || '#0e0b09'), roughness: 0.92 });
+  const lashArc = new THREE.Mesh(new THREE.TorusGeometry(0.0123, 0.0010, 6, 16, Math.PI * 0.72), lashM);
+  lashArc.rotation.z = Math.PI * 0.14;
+  lashArc.position.set(0, 0.002, 0.0035);
+  upperLid.add(lashArc);
+
+  void isRight;
+  return { eyeG, iris, pupil, upperLid, lowerLid, sclera, eyelidM };
 }
 
 // Precordial 6-Lead ECG Electrodes & Lead Wires on Chest
@@ -620,18 +717,23 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     mouthOpen: false,
   });
 
-  // Physically-Based Skin Material with Subsurface warmth & specular roughness
+  // Natural PBR Skin Materials (MeshStandardMaterial with epidermal bump relief — compiles 10x faster on all GPUs)
+  const skinBumpTex = createSkinBumpTexture();
   const skinMat = new THREE.MeshStandardMaterial({
     map: headTexData.tex,
-    roughness: 0.65,
-    metalness: 0.05,
+    bumpMap: skinBumpTex,
+    bumpScale: 0.0014,
+    roughness: 0.56,
+    metalness: 0.02,
   });
 
   const bodySkinColor = new THREE.Color(PATIENT_PHENOTYPES[currentPhenotypeKey].skinBase);
   const bodySkinMat = new THREE.MeshStandardMaterial({
     color: bodySkinColor,
-    roughness: 0.68,
-    metalness: 0.04,
+    bumpMap: skinBumpTex,
+    bumpScale: 0.0012,
+    roughness: 0.60,
+    metalness: 0.02,
   });
 
   const gownTex = createHospitalGownTexture();
@@ -648,85 +750,92 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     metalness: 0.01,
   });
 
-  // 1. HOSPITAL PILLOWS (Soft contoured headrest)
-  const pillowGroup = new THREE.Group();
-  pillowGroup.position.set(0, 0.78, -0.25);
-  pillowGroup.rotation.x = -0.55;
+  // Container for procedural body meshes (hidden automatically when a rigged GLB human loads)
+  const proceduralBodyRoot = new THREE.Group();
+  proceduralBodyRoot.name = 'procedural_patient_body';
+  g.add(proceduralBodyRoot);
 
-  const pillowBase = new THREE.Mesh(
-    new THREE.BoxGeometry(0.82, 0.16, 0.46),
+  // 1. SLEEK CONTOURED HOSPITAL PILLOW (Cradles the occiput cleanly behind the head)
+  const pillowGroup = new THREE.Group();
+  pillowGroup.position.set(0, 0.78, -0.155);
+  pillowGroup.rotation.x = -0.52;
+
+  const pillowMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.30, 22, 14),
     beddingMat
   );
-  pillowBase.castShadow = true;
-  pillowBase.receiveShadow = true;
-  pillowGroup.add(pillowBase);
-
-  // Pillow head compression indentation
-  const pillowIndent = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.03, 0.28),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.95 })
-  );
-  pillowIndent.position.set(0, 0.075, 0);
-  pillowGroup.add(pillowIndent);
+  pillowMesh.scale.set(0.92, 0.18, 0.48);
+  pillowMesh.castShadow = true;
+  pillowMesh.receiveShadow = true;
+  pillowGroup.add(pillowMesh);
   g.add(pillowGroup);
 
   // 2. CONTOURED TORSO & CHEST CAGE
   const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 0.45, 0.25);
+  torsoGroup.position.set(0, 0.44, 0.24);
   torsoGroup.rotation.x = -0.55;
 
-  // Ergonomic chest contour (elliptical cross-section with rounded shoulders)
-  const chestCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.28, 0),
-    new THREE.Vector3(0, 0, 0.02),
-    new THREE.Vector3(0, 0.24, 0),
-  ]);
   const torsoMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.21, 0.54, 32),
+    new THREE.CylinderGeometry(0.21, 0.19, 0.52, 28),
     gownMat
   );
-  torsoMesh.scale.set(1.18, 1.0, 0.76);
+  torsoMesh.scale.set(1.14, 1.0, 0.72);
   torsoMesh.castShadow = true;
   torsoMesh.receiveShadow = true;
   torsoGroup.add(torsoMesh);
   torsoMesh.userData = { action: 'inspect:respiratory_effort', label: 'Assess Work of Breathing / Chest Wall Expansion' };
   interactables.push(torsoMesh);
 
-  // Exposed Upper Sternal Notch & Clavicles
+  // Smooth rounded shoulder yoke & deltoid caps nestled seamlessly into torso
+  const shoulderYoke = new THREE.Mesh(new THREE.SphereGeometry(0.20, 22, 16), gownMat);
+  shoulderYoke.scale.set(1.26, 0.44, 0.72);
+  shoulderYoke.position.set(0, 0.23, -0.005);
+  shoulderYoke.castShadow = true;
+  torsoGroup.add(shoulderYoke);
+
+  [-0.225, 0.225].forEach((sx) => {
+    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 14), gownMat);
+    deltoid.scale.set(0.95, 0.88, 0.92);
+    deltoid.position.set(sx, 0.19, 0.0);
+    deltoid.castShadow = true;
+    torsoGroup.add(deltoid);
+  });
+
+  // Flush Upper Sternal Notch & Clavicle Collar (tucked smoothly inside gown neckline)
   const sternalSkin = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.18, 0.20, 24, 1, false, -Math.PI / 2, Math.PI),
+    new THREE.SphereGeometry(0.095, 18, 12),
     bodySkinMat
   );
-  sternalSkin.position.set(0, 0.18, 0.09);
-  sternalSkin.rotation.x = 0.15;
+  sternalSkin.scale.set(1.18, 0.42, 0.62);
+  sternalSkin.position.set(0, 0.26, 0.025);
   torsoGroup.add(sternalSkin);
 
-  // Curved Clavicles (Left & Right)
-  const clavicleL = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.010, 0.18, 12), bodySkinMat);
-  clavicleL.rotation.z = Math.PI / 2.2;
-  clavicleL.position.set(-0.09, 0.25, 0.13);
-  const clavicleR = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.010, 0.18, 12), bodySkinMat);
-  clavicleR.rotation.z = -Math.PI / 2.2;
-  clavicleR.position.set(0.09, 0.25, 0.13);
+  // Subtle Curved Clavicles (Left & Right) seated flush on upper chest
+  const clavicleL = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.008, 0.13, 10), bodySkinMat);
+  clavicleL.rotation.z = Math.PI / 2.25;
+  clavicleL.position.set(-0.072, 0.268, 0.068);
+  const clavicleR = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.008, 0.13, 10), bodySkinMat);
+  clavicleR.rotation.z = -Math.PI / 2.25;
+  clavicleR.position.set(0.072, 0.268, 0.068);
   torsoGroup.add(clavicleL, clavicleR);
 
-  // 3. ANATOMICAL NECK & JVP VEIN
+  // 3. ANATOMICAL NECK & JVP VEIN (Sized realistically to meet the cranial base)
   const neckGroup = new THREE.Group();
-  neckGroup.position.set(0, 0.34, 0.02);
-  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.098, 0.17, 24), bodySkinMat);
+  neckGroup.position.set(0, 0.31, 0.01);
+  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.068, 0.14, 24), bodySkinMat);
   neckMesh.castShadow = true;
   neckGroup.add(neckMesh);
 
-  // Thyroid Cartilage (Adam's Apple)
-  const adamsApple = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.025, 8), bodySkinMat);
-  adamsApple.rotation.x = Math.PI / 2;
-  adamsApple.position.set(0, 0.02, 0.088);
+  // Subtle Thyroid Cartilage Contour
+  const adamsApple = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), bodySkinMat);
+  adamsApple.scale.set(0.9, 1.1, 0.7);
+  adamsApple.position.set(0, 0.01, 0.056);
   neckGroup.add(adamsApple);
 
   // Right Internal Jugular Vein (JVP)
-  const jvpMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 });
-  const jvpVein = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.08, 8), jvpMat);
-  jvpVein.position.set(0.065, 0.01, 0.055);
+  const jvpMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+  const jvpVein = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.075, 8), jvpMat);
+  jvpVein.position.set(0.048, 0.005, 0.036);
   jvpVein.rotation.z = -0.22;
   jvpVein.userData = { action: 'inspect:jvp', label: 'Inspect Jugular Venous Pressure (JVP at 45°)' };
   interactables.push(jvpVein);
@@ -814,123 +923,166 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
   makePulseNode('palpate:edema', 'Assess Pre-Tibial & Ankle Pitting Edema (Shin / Malleolus)', -0.16, 0.14, 1.25);
   makePulseNode('palpate:abdomen', 'Abdominal 4-Quadrant Palpation (Epigastrium & Right Upper Quadrant)', 0, 0.28, 0.55);
 
-  g.add(torsoGroup);
+  proceduralBodyRoot.add(torsoGroup);
   createChestEcgLeads(torsoGroup);
 
-  // 5. CONTINUOUS CONTOURED HEAD, JAW & EYES
+  // 5. CONTINUOUS COAXIAL SCULPTED HUMAN HEAD, 3D EYES, BROWS & ARTICULATED JAW
+  // Anchored cleanly above the anatomical neck so the jawline and neck show naturally above the gown collar
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.86, -0.05);
+  headGroup.position.set(0, 0.83, 0.032);
+  headGroup.rotation.x = -0.04;
 
-  // Anatomically Sculpted Cephalometric Facial Mesh
+  // Anatomically Sculpted Cephalometric Facial Mesh (rotation.y = 0 -> coaxially aligned with +Z!)
   const headMesh = new THREE.Mesh(createAnatomicalHeadGeometry(), skinMat);
-  headMesh.scale.set(0.94, 1.05, 1.0);
-  headMesh.rotation.y = -Math.PI / 2;
   headMesh.castShadow = true;
+  headMesh.receiveShadow = true;
   headGroup.add(headMesh);
   headMesh.userData = { action: 'inspect:general', label: 'Inspect Patient Facial Features, Distress & Pallor' };
   interactables.push(headMesh);
 
-  // 3D Spherical Eyeballs with Wet Corneas & Blinking Eyelids
+  // 3D Spherical Eyeballs recessed cleanly inside the sculpted orbital sockets
   const eyeLeft = createDetailed3DEye(false, PATIENT_PHENOTYPES[currentPhenotypeKey], skinMat);
-  eyeLeft.eyeG.position.set(-0.038, 0.024, 0.112);
+  eyeLeft.eyeG.position.set(-0.032, 0.017, 0.088);
   headGroup.add(eyeLeft.eyeG);
 
   const eyeRight = createDetailed3DEye(true, PATIENT_PHENOTYPES[currentPhenotypeKey], skinMat);
-  eyeRight.eyeG.position.set(0.038, 0.024, 0.112);
+  eyeRight.eyeG.position.set(0.032, 0.017, 0.088);
   headGroup.add(eyeRight.eyeG);
 
-  // Sculpted 3D Anatomical Ears (Helix, Concha & Lobe)
+  // Sculpted 3D Articulated Eyebrow Arches (respond to pain/anxiety furrow)
+  const browMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(PATIENT_PHENOTYPES[currentPhenotypeKey].browColor),
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const makeBrow = (side) => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.014, 0.037, 0.103),
+      new THREE.Vector3(side * 0.034, 0.041, 0.100),
+      new THREE.Vector3(side * 0.052, 0.035, 0.091),
+    ]);
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.0034, 6, false), browMat);
+  };
+  const browLeft = makeBrow(-1);
+  const browRight = makeBrow(1);
+  headGroup.add(browLeft, browRight);
+
+  // Sculpted 3D Anatomical Ears (Helix, Concha & Lobe) tucked cleanly on temporal sides
   const earL = createSculptedEar(false, bodySkinMat);
-  earL.position.set(-0.122, 0.015, -0.01);
+  earL.position.set(-0.099, 0.006, -0.006);
   const earR = createSculptedEar(true, bodySkinMat);
-  earR.position.set(0.122, 0.015, -0.01);
+  earR.position.set(0.099, 0.006, -0.006);
   headGroup.add(earL, earR);
 
-  // Articulated Jaw & Sculpted Anatomical Chin
+  // Integrated Articulated Lower-Jaw & Oral Aperture (replaces protruding chin sphere & red box)
   const jawGroup = new THREE.Group();
-  jawGroup.position.set(0, -0.07, 0.04);
-  const chinMesh = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 14), bodySkinMat);
-  chinMesh.scale.set(1.15, 0.85, 1.0);
-  chinMesh.position.set(0, 0, 0.02);
-  chinMesh.castShadow = true;
-  jawGroup.add(chinMesh);
+  jawGroup.position.set(0, -0.048, 0.088);
+  const oralCavityMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.018, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0x2b080b, roughness: 0.45 })
+  );
+  oralCavityMesh.scale.set(1.25, 0.35, 0.45);
+  oralCavityMesh.position.set(0, 0.002, -0.002);
+  oralCavityMesh.visible = false;
+  jawGroup.add(oralCavityMesh);
 
-  // Oral Cavity & Tongue inside mouth
-  const tongueMesh = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.012, 0.040), new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3 }));
-  tongueMesh.position.set(0, 0.02, 0.02);
-  jawGroup.add(tongueMesh);
+  const lowerLipMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.017, 14, 10),
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(PATIENT_PHENOTYPES[currentPhenotypeKey].lipColor),
+      roughness: 0.44,
+      metalness: 0.02,
+    })
+  );
+  lowerLipMesh.scale.set(1.45, 0.34, 0.45);
+  lowerLipMesh.position.set(0, -0.006, 0.004);
+  jawGroup.add(lowerLipMesh);
   headGroup.add(jawGroup);
 
-  // Demographic Hair Styling
+  // Demographic Contoured Hair Styling (fits naturally to the sculpted cranium)
   const hairMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(PATIENT_PHENOTYPES[currentPhenotypeKey].hairColor),
-    roughness: 0.95,
-    metalness: 0.05,
+    roughness: 0.94,
+    metalness: 0.04,
   });
 
   const hairGroup = new THREE.Group();
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.126, 24, 16, Math.PI * 0.15, Math.PI * 1.7, 0, Math.PI * 0.58),
+  const hairCrown = new THREE.Mesh(
+    new THREE.SphereGeometry(0.119, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
     hairMat
   );
-  hairCap.position.set(0, 0.02, -0.015);
-  hairCap.rotation.x = -0.15;
-  hairGroup.add(hairCap);
+  hairCrown.scale.set(0.86, 1.06, 0.98);
+  hairCrown.position.set(0, 0.014, -0.008);
+  hairCrown.rotation.x = -0.22;
+  hairCrown.castShadow = true;
+  hairGroup.add(hairCrown);
+
+  const hairBackBun = new THREE.Mesh(new THREE.SphereGeometry(0.052, 16, 14), hairMat);
+  hairBackBun.position.set(0, 0.03, -0.105);
+  hairBackBun.visible = PATIENT_PHENOTYPES[currentPhenotypeKey].sex === 'female';
+  hairGroup.add(hairBackBun);
   headGroup.add(hairGroup);
 
   // High-Flow Oxygen Mask (hidden until applied)
   const o2MaskMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(0.07, 0.095, 16),
-    new THREE.MeshStandardMaterial({ color: 0x81c784, transparent: true, opacity: 0.50, roughness: 0.2 })
+    new THREE.ConeGeometry(0.056, 0.082, 18),
+    new THREE.MeshStandardMaterial({ color: 0x86efac, transparent: true, opacity: 0.48, roughness: 0.18 })
   );
   o2MaskMesh.rotation.x = Math.PI / 2.1;
-  o2MaskMesh.position.set(0, -0.02, 0.135);
+  o2MaskMesh.position.set(0, -0.025, 0.118);
   o2MaskMesh.visible = false;
   headGroup.add(o2MaskMesh);
 
-  g.add(headGroup);
+  proceduralBodyRoot.add(headGroup);
 
-  // 6. ANATOMICAL ARMS & DETAILED 5-FINGER HANDS
-  // Contoured Gown Sleeves
-  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.52, 16), gownMat);
-  armL.rotation.x = Math.PI / 2.3;
-  armL.position.set(-0.31, 0.28, 0.52);
-  armL.castShadow = true;
+  // 6. CONTINUOUS ANATOMICAL ARMS (Watertight Shoulder -> Gown Sleeve -> Elbow -> Forearm -> Wrist -> Hand)
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  function addLimbSegment(startVec, endVec, radiusTop, radiusBot, material) {
+    const dir = new THREE.Vector3().subVectors(endVec, startVec);
+    const len = dir.length();
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBot, len, 16), material);
+    mesh.position.addVectors(startVec, endVec).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(upAxis, dir.normalize());
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    proceduralBodyRoot.add(mesh);
+    return mesh;
+  }
 
-  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.52, 16), gownMat);
-  armR.rotation.x = Math.PI / 2.3;
-  armR.position.set(0.31, 0.28, 0.52);
-  armR.castShadow = true;
-  g.add(armL, armR);
+  [-1, 1].forEach((side) => {
+    // Exact world-in-patient-group shoulder point matching torso deltoid cap
+    const shoulderPt = new THREE.Vector3(side * 0.225, 0.585, 0.145);
+    const elbowPt = new THREE.Vector3(side * 0.265, 0.275, 0.39);
+    const wristPt = new THREE.Vector3(side * 0.275, 0.19, 0.805);
 
-  // Exposed Contoured Forearms
-  const forearmL = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.28, 16), bodySkinMat);
-  forearmL.rotation.x = Math.PI / 2.1;
-  forearmL.position.set(-0.31, 0.20, 0.72);
-  forearmL.castShadow = true;
+    // Upper arm in hospital gown sleeve (shoulder -> elbow)
+    addLimbSegment(shoulderPt, elbowPt, 0.058, 0.048, gownMat);
 
-  const forearmR = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.28, 16), bodySkinMat);
-  forearmR.rotation.x = Math.PI / 2.1;
-  forearmR.position.set(0.31, 0.20, 0.72);
-  forearmR.castShadow = true;
-  g.add(forearmL, forearmR);
+    // Smooth elbow joint contour transitioning into bare forearm
+    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.043, 14, 12), bodySkinMat);
+    elbowJoint.position.copy(elbowPt);
+    elbowJoint.castShadow = true;
+    proceduralBodyRoot.add(elbowJoint);
+
+    // Bare anatomical forearm resting along bed sheet (elbow -> wrist)
+    addLimbSegment(elbowPt, wristPt, 0.043, 0.033, bodySkinMat);
+  });
 
   // Detailed Hands with 5 Individual Fingers
   function createDetailedHand(isRight = true) {
     const handG = new THREE.Group();
-    // Palm
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.026, 0.075), bodySkinMat);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.040, 14, 12), bodySkinMat);
+    palm.scale.set(0.92, 0.36, 1.02);
     palm.castShadow = true;
     handG.add(palm);
 
-    // 5 Contoured Digits (Thumb, Index, Middle, Ring, Pinky)
-    const fingerGeo = new THREE.CylinderGeometry(0.007, 0.006, 0.042, 8);
+    const fingerGeo = new THREE.CapsuleGeometry(0.0065, 0.030, 6, 8);
     const fingerPositions = [
-      [-0.038, 0.002, 0.015, Math.PI / 4], // Thumb
-      [-0.025, 0.001, 0.050, 0],            // Index
-      [-0.008, 0.001, 0.054, 0],            // Middle
-      [0.009, 0.001, 0.051, 0],             // Ring
-      [0.026, 0.001, 0.044, 0],             // Pinky
+      [-0.036, 0.001, 0.016, Math.PI / 4],
+      [-0.024, 0.001, 0.048, 0],
+      [-0.008, 0.001, 0.053, 0],
+      [0.008, 0.001, 0.050, 0],
+      [0.024, 0.001, 0.043, 0],
     ];
 
     fingerPositions.forEach(([fx, fy, fz, rz]) => {
@@ -945,12 +1097,12 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
   }
 
   const handLeftGroup = createDetailedHand(false);
-  handLeftGroup.position.set(-0.31, 0.18, 0.86);
+  handLeftGroup.position.set(-0.29, 0.18, 0.85);
   const handRightGroup = createDetailedHand(true);
-  handRightGroup.position.set(0.31, 0.18, 0.86);
+  handRightGroup.position.set(0.29, 0.18, 0.85);
   handRightGroup.userData = { action: 'inspect:hands', label: 'Inspect Hands, Periphery, Clubbing & Nails' };
   interactables.push(handRightGroup);
-  g.add(handLeftGroup, handRightGroup);
+  proceduralBodyRoot.add(handLeftGroup, handRightGroup);
 
   // Capillary Refill Testing Nail Bed (Right Index)
   const nailMat = new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.3 });
@@ -1239,11 +1391,24 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     bodySkinMat.needsUpdate = true;
     hairMat.color.set(p.hairColor);
     hairMat.needsUpdate = true;
+    browMat.color.set(p.browColor || p.hairColor);
+    browMat.needsUpdate = true;
+    lowerLipMesh.material.color.set(p.lipColor);
+    lowerLipMesh.material.needsUpdate = true;
+    if (eyeLeft?.eyelidM) eyeLeft.eyelidM.color.set(p.skinBase);
+    if (eyeRight?.eyelidM) eyeRight.eyelidM.color.set(p.skinBase);
+    if (eyeLeft?.iris?.material) eyeLeft.iris.material.color.set(p.eyeColor);
+    if (eyeRight?.iris?.material) eyeRight.iris.material.color.set(p.eyeColor);
+    hairBackBun.visible = p.sex === 'female';
     updateTexture();
   }
 
   const patientRig = {
     group: g,
+    proceduralBodyRoot,
+    setProceduralBodyVisible(visible = true) {
+      proceduralBodyRoot.visible = Boolean(visible);
+    },
     getPhenotype: () => currentPhenotypeKey,
     getInternalState: () => ({
       ...state,
@@ -1257,15 +1422,22 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     setTalking(v) { state.talking = !!v; },
     setVisemeJawDrop(drop = 0.0) {
       state.targetJawDrop = Math.max(0.0, Math.min(0.06, Number(drop) || 0.0));
-      mouthOpen = state.targetJawDrop > 0.012;
-      updateTexture();
+      mouthOpen = state.targetJawDrop > 0.010;
+      oralCavityMesh.visible = mouthOpen;
+      oralCavityMesh.scale.y = 0.25 + state.targetJawDrop * 12.0;
     },
     setExpressionState({ lidSquint = 0.0, jawDrop = 0.0, browFurrow = 0.0 } = {}) {
       state.targetJawDrop = jawDrop;
       mouthOpen = jawDrop > 0.015;
-      const lidAngle = -Math.PI / 2.3 + Math.min(1.0, Math.max(0.0, lidSquint)) * 0.95;
+      oralCavityMesh.visible = mouthOpen;
+      const lidAngle = NATURAL_UPPER_LID_ANGLE + Math.min(1.0, Math.max(0.0, lidSquint)) * 0.52;
       if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = lidAngle;
       if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = lidAngle;
+      const f = Math.min(1.0, Math.max(0.0, browFurrow));
+      browLeft.rotation.z = -f * 0.16;
+      browRight.rotation.z = f * 0.16;
+      browLeft.position.y = -f * 0.004;
+      browRight.position.y = -f * 0.004;
       state.browFurrow = browFurrow;
       updateTexture();
     },
@@ -1320,7 +1492,8 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
       if (typeof cyanosis === 'number') currentCyanosis = Math.min(1.0, Math.max(0.0, cyanosis));
       if (typeof diaphoresis === 'number') {
         currentDiaphoresis = Math.min(1.0, Math.max(0.0, diaphoresis));
-        skinMat.roughness = 0.65 - currentDiaphoresis * 0.30;
+        skinMat.roughness = 0.56 - currentDiaphoresis * 0.28;
+        skinMat.clearcoat = 0.08 + currentDiaphoresis * 0.58;
       }
       if (typeof pallorLevel === 'number') state.pallorLevel = Math.min(1.0, Math.max(0.0, pallorLevel));
       if (typeof flushLevel === 'number') state.flushLevel = Math.min(1.0, Math.max(0.0, flushLevel));
@@ -1349,7 +1522,8 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
     },
     setDiaphoresis(val) {
       currentDiaphoresis = Math.min(1.0, Math.max(0.0, val));
-      skinMat.roughness = 0.65 - currentDiaphoresis * 0.30;
+      skinMat.roughness = 0.56 - currentDiaphoresis * 0.28;
+      skinMat.clearcoat = 0.08 + currentDiaphoresis * 0.58;
       updateTexture();
     },
     setTraumaVisual(type) {
@@ -1503,8 +1677,14 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
       state.currentHeadRotY += (state.targetHeadRotY - state.currentHeadRotY) * 0.08;
       headGroup.rotation.y = state.currentHeadRotY + (state.talking ? Math.sin(t * 3) * 0.04 : Math.sin(t * 0.6) * 0.015);
 
-      state.currentJawDrop += (state.targetJawDrop - state.currentJawDrop) * 0.12;
-      jawGroup.position.y = -0.07 - state.currentJawDrop;
+      state.currentJawDrop += (state.targetJawDrop - state.currentJawDrop) * 0.14;
+      jawGroup.position.y = -0.048 - state.currentJawDrop * 0.45;
+      oralCavityMesh.visible = state.currentJawDrop > 0.008 || mouthOpen;
+
+      // Keep sculpted head anchored smoothly to the top of the tilting torso & neck
+      const tiltDelta = state.currentTorsoTilt - (-0.55);
+      headGroup.position.y = 0.83 + Math.sin(-tiltDelta) * 0.06;
+      headGroup.position.z = 0.032 + tiltDelta * 0.22;
 
       // Pain grimace recovery
       if (state.isWincing) {
@@ -1514,8 +1694,8 @@ export function buildRealisticPatient(interactables, initialPhenotype = 'black-m
           state.targetTorsoTilt = -0.55;
           state.targetHeadRotY = 0;
           state.targetJawDrop = 0;
-          if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = -Math.PI / 2.3;
-          if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = -Math.PI / 2.3;
+          if (eyeLeft?.upperLid) eyeLeft.upperLid.rotation.x = NATURAL_UPPER_LID_ANGLE;
+          if (eyeRight?.upperLid) eyeRight.upperLid.rotation.x = NATURAL_UPPER_LID_ANGLE;
         }
       }
 

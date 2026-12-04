@@ -12,6 +12,13 @@ test('VR bedside procedure modal executes IV cannulation, BVM, and ECG workflows
   const canvas = page.getByTestId('vr-canvas');
   await expect(canvas).toBeVisible({ timeout: 25000 });
 
+  // Verify truthful avatar render mode badge, GLB loader button, and 1-click camera presets
+  await expect(page.getByTestId('vr-avatar-mode')).toContainText('Procedural Rig');
+  await expect(page.getByTestId('load-human-glb-btn')).toBeVisible();
+  await page.getByTestId('vr-cam-face-airway').click();
+  await expect(page.getByTestId('vr-caption')).toContainText(/Airway & Facial Inspection/i);
+  await page.getByTestId('vr-cam-bedside-right').click();
+
   // Switch to the compact Procedures & Meds HUD tab
   const procTab = page.getByRole('button', { name: /Procedures & Meds/ });
   await expect(procTab).toBeVisible();
