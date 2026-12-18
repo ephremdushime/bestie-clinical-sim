@@ -11,6 +11,7 @@ export const DEFAULT_ACCESSIBILITY_SETTINGS = {
   heightOffset: 0.0,
   snapTurnAngle: 45,
   comfortVignette: true,
+  reducedMotion: false,
   subtitlesEnabled: true,
   subtitleSize: 'medium', // 'standard' (14px), 'medium' (17px), 'large' (21px)
   subtitleContrast: 'high', // 'high' (solid black), 'standard' (dark slate)
