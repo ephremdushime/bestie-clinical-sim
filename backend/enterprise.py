@@ -19,6 +19,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from audit_service import (
+    ALG_SHA256,
+    GENESIS_HASH,
+    PLATFORM_TENANT_KEY,
+    compute_canonical_audit_hash,
+    init_audit_schema,
+    verify_audit_chain,
+    verify_single_tenant_chain,
+    write_unified_audit_event,
+)
 from identity import (
     ALLOWED_REGISTRATION_POLICIES,
     ALLOWED_ROLES,
@@ -35,7 +45,6 @@ from identity import (
     utc_now,
 )
 
-GENESIS_HASH = "0" * 64
 SSO_VERIFIED_FEDERATION_ENABLED = False
 _INITIALIZED_ENTERPRISE_DBS: set[tuple[str, int, int]] = set()
 SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
@@ -45,22 +54,9 @@ SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error"
 
 
 def init_enterprise_schema(db: sqlite3.Connection) -> None:
-    """Create enterprise multi-tenancy, SSO, SCIM, and audit extension tables."""
+    """Create enterprise multi-tenancy, SSO, SCIM, and unified cryptographic audit tables."""
     init_identity_schema(db)
-    # 1. Update audit_events table with departmental and hash-chaining columns
-    audit_cols = {row[1] for row in db.execute("PRAGMA table_info(audit_events)").fetchall()}
-    if "department" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN department TEXT")
-    if "actor_role" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN actor_role TEXT")
-    if "session_id" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN session_id INTEGER")
-    if "client_ip" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN client_ip TEXT")
-    if "event_hash" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN event_hash TEXT")
-    if "previous_event_hash" not in audit_cols:
-        db.execute("ALTER TABLE audit_events ADD COLUMN previous_event_hash TEXT")
+    init_audit_schema(db)
 
     # 2. SSO Configuration Table
     db.executescript("""
@@ -126,7 +122,7 @@ def ensure_enterprise_schema(db_path: Path | str) -> None:
 
 
 # =============================================================================
-# 1. CRYPTOGRAPHIC TAMPER-EVIDENT DEPARTMENTAL AUDIT ENGINE
+# 1. CRYPTOGRAPHIC TAMPER-EVIDENT AUDIT ENGINE (DELEGATED TO audit_service)
 # =============================================================================
 
 def compute_audit_hash(
@@ -140,10 +136,37 @@ def compute_audit_hash(
     resource_id: str | None,
     outcome: str,
     created_at: str,
+    *,
+    chain_seq: int = 1,
+    actor_role: str | None = None,
+    session_id: int | None = None,
+    client_ip: str | None = None,
+    metadata_json: str = "{}",
+    hash_algorithm: str = ALG_SHA256,
+    signing_key: bytes | None = None,
 ) -> str:
-    """Compute SHA-256 tamper-evident hash chaining for an audit event."""
-    payload = f"{previous_hash}|{event_id}|{actor_user_id or ''}|{institution_id or ''}|{department or ''}|{action}|{resource_type}|{resource_id or ''}|{outcome}|{created_at}"
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    """Compute canonical cryptographic audit hash over all protected fields."""
+    tenant_key = (institution_id or "").strip() or PLATFORM_TENANT_KEY
+    return compute_canonical_audit_hash(
+        previous_event_hash=previous_hash,
+        chain_seq=chain_seq,
+        event_id=event_id,
+        created_at=created_at,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        institution_id=(institution_id or "").strip() or None,
+        tenant_key=tenant_key,
+        department=department,
+        session_id=session_id,
+        client_ip=client_ip,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome=outcome,
+        metadata_json=metadata_json,
+        hash_algorithm=hash_algorithm,
+        signing_key=signing_key,
+    )
 
 
 def write_departmental_audit(
@@ -161,161 +184,31 @@ def write_departmental_audit(
     outcome: str,
     metadata: dict[str, Any] | None = None,
 ) -> str:
-    """Record an audit event into the cryptographically chained audit log."""
-    if outcome not in {"success", "denied", "failure"}:
-        raise ValueError(f"Invalid audit outcome: {outcome}")
-    if not action.strip() or not resource_type.strip():
-        raise ValueError("Audit action and resource type are required.")
-
-    event_id = secrets.token_urlsafe(16)
-    now = utc_now()
-    metadata_json = json.dumps(metadata or {}, separators=(",", ":"))
-
-    # Fetch latest hash in chain for this tenant (or platform)
-    if institution_id:
-        latest_row = db.execute(
-            "SELECT event_hash FROM audit_events WHERE institution_id = ? AND event_hash IS NOT NULL ORDER BY rowid DESC LIMIT 1",
-            (institution_id,),
-        ).fetchone()
-    else:
-        latest_row = db.execute(
-            "SELECT event_hash FROM audit_events WHERE institution_id IS NULL AND event_hash IS NOT NULL ORDER BY rowid DESC LIMIT 1"
-        ).fetchone()
-    prev_hash = latest_row["event_hash"] if latest_row and latest_row["event_hash"] else GENESIS_HASH
-
-    event_hash = compute_audit_hash(
-        prev_hash,
-        event_id,
-        actor_user_id,
-        institution_id,
-        department,
-        action,
-        resource_type,
-        resource_id,
-        outcome,
-        now,
+    """Record a departmental audit event via the centralized cryptographic audit service."""
+    return write_unified_audit_event(
+        db,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        institution_id=institution_id,
+        department=department,
+        session_id=session_id,
+        client_ip=client_ip,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome=outcome,
+        metadata=metadata,
     )
-
-    db.execute(
-        """INSERT INTO audit_events(
-            event_id, actor_user_id, institution_id, action, resource_type, resource_id,
-            outcome, metadata_json, created_at, department, actor_role, session_id,
-            client_ip, event_hash, previous_event_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            event_id,
-            actor_user_id,
-            institution_id,
-            action,
-            resource_type,
-            resource_id,
-            outcome,
-            metadata_json,
-            now,
-            department,
-            actor_role,
-            session_id,
-            client_ip,
-            event_hash,
-            prev_hash,
-        ),
-    )
-    return event_id
 
 
 def _verify_single_institution_chain(db: sqlite3.Connection, institution_id: str | None) -> dict[str, Any]:
     """Verify cryptographic hash integrity for a single tenant or platform chain."""
-    if institution_id:
-        rows = db.execute(
-            """SELECT rowid, event_id, actor_user_id, institution_id, department, action,
-                      resource_type, resource_id, outcome, created_at, event_hash, previous_event_hash
-               FROM audit_events WHERE institution_id=? ORDER BY rowid ASC""",
-            (institution_id,),
-        ).fetchall()
-    else:
-        rows = db.execute(
-            """SELECT rowid, event_id, actor_user_id, institution_id, department, action,
-                      resource_type, resource_id, outcome, created_at, event_hash, previous_event_hash
-               FROM audit_events WHERE institution_id IS NULL ORDER BY rowid ASC"""
-        ).fetchall()
-
-    chained_rows = [r for r in rows if r["event_hash"] and r["previous_event_hash"]]
-    if not chained_rows:
-        return {
-            "is_valid": True,
-            "verified_events_count": 0,
-            "chain_head_hash": GENESIS_HASH,
-            "checked_at": utc_now(),
-            "status": "empty_chain",
-        }
-
-    expected_prev = GENESIS_HASH
-    for r in chained_rows:
-        e_hash = r["event_hash"]
-        p_hash = r["previous_event_hash"]
-
-        if p_hash != expected_prev:
-            return {
-                "is_valid": False,
-                "broken_at_event_id": r["event_id"],
-                "reason": f"Hash chain broken at rowid {r['rowid']}: previous hash {p_hash} != expected {expected_prev}",
-                "checked_at": utc_now(),
-            }
-
-        recomputed = compute_audit_hash(
-            p_hash,
-            r["event_id"],
-            r["actor_user_id"],
-            r["institution_id"],
-            r["department"],
-            r["action"],
-            r["resource_type"],
-            r["resource_id"],
-            r["outcome"],
-            r["created_at"],
-        )
-        if recomputed != e_hash:
-            return {
-                "is_valid": False,
-                "broken_at_event_id": r["event_id"],
-                "reason": f"Hash tampering detected at event {r['event_id']}: stored {e_hash} != computed {recomputed}",
-                "checked_at": utc_now(),
-            }
-        expected_prev = e_hash
-
-    return {
-        "is_valid": True,
-        "verified_events_count": len(chained_rows),
-        "chain_head_hash": chained_rows[-1]["event_hash"],
-        "checked_at": utc_now(),
-        "status": "cryptographically_verified",
-    }
+    return verify_single_tenant_chain(db, institution_id)
 
 
 def verify_audit_log_chain(db: sqlite3.Connection, institution_id: str | None = None) -> dict[str, Any]:
-    """Verify cryptographic hash integrity of the entire audit log chain."""
-    if institution_id:
-        return _verify_single_institution_chain(db, institution_id)
-
-    tenants = db.execute(
-        "SELECT DISTINCT institution_id FROM audit_events WHERE event_hash IS NOT NULL"
-    ).fetchall()
-    total_count = 0
-    head_hashes = []
-    for t in tenants:
-        res = _verify_single_institution_chain(db, t["institution_id"])
-        if not res["is_valid"]:
-            return res
-        total_count += res["verified_events_count"]
-        head_hashes.append(res["chain_head_hash"])
-
-    return {
-        "is_valid": True,
-        "verified_events_count": total_count,
-        "chain_head_hash": head_hashes[-1] if head_hashes else GENESIS_HASH,
-        "checked_at": utc_now(),
-        "status": "cryptographically_verified",
-    }
+    """Verify cryptographic hash integrity of the entire audit log chain (fail-closed)."""
+    return verify_audit_chain(db, institution_id=institution_id)
 
 
 def query_audit_logs(
