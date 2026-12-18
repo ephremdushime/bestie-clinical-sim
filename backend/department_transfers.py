@@ -485,21 +485,29 @@ def list_hospital_departments(
     db: sqlite3.Connection | None = None,
     *,
     institution_id: str | None = None,
+    allow_all_tenants: bool = False,
 ) -> list[dict[str, Any]]:
-    """Return the complete connected hospital department catalogue with live bed occupancy where available."""
+    """Return the complete connected hospital department catalogue with strictly tenant-isolated live bed occupancy."""
     bed_counts: dict[str, dict[str, int]] = {}
     if db is not None:
         has_beds = db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hospital_beds'"
         ).fetchone()
         if has_beds:
-            if institution_id:
+            strict_inst = (institution_id or "").strip() or None
+            if strict_inst:
+                from hospital_workflows import ensure_institution_hospital_seeded
+                ensure_institution_hospital_seeded(db, strict_inst)
                 rows = db.execute(
-                    "SELECT department_id, status FROM hospital_beds WHERE institution_id=? OR institution_id IS NULL",
-                    (institution_id,),
+                    "SELECT department_id, status FROM hospital_beds WHERE institution_id=?",
+                    (strict_inst,),
+                ).fetchall()
+            elif allow_all_tenants:
+                rows = db.execute(
+                    "SELECT department_id, status FROM hospital_beds WHERE institution_id IS NOT NULL"
                 ).fetchall()
             else:
-                rows = db.execute("SELECT department_id, status FROM hospital_beds").fetchall()
+                rows = []
             for r in rows:
                 try:
                     canonical = resolve_department_id(r[0])
@@ -746,40 +754,54 @@ def transfer_patient(
         "news2": news2,
     }
 
-    # Allocate room and bed in receiving department if applicable
+    # Allocate room and bed in receiving department strictly within the session's own institution (WP-06)
     target_meta = HOSPITAL_DEPARTMENTS[target_dept]
     selected_room = (room_id or "").strip() or target_meta["rooms"][0]
-    allocated_bed = target_bed_id
+    allocated_bed = (target_bed_id or "").strip() or None
     has_beds_table = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hospital_beds'"
     ).fetchone()
     bed_dept_code = BED_DEPARTMENT_MAP.get(target_dept)
     if has_beds_table and (allocated_bed or bed_dept_code):
-        # Release prior bed held by this session when moving to a new bed
-        if not allocated_bed and bed_dept_code:
+        if not sess_inst:
+            raise DepartmentTransferError(
+                "Session lacks explicit institutional ownership; hospital bed allocation is blocked."
+            )
+        from hospital_workflows import ensure_institution_hospital_seeded
+        ensure_institution_hospital_seeded(db, sess_inst)
+        if allocated_bed:
+            bed_owner_row = db.execute(
+                "SELECT bed_id FROM hospital_beds WHERE institution_id=? AND bed_id=?",
+                (sess_inst, allocated_bed),
+            ).fetchone()
+            if not bed_owner_row:
+                raise DepartmentTransferError(
+                    f"Requested target bed '{allocated_bed}' does not exist in your institution."
+                )
+        elif bed_dept_code:
             bed_row = db.execute(
-                "SELECT bed_id FROM hospital_beds WHERE department_id=? AND status='available' AND (institution_id=? OR institution_id IS NULL) ORDER BY bed_id LIMIT 1",
-                (bed_dept_code, sess_inst),
+                "SELECT bed_id FROM hospital_beds WHERE institution_id=? AND department_id=? AND status='available' ORDER BY bed_id LIMIT 1",
+                (sess_inst, bed_dept_code),
             ).fetchone()
             if bed_row:
                 allocated_bed = bed_row[0]
         if allocated_bed:
             db.execute(
-                "UPDATE hospital_beds SET status='available', session_id=NULL, updated_at=? WHERE session_id=? AND bed_id!=?",
-                (now, sid, allocated_bed),
+                "UPDATE hospital_beds SET status='available', session_id=NULL, updated_at=? WHERE institution_id=? AND session_id=? AND bed_id!=?",
+                (now, sess_inst, sid, allocated_bed),
             )
             db.execute(
-                "UPDATE hospital_beds SET status='occupied', session_id=?, case_id=?, updated_at=? WHERE bed_id=?",
-                (sid, case["id"], now, allocated_bed),
+                "UPDATE hospital_beds SET status='occupied', session_id=?, case_id=?, updated_at=? WHERE institution_id=? AND bed_id=?",
+                (sid, case["id"], now, sess_inst, allocated_bed),
             )
 
     has_patients_table = db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hospital_patients'"
     ).fetchone()
-    if has_patients_table:
+    if has_patients_table and sess_inst:
         db.execute(
-            "UPDATE hospital_patients SET current_department=?, assigned_bed_id=COALESCE(?, assigned_bed_id), updated_at=? WHERE case_id=? AND (institution_id=? OR institution_id IS NULL)",
-            (target_dept, allocated_bed, now, case["id"], sess_inst),
+            "UPDATE hospital_patients SET current_department=?, assigned_bed_id=COALESCE(?, assigned_bed_id), updated_at=? WHERE institution_id=? AND case_id=?",
+            (target_dept, allocated_bed, now, sess_inst, case["id"]),
         )
 
     route = compute_transport_route(from_dept, target_dept)

@@ -775,28 +775,548 @@ DEFAULT_OSCE_STATIONS: list[dict[str, Any]] = [
 
 
 _HOSPITAL_SCHEMA_INITIALIZED: set[str] = set()
+_DEFAULT_CASES_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _table_columns(db: sqlite3.Connection, table_name: str) -> dict[str, dict[str, Any]]:
+    rows = db.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return {
+        row[1]: {"type": row[2], "notnull": bool(row[3]), "pk": int(row[5])}
+        for row in rows
+    }
+
+
+def _has_strict_tenant_pk(db: sqlite3.Connection, table_name: str) -> bool:
+    cols = _table_columns(db, table_name)
+    inst = cols.get("institution_id")
+    if not inst:
+        return False
+    return bool(inst["notnull"]) and inst["pk"] > 0
+
+
+def _table_exists(db: sqlite3.Connection, table_name: str) -> bool:
+    return bool(
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+    )
+
+
+def _sync_demo_fixtures(db: sqlite3.Connection, cases_dict: dict[str, dict[str, Any]], now: str) -> None:
+    """Persist read-only demonstration templates separately from institution-owned clinical records."""
+    for bed_id, dept_id, dept_name, label, default_case_id in DEFAULT_BEDS:
+        payload = {
+            "bed_id": bed_id,
+            "department_id": dept_id,
+            "department_name": dept_name,
+            "label": label,
+            "default_case_id": default_case_id,
+        }
+        db.execute(
+            """INSERT OR REPLACE INTO hospital_demo_fixtures(fixture_type, fixture_key, payload_json, created_at)
+               VALUES('bed', ?, ?, ?)""",
+            (bed_id, json.dumps(payload, sort_keys=True), now),
+        )
+    for cid, case in cases_dict.items():
+        prof = DEFAULT_PATIENT_PROFILES.get(cid, {})
+        payload = {
+            "case_id": cid,
+            "patient_id": f"pt-{cid}",
+            "mrn": prof.get("mrn", f"MRN-2026-{abs(hash(cid)) % 9000 + 1000}"),
+            "full_name": prof.get("full_name", case.get("patient_name", f"Patient ({case['title']})")),
+            "age": str(case.get("age", 40)),
+            "sex": str(case.get("sex", "adult")),
+            "phenotype": str(case.get("phenotype", "black-male")),
+            "allergies": prof.get("allergies", "NKDA"),
+            "chief_complaint": str(case.get("opening", case.get("title", ""))),
+            "triage_priority": prof.get("triage_priority", "P2 - Very Urgent (Orange)"),
+            "department": prof.get("department", "resus"),
+            "bed_id": prof.get("bed_id"),
+        }
+        db.execute(
+            """INSERT OR REPLACE INTO hospital_demo_fixtures(fixture_type, fixture_key, payload_json, created_at)
+               VALUES('patient', ?, ?, ?)""",
+            (cid, json.dumps(payload, sort_keys=True), now),
+        )
+
+
+def seed_institution_hospital_records(
+    db: sqlite3.Connection,
+    institution_id: str,
+    cases_dict: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, int]:
+    """Create isolated, institution-owned starter beds and synthetic patients for one tenant."""
+    inst_id = (institution_id or "").strip()
+    if not inst_id:
+        raise ValueError("Explicit institution_id is required to seed hospital records.")
+    if _table_exists(db, "institutions"):
+        exists = db.execute(
+            "SELECT 1 FROM institutions WHERE institution_id=?",
+            (inst_id,),
+        ).fetchone()
+        if not exists:
+            return {"beds_seeded": 0, "patients_seeded": 0}
+
+    now = utc_now()
+    active_cases = cases_dict if cases_dict else _DEFAULT_CASES_CACHE
+    beds_seeded = 0
+    patients_seeded = 0
+
+    existing_bed = db.execute(
+        "SELECT 1 FROM hospital_beds WHERE institution_id=? LIMIT 1",
+        (inst_id,),
+    ).fetchone()
+    if not existing_bed:
+        for bed_id, dept_id, dept_name, label, default_case_id in DEFAULT_BEDS:
+            status = "occupied" if default_case_id else "available"
+            patient_id = f"pt-{default_case_id}" if default_case_id else None
+            cur = db.execute(
+                """INSERT OR IGNORE INTO hospital_beds(
+                     bed_id,institution_id,department_id,department_name,label,status,patient_id,case_id,updated_at
+                   ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (bed_id, inst_id, dept_id, dept_name, label, status, patient_id, default_case_id, now),
+            )
+            beds_seeded += cur.rowcount
+
+    if active_cases:
+        for cid, case in active_cases.items():
+            prof = DEFAULT_PATIENT_PROFILES.get(cid, {})
+            patient_id = f"pt-{cid}"
+            mrn = prof.get("mrn", f"MRN-2026-{abs(hash(cid)) % 9000 + 1000}")
+            full_name = prof.get("full_name", case.get("patient_name", f"Patient ({case['title']})"))
+            allergies = prof.get("allergies", "NKDA")
+            priority = prof.get("triage_priority", "P2 - Very Urgent (Orange)")
+            dept = prof.get("department", "resus")
+            bed_id = prof.get("bed_id")
+            cur = db.execute(
+                """INSERT OR IGNORE INTO hospital_patients(
+                     patient_id,institution_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
+                     chief_complaint,triage_priority,current_department,assigned_bed_id,
+                     registration_status,created_at,updated_at
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    patient_id,
+                    inst_id,
+                    mrn,
+                    full_name,
+                    str(case.get("age", 40)),
+                    str(case.get("sex", "adult")),
+                    str(case.get("phenotype", "black-male")),
+                    allergies,
+                    cid,
+                    str(case.get("opening", case.get("title", ""))),
+                    priority,
+                    dept,
+                    bed_id,
+                    "triaged" if bed_id else "awaiting_triage",
+                    now,
+                    now,
+                ),
+            )
+            patients_seeded += cur.rowcount
+
+    return {"beds_seeded": beds_seeded, "patients_seeded": patients_seeded}
+
+
+def ensure_institution_hospital_seeded(
+    db: sqlite3.Connection,
+    institution_id: str | None,
+    cases_dict: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    """Ensure a valid institution has its own isolated hospital beds and starter patients."""
+    inst_id = (institution_id or "").strip()
+    if not inst_id:
+        return
+    if not _table_exists(db, "hospital_beds") or not _table_exists(db, "hospital_patients"):
+        return
+    has_beds = db.execute("SELECT 1 FROM hospital_beds WHERE institution_id=? LIMIT 1", (inst_id,)).fetchone()
+    has_patients = db.execute("SELECT 1 FROM hospital_patients WHERE institution_id=? LIMIT 1", (inst_id,)).fetchone()
+    if not has_beds or (not has_patients and (cases_dict or _DEFAULT_CASES_CACHE)):
+        seed_institution_hospital_records(db, inst_id, cases_dict=cases_dict)
+
+
+def migrate_hospital_tenant_isolation(
+    db: sqlite3.Connection,
+    cases_dict: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Reversible migration enforcing explicit non-null tenant ownership on hospital tables.
+
+    - Quarantines legacy NULL-tenant rows from hospital_beds / hospital_patients into
+      hospital_legacy_unassigned_quarantine (preserving full rollback capability).
+    - Rebuilds hospital_beds and hospital_patients with composite (institution_id, ...) PKs
+      and NOT NULL foreign keys to institutions(institution_id).
+    - Adds and backfills institution_id across triage_records, clinical_notes, prescriptions,
+      clinical_handovers, investigation_orders, and osce_evaluations.
+    """
+    now = utc_now()
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS hospital_legacy_unassigned_quarantine (
+             quarantine_id INTEGER PRIMARY KEY AUTOINCREMENT,
+             source_table TEXT NOT NULL,
+             original_id TEXT NOT NULL,
+             payload_json TEXT NOT NULL,
+             migrated_at TEXT NOT NULL
+           )"""
+    )
+    quarantined_beds = 0
+    quarantined_patients = 0
+    migrated_beds = 0
+    migrated_patients = 0
+    valid_insts: set[str] = set()
+    if _table_exists(db, "institutions"):
+        valid_insts = {str(r[0]) for r in db.execute("SELECT institution_id FROM institutions").fetchall()}
+
+    fk_was_on = int(db.execute("PRAGMA foreign_keys").fetchone()[0])
+
+    # 1. Migrate legacy hospital_beds -> composite PK (institution_id, bed_id) NOT NULL
+    if _table_exists(db, "hospital_beds") and not _has_strict_tenant_pk(db, "hospital_beds"):
+        cols = _table_columns(db, "hospital_beds")
+        has_inst_col = "institution_id" in cols
+        if has_inst_col:
+            rows = db.execute("SELECT * FROM hospital_beds").fetchall()
+        else:
+            rows = db.execute("SELECT *, NULL AS institution_id FROM hospital_beds").fetchall()
+        col_names = [d[0] for d in db.execute("SELECT * FROM hospital_beds LIMIT 0").description]
+
+        try:
+            db.commit()
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("ALTER TABLE hospital_beds RENAME TO _legacy_hospital_beds_wp06")
+            db.execute(
+                """CREATE TABLE hospital_beds (
+                     bed_id TEXT NOT NULL,
+                     institution_id TEXT NOT NULL REFERENCES institutions(institution_id) ON DELETE CASCADE,
+                     department_id TEXT NOT NULL,
+                     department_name TEXT NOT NULL,
+                     label TEXT NOT NULL,
+                     status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','cleaning','reserved')),
+                     patient_id TEXT,
+                     session_id INTEGER,
+                     case_id TEXT,
+                     updated_at TEXT NOT NULL,
+                     PRIMARY KEY (institution_id, bed_id)
+                   )"""
+            )
+            for raw in rows:
+                d = {col_names[i]: raw[i] for i in range(len(col_names))}
+                inst_val = (d.get("institution_id") or "").strip() if has_inst_col else ""
+                if inst_val and (not valid_insts or inst_val in valid_insts):
+                    db.execute(
+                        """INSERT OR IGNORE INTO hospital_beds(
+                             bed_id,institution_id,department_id,department_name,label,status,patient_id,session_id,case_id,updated_at
+                           ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            d["bed_id"], inst_val, d["department_id"], d["department_name"],
+                            d["label"], d["status"], d.get("patient_id"), d.get("session_id"),
+                            d.get("case_id"), d.get("updated_at") or now,
+                        ),
+                    )
+                    migrated_beds += 1
+                else:
+                    db.execute(
+                        """INSERT INTO hospital_legacy_unassigned_quarantine(source_table, original_id, payload_json, migrated_at)
+                           VALUES('hospital_beds', ?, ?, ?)""",
+                        (str(d["bed_id"]), json.dumps(d, sort_keys=True), now),
+                    )
+                    quarantined_beds += 1
+            db.execute("DROP TABLE _legacy_hospital_beds_wp06")
+            db.commit()
+        finally:
+            if fk_was_on:
+                db.execute("PRAGMA foreign_keys=ON")
+
+    # 2. Migrate legacy hospital_patients -> composite PK (institution_id, patient_id) NOT NULL + UNIQUE(institution_id, mrn)
+    if _table_exists(db, "hospital_patients") and not _has_strict_tenant_pk(db, "hospital_patients"):
+        cols = _table_columns(db, "hospital_patients")
+        has_inst_col = "institution_id" in cols
+        rows = db.execute("SELECT * FROM hospital_patients").fetchall()
+        col_names = [d[0] for d in db.execute("SELECT * FROM hospital_patients LIMIT 0").description]
+
+        try:
+            db.commit()
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("ALTER TABLE hospital_patients RENAME TO _legacy_hospital_patients_wp06")
+            db.execute(
+                """CREATE TABLE hospital_patients (
+                     patient_id TEXT NOT NULL,
+                     institution_id TEXT NOT NULL REFERENCES institutions(institution_id) ON DELETE CASCADE,
+                     mrn TEXT NOT NULL,
+                     full_name TEXT NOT NULL,
+                     age TEXT NOT NULL,
+                     sex TEXT NOT NULL,
+                     phenotype TEXT NOT NULL DEFAULT 'black-male',
+                     allergies TEXT NOT NULL DEFAULT 'NKDA',
+                     case_id TEXT NOT NULL,
+                     chief_complaint TEXT NOT NULL,
+                     triage_priority TEXT NOT NULL DEFAULT 'P2 - Very Urgent (Orange)',
+                     current_department TEXT NOT NULL DEFAULT 'resus',
+                     assigned_bed_id TEXT,
+                     registration_status TEXT NOT NULL DEFAULT 'registered',
+                     created_at TEXT NOT NULL,
+                     updated_at TEXT NOT NULL,
+                     PRIMARY KEY (institution_id, patient_id),
+                     UNIQUE (institution_id, mrn)
+                   )"""
+            )
+            for raw in rows:
+                d = {col_names[i]: raw[i] for i in range(len(col_names))}
+                inst_val = (d.get("institution_id") or "").strip() if has_inst_col else ""
+                if inst_val and (not valid_insts or inst_val in valid_insts):
+                    db.execute(
+                        """INSERT OR IGNORE INTO hospital_patients(
+                             patient_id,institution_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
+                             chief_complaint,triage_priority,current_department,assigned_bed_id,
+                             registration_status,created_at,updated_at
+                           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            d["patient_id"], inst_val, d["mrn"], d["full_name"], str(d["age"]),
+                            d["sex"], d.get("phenotype", "black-male"), d.get("allergies", "NKDA"),
+                            d["case_id"], d["chief_complaint"], d.get("triage_priority", "P2 - Very Urgent (Orange)"),
+                            d.get("current_department", "resus"), d.get("assigned_bed_id"),
+                            d.get("registration_status", "registered"), d.get("created_at") or now,
+                            d.get("updated_at") or now,
+                        ),
+                    )
+                    migrated_patients += 1
+                else:
+                    db.execute(
+                        """INSERT INTO hospital_legacy_unassigned_quarantine(source_table, original_id, payload_json, migrated_at)
+                           VALUES('hospital_patients', ?, ?, ?)""",
+                        (str(d["patient_id"]), json.dumps(d, sort_keys=True), now),
+                    )
+                    quarantined_patients += 1
+            db.execute("DROP TABLE _legacy_hospital_patients_wp06")
+            db.commit()
+        finally:
+            if fk_was_on:
+                db.execute("PRAGMA foreign_keys=ON")
+
+    # 3. Ensure institution_id exists and is backfilled across all session-linked workflow tables
+    for tbl in (
+        "triage_records",
+        "clinical_notes",
+        "prescriptions",
+        "clinical_handovers",
+        "investigation_orders",
+        "osce_evaluations",
+    ):
+        if not _table_exists(db, tbl):
+            continue
+        cols = _table_columns(db, tbl)
+        if "institution_id" not in cols:
+            db.execute(f"ALTER TABLE {tbl} ADD COLUMN institution_id TEXT REFERENCES institutions(institution_id)")
+        if _table_exists(db, "sessions") and "session_id" in cols:
+            db.execute(
+                f"""UPDATE {tbl}
+                    SET institution_id = (
+                        SELECT s.institution_id FROM sessions s WHERE s.id = {tbl}.session_id
+                    )
+                    WHERE institution_id IS NULL"""
+            )
+
+    db.execute("CREATE INDEX IF NOT EXISTS idx_hospital_beds_inst_dept ON hospital_beds(institution_id, department_id, status)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_hospital_patients_inst_case ON hospital_patients(institution_id, case_id)")
+    if _table_exists(db, "triage_records"):
+        db.execute("CREATE INDEX IF NOT EXISTS idx_triage_records_inst ON triage_records(institution_id, session_id)")
+    if _table_exists(db, "clinical_notes"):
+        db.execute("CREATE INDEX IF NOT EXISTS idx_clinical_notes_inst ON clinical_notes(institution_id, session_id)")
+
+    seeded_institutions = 0
+    if valid_insts:
+        for inst_id in sorted(valid_insts):
+            res = seed_institution_hospital_records(db, inst_id, cases_dict=cases_dict)
+            if res["beds_seeded"] or res["patients_seeded"]:
+                seeded_institutions += 1
+
+    return {
+        "migrated_beds": migrated_beds,
+        "migrated_patients": migrated_patients,
+        "quarantined_beds": quarantined_beds,
+        "quarantined_patients": quarantined_patients,
+        "seeded_institutions": seeded_institutions,
+    }
+
+
+def rollback_hospital_tenant_isolation(db: sqlite3.Connection) -> dict[str, Any]:
+    """Rollback procedure restoring legacy nullable-tenant tables and archived quarantine rows."""
+    restored_beds = 0
+    restored_patients = 0
+    fk_was_on = int(db.execute("PRAGMA foreign_keys").fetchone()[0])
+
+    try:
+        db.commit()
+        db.execute("PRAGMA foreign_keys=OFF")
+
+        if _table_exists(db, "hospital_beds") and _has_strict_tenant_pk(db, "hospital_beds"):
+            existing = db.execute("SELECT * FROM hospital_beds").fetchall()
+            col_names = [d[0] for d in db.execute("SELECT * FROM hospital_beds LIMIT 0").description]
+            db.execute("ALTER TABLE hospital_beds RENAME TO _strict_hospital_beds_wp06")
+            db.execute(
+                """CREATE TABLE hospital_beds (
+                     bed_id TEXT PRIMARY KEY,
+                     department_id TEXT NOT NULL,
+                     department_name TEXT NOT NULL,
+                     label TEXT NOT NULL,
+                     status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','cleaning','reserved')),
+                     patient_id TEXT,
+                     session_id INTEGER,
+                     case_id TEXT,
+                     updated_at TEXT NOT NULL,
+                     institution_id TEXT
+                   )"""
+            )
+            for raw in existing:
+                d = {col_names[i]: raw[i] for i in range(len(col_names))}
+                db.execute(
+                    """INSERT OR IGNORE INTO hospital_beds(
+                         bed_id,department_id,department_name,label,status,patient_id,session_id,case_id,updated_at,institution_id
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        d["bed_id"], d["department_id"], d["department_name"], d["label"],
+                        d["status"], d.get("patient_id"), d.get("session_id"), d.get("case_id"),
+                        d["updated_at"], d.get("institution_id"),
+                    ),
+                )
+            if _table_exists(db, "hospital_legacy_unassigned_quarantine"):
+                q_rows = db.execute(
+                    "SELECT payload_json FROM hospital_legacy_unassigned_quarantine WHERE source_table='hospital_beds'"
+                ).fetchall()
+                for q in q_rows:
+                    d = json.loads(q[0])
+                    cur = db.execute(
+                        """INSERT OR REPLACE INTO hospital_beds(
+                             bed_id,department_id,department_name,label,status,patient_id,session_id,case_id,updated_at,institution_id
+                           ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            d["bed_id"], d["department_id"], d["department_name"], d["label"],
+                            d["status"], d.get("patient_id"), d.get("session_id"), d.get("case_id"),
+                            d.get("updated_at") or utc_now(), d.get("institution_id"),
+                        ),
+                    )
+                    restored_beds += cur.rowcount
+            db.execute("DROP TABLE _strict_hospital_beds_wp06")
+
+        if _table_exists(db, "hospital_patients") and _has_strict_tenant_pk(db, "hospital_patients"):
+            existing = db.execute("SELECT * FROM hospital_patients").fetchall()
+            col_names = [d[0] for d in db.execute("SELECT * FROM hospital_patients LIMIT 0").description]
+            db.execute("ALTER TABLE hospital_patients RENAME TO _strict_hospital_patients_wp06")
+            db.execute(
+                """CREATE TABLE hospital_patients (
+                     patient_id TEXT PRIMARY KEY,
+                     mrn TEXT NOT NULL UNIQUE,
+                     full_name TEXT NOT NULL,
+                     age TEXT NOT NULL,
+                     sex TEXT NOT NULL,
+                     phenotype TEXT NOT NULL DEFAULT 'black-male',
+                     allergies TEXT NOT NULL DEFAULT 'NKDA',
+                     case_id TEXT NOT NULL,
+                     chief_complaint TEXT NOT NULL,
+                     triage_priority TEXT NOT NULL DEFAULT 'P2 - Very Urgent (Orange)',
+                     current_department TEXT NOT NULL DEFAULT 'resus',
+                     assigned_bed_id TEXT,
+                     registration_status TEXT NOT NULL DEFAULT 'registered',
+                     institution_id TEXT,
+                     created_at TEXT NOT NULL,
+                     updated_at TEXT NOT NULL
+                   )"""
+            )
+            for raw in existing:
+                d = {col_names[i]: raw[i] for i in range(len(col_names))}
+                db.execute(
+                    """INSERT OR IGNORE INTO hospital_patients(
+                         patient_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
+                         chief_complaint,triage_priority,current_department,assigned_bed_id,
+                         registration_status,institution_id,created_at,updated_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        d["patient_id"], d["mrn"], d["full_name"], str(d["age"]), d["sex"],
+                        d.get("phenotype", "black-male"), d.get("allergies", "NKDA"), d["case_id"],
+                        d["chief_complaint"], d.get("triage_priority", "P2 - Very Urgent (Orange)"),
+                        d.get("current_department", "resus"), d.get("assigned_bed_id"),
+                        d.get("registration_status", "registered"), d.get("institution_id"),
+                        d["created_at"], d["updated_at"],
+                    ),
+                )
+            if _table_exists(db, "hospital_legacy_unassigned_quarantine"):
+                q_rows = db.execute(
+                    "SELECT payload_json FROM hospital_legacy_unassigned_quarantine WHERE source_table='hospital_patients'"
+                ).fetchall()
+                for q in q_rows:
+                    d = json.loads(q[0])
+                    cur = db.execute(
+                        """INSERT OR REPLACE INTO hospital_patients(
+                             patient_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
+                             chief_complaint,triage_priority,current_department,assigned_bed_id,
+                             registration_status,institution_id,created_at,updated_at
+                           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            d["patient_id"], d["mrn"], d["full_name"], str(d["age"]), d["sex"],
+                            d.get("phenotype", "black-male"), d.get("allergies", "NKDA"), d["case_id"],
+                            d["chief_complaint"], d.get("triage_priority", "P2 - Very Urgent (Orange)"),
+                            d.get("current_department", "resus"), d.get("assigned_bed_id"),
+                            d.get("registration_status", "registered"), d.get("institution_id"),
+                            d.get("created_at") or utc_now(), d.get("updated_at") or utc_now(),
+                        ),
+                    )
+                    restored_patients += cur.rowcount
+            db.execute("DROP TABLE _strict_hospital_patients_wp06")
+        db.commit()
+    finally:
+        if fk_was_on:
+            db.execute("PRAGMA foreign_keys=ON")
+
+    _HOSPITAL_SCHEMA_INITIALIZED.clear()
+    return {"restored_beds": restored_beds, "restored_patients": restored_patients}
 
 
 def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str, Any]]) -> None:
-    """Create and seed hospital workflow tables idempotently."""
-    global _HOSPITAL_SCHEMA_INITIALIZED
+    """Create and migrate tenant-isolated hospital workflow tables idempotently (WP-06)."""
+    global _HOSPITAL_SCHEMA_INITIALIZED, _DEFAULT_CASES_CACHE
+    if cases_dict:
+        _DEFAULT_CASES_CACHE = dict(cases_dict)
     db_file = ""
     try:
         db_file = str(db.execute("PRAGMA database_list").fetchone()[2] or "")
     except Exception:
         db_file = ""
-    has_patients = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hospital_patients'").fetchone()
-    has_osce = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='osce_stations'").fetchone()
+    has_patients = _table_exists(db, "hospital_patients")
+    has_beds = _table_exists(db, "hospital_beds")
+    has_osce = _table_exists(db, "osce_stations")
+    has_strict_tables = (
+        has_patients
+        and has_beds
+        and _has_strict_tenant_pk(db, "hospital_patients")
+        and _has_strict_tenant_pk(db, "hospital_beds")
+    )
     has_ev_inst = (
         has_osce
-        and "institution_id" in {row["name"] for row in db.execute("PRAGMA table_info(osce_evaluations)")}
+        and "institution_id" in _table_columns(db, "osce_evaluations")
+        and "institution_id" in _table_columns(db, "triage_records")
+        and "institution_id" in _table_columns(db, "clinical_notes")
     )
-    if has_patients and has_osce and has_ev_inst and db_file and db_file in _HOSPITAL_SCHEMA_INITIALIZED:
+    if has_strict_tables and has_ev_inst and db_file and db_file in _HOSPITAL_SCHEMA_INITIALIZED:
         return
+
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS hospital_demo_fixtures (
+      fixture_type TEXT NOT NULL,
+      fixture_key TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (fixture_type, fixture_key)
+    );
+    CREATE TABLE IF NOT EXISTS hospital_legacy_unassigned_quarantine (
+      quarantine_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_table TEXT NOT NULL,
+      original_id TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      migrated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS hospital_patients (
-      patient_id TEXT PRIMARY KEY,
-      mrn TEXT NOT NULL UNIQUE,
+      patient_id TEXT NOT NULL,
+      institution_id TEXT NOT NULL REFERENCES institutions(institution_id) ON DELETE CASCADE,
+      mrn TEXT NOT NULL,
       full_name TEXT NOT NULL,
       age TEXT NOT NULL,
       sex TEXT NOT NULL,
@@ -808,12 +1328,14 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
       current_department TEXT NOT NULL DEFAULT 'resus',
       assigned_bed_id TEXT,
       registration_status TEXT NOT NULL DEFAULT 'registered',
-      institution_id TEXT,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (institution_id, patient_id),
+      UNIQUE (institution_id, mrn)
     );
     CREATE TABLE IF NOT EXISTS hospital_beds (
-      bed_id TEXT PRIMARY KEY,
+      bed_id TEXT NOT NULL,
+      institution_id TEXT NOT NULL REFERENCES institutions(institution_id) ON DELETE CASCADE,
       department_id TEXT NOT NULL,
       department_name TEXT NOT NULL,
       label TEXT NOT NULL,
@@ -821,11 +1343,13 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
       patient_id TEXT,
       session_id INTEGER,
       case_id TEXT,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (institution_id, bed_id)
     );
     CREATE TABLE IF NOT EXISTS triage_records (
       triage_id TEXT PRIMARY KEY,
       session_id INTEGER NOT NULL,
+      institution_id TEXT REFERENCES institutions(institution_id),
       case_id TEXT NOT NULL,
       priority_level TEXT NOT NULL,
       news2_score INTEGER NOT NULL,
@@ -837,6 +1361,7 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     CREATE TABLE IF NOT EXISTS prescriptions (
       prescription_id TEXT PRIMARY KEY,
       session_id INTEGER NOT NULL,
+      institution_id TEXT REFERENCES institutions(institution_id),
       case_id TEXT NOT NULL,
       med_id TEXT NOT NULL,
       medication_name TEXT NOT NULL,
@@ -855,6 +1380,7 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     CREATE TABLE IF NOT EXISTS clinical_handovers (
       handover_id TEXT PRIMARY KEY,
       session_id INTEGER NOT NULL,
+      institution_id TEXT REFERENCES institutions(institution_id),
       case_id TEXT NOT NULL,
       from_department TEXT NOT NULL,
       to_department TEXT NOT NULL,
@@ -871,7 +1397,7 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     CREATE TABLE IF NOT EXISTS hospital_communications (
       message_id TEXT PRIMARY KEY,
       session_id INTEGER,
-      institution_id TEXT,
+      institution_id TEXT REFERENCES institutions(institution_id),
       sender_name TEXT NOT NULL,
       sender_role TEXT NOT NULL,
       channel TEXT NOT NULL DEFAULT 'emergency_team',
@@ -882,6 +1408,7 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     CREATE TABLE IF NOT EXISTS clinical_notes (
       note_id TEXT PRIMARY KEY,
       session_id INTEGER NOT NULL,
+      institution_id TEXT REFERENCES institutions(institution_id),
       case_id TEXT NOT NULL,
       note_type TEXT NOT NULL DEFAULT 'doctor_soap_note' CHECK(note_type IN ('triage_note','nursing_assessment','doctor_soap_note','senior_review_note','procedure_note','discharge_summary')),
       subjective TEXT NOT NULL DEFAULT '',
@@ -896,6 +1423,7 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     CREATE TABLE IF NOT EXISTS investigation_orders (
       order_id TEXT PRIMARY KEY,
       session_id INTEGER NOT NULL,
+      institution_id TEXT REFERENCES institutions(institution_id),
       case_id TEXT NOT NULL,
       test_id TEXT NOT NULL,
       test_name TEXT NOT NULL,
@@ -949,11 +1477,11 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     );
     CREATE INDEX IF NOT EXISTS idx_osce_evaluations_session ON osce_evaluations(session_id, created_at);
     """)
-    rx_cols = {row["name"] for row in db.execute("PRAGMA table_info(prescriptions)")}
+    rx_cols = _table_columns(db, "prescriptions")
     if "administered_by" not in rx_cols:
         db.execute("ALTER TABLE prescriptions ADD COLUMN administered_by TEXT")
 
-    eval_cols = {row["name"] for row in db.execute("PRAGMA table_info(osce_evaluations)")}
+    eval_cols = _table_columns(db, "osce_evaluations")
     if "faculty_reviewer_name" not in eval_cols:
         db.execute("ALTER TABLE osce_evaluations ADD COLUMN faculty_reviewer_name TEXT")
     if "faculty_notes" not in eval_cols:
@@ -967,61 +1495,18 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
     if "owner_user_id" not in eval_cols:
         db.execute("ALTER TABLE osce_evaluations ADD COLUMN owner_user_id TEXT")
 
-    for tbl in ("hospital_beds", "prescriptions", "clinical_handovers", "investigation_orders"):
-        cols = {row["name"] for row in db.execute(f"PRAGMA table_info({tbl})")}
-        if "institution_id" not in cols:
-            db.execute(f"ALTER TABLE {tbl} ADD COLUMN institution_id TEXT")
+    # Apply reversible WP-06 strict tenant isolation migration if legacy schema detected
+    migrate_hospital_tenant_isolation(db, cases_dict=cases_dict)
 
     db.execute("CREATE INDEX IF NOT EXISTS idx_osce_evaluations_inst ON osce_evaluations(institution_id, created_at)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_prescriptions_inst ON prescriptions(institution_id, created_at)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_handovers_inst ON clinical_handovers(institution_id, created_at)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_inv_orders_inst ON investigation_orders(institution_id, created_at)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_hosp_comms_inst ON hospital_communications(institution_id, created_at)")
 
     now = utc_now()
-    # Seed default hospital beds
-    for bed_id, dept_id, dept_name, label, default_case_id in DEFAULT_BEDS:
-        status = "occupied" if default_case_id else "available"
-        patient_id = f"pt-{default_case_id}" if default_case_id else None
-        db.execute(
-            """INSERT OR IGNORE INTO hospital_beds(bed_id,department_id,department_name,label,status,patient_id,case_id,updated_at)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (bed_id, dept_id, dept_name, label, status, patient_id, default_case_id, now),
-        )
-
-    # Seed default registered patients for starter cases
-    for cid, case in cases_dict.items():
-        prof = DEFAULT_PATIENT_PROFILES.get(cid, {})
-        patient_id = f"pt-{cid}"
-        mrn = prof.get("mrn", f"MRN-2026-{abs(hash(cid)) % 9000 + 1000}")
-        full_name = prof.get("full_name", case.get("patient_name", f"Patient ({case['title']})"))
-        allergies = prof.get("allergies", "NKDA")
-        priority = prof.get("triage_priority", "P2 - Very Urgent (Orange)")
-        dept = prof.get("department", "resus")
-        bed_id = prof.get("bed_id")
-        db.execute(
-            """INSERT OR IGNORE INTO hospital_patients(
-                 patient_id,mrn,full_name,age,sex,phenotype,allergies,case_id,
-                 chief_complaint,triage_priority,current_department,assigned_bed_id,
-                 registration_status,created_at,updated_at
-               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                patient_id,
-                mrn,
-                full_name,
-                str(case.get("age", 40)),
-                str(case.get("sex", "adult")),
-                str(case.get("phenotype", "black-male")),
-                allergies,
-                cid,
-                str(case.get("opening", case.get("title", ""))),
-                priority,
-                dept,
-                bed_id,
-                "triaged" if bed_id else "awaiting_triage",
-                now,
-                now,
-            ),
-        )
+    # Persist read-only demonstration fixtures in hospital_demo_fixtures (NEVER NULL-tenant operational rows!)
+    _sync_demo_fixtures(db, cases_dict, now)
 
     # Seed default OSCE examination stations
     for st in DEFAULT_OSCE_STATIONS:
@@ -1049,38 +1534,57 @@ def init_hospital_schema(db: sqlite3.Connection, cases_dict: dict[str, dict[str,
         _HOSPITAL_SCHEMA_INITIALIZED.add(db_file)
 
 
-def get_hospital_overview(db: sqlite3.Connection, institution_id: str | None = None, is_production: bool = False) -> dict[str, Any]:
-    """Compute live hospital census, department occupancy, pending orders, critical alerts, and active sessions."""
-    strict_inst = institution_id
+def get_hospital_overview(
+    db: sqlite3.Connection,
+    institution_id: str | None = None,
+    is_production: bool = False,
+    *,
+    allow_all_tenants: bool = False,
+) -> dict[str, Any]:
+    """Compute strictly tenant-isolated live hospital census, occupancy, orders, alerts, and sessions."""
+    strict_inst = (institution_id or "").strip() or None
     if strict_inst:
+        ensure_institution_hospital_seeded(db, strict_inst)
         beds = [dict(r) for r in db.execute(
-            "SELECT * FROM hospital_beds WHERE institution_id=? OR institution_id IS NULL ORDER BY bed_id",
+            "SELECT * FROM hospital_beds WHERE institution_id=? ORDER BY bed_id",
             (strict_inst,),
         ).fetchall()]
         patients = [dict(r) for r in db.execute(
-            "SELECT * FROM hospital_patients WHERE institution_id=? OR institution_id IS NULL ORDER BY created_at DESC LIMIT 50",
+            "SELECT * FROM hospital_patients WHERE institution_id=? ORDER BY created_at DESC LIMIT 50",
             (strict_inst,),
         ).fetchall()]
-        sessions = [
-            dict(r)
-            for r in db.execute(
-                "SELECT id,learner,case_id,mode,created_at,status,events FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 50",
-                (strict_inst,),
-            ).fetchall()
-        ]
-    elif is_production:
+        sessions = (
+            [
+                dict(r)
+                for r in db.execute(
+                    "SELECT id,learner,case_id,mode,created_at,status,events FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 50",
+                    (strict_inst,),
+                ).fetchall()
+            ]
+            if _table_exists(db, "sessions")
+            else []
+        )
+    elif allow_all_tenants and not is_production:
+        beds = [dict(r) for r in db.execute(
+            "SELECT * FROM hospital_beds WHERE institution_id IS NOT NULL ORDER BY institution_id, bed_id"
+        ).fetchall()]
+        patients = [dict(r) for r in db.execute(
+            "SELECT * FROM hospital_patients WHERE institution_id IS NOT NULL ORDER BY created_at DESC LIMIT 50"
+        ).fetchall()]
+        sessions = (
+            [
+                dict(r)
+                for r in db.execute(
+                    "SELECT id,learner,case_id,mode,created_at,status,events FROM sessions WHERE institution_id IS NOT NULL ORDER BY id DESC LIMIT 50"
+                ).fetchall()
+            ]
+            if _table_exists(db, "sessions")
+            else []
+        )
+    else:
         beds = []
         patients = []
         sessions = []
-    else:
-        beds = [dict(r) for r in db.execute("SELECT * FROM hospital_beds ORDER BY bed_id").fetchall()]
-        patients = [dict(r) for r in db.execute("SELECT * FROM hospital_patients ORDER BY created_at DESC LIMIT 50").fetchall()]
-        sessions = [
-            dict(r)
-            for r in db.execute(
-                "SELECT id,learner,case_id,mode,created_at,status,events FROM sessions ORDER BY id DESC LIMIT 50"
-            ).fetchall()
-        ]
 
     occupied_beds = sum(1 for b in beds if b["status"] == "occupied")
     available_beds = sum(1 for b in beds if b["status"] == "available")
@@ -1088,25 +1592,24 @@ def get_hospital_overview(db: sqlite3.Connection, institution_id: str | None = N
     awaiting_triage = sum(1 for p in patients if p["registration_status"] == "awaiting_triage")
     ed_active = sum(1 for b in beds if b["department_id"] == "resus" and b["status"] == "occupied")
 
-    # Extract real investigation and critical result metrics from sessions and prescriptions
+    # Derive dynamic clinical alerts strictly from THIS tenant's patients & sessions (no cross-tenant leakage)
     total_investigations = 0
     critical_results = []
-    alerts = [
-        {
-            "id": "alert-resus-01",
-            "severity": "critical",
-            "department": "Emergency Resus",
-            "title": "High Acuity Sepsis / Pneumonia Alert (Bay 01)",
-            "detail": "John Smith (48M) — NEWS2 Score 11 (SpO₂ 88% room air, RR 32/min, BP 92/58 mmHg). Immediate ABCDE stabilization required.",
-        },
-        {
-            "id": "alert-obs-05",
-            "severity": "high",
-            "department": "Maternity & Obstetrics",
-            "title": "Severe Pre-Eclampsia Protocol Active (Bed 05)",
-            "detail": "Grace Mwangi (29F, 32w gestation) — BP 168/112 mmHg with visual disturbance. Senior obstetric review & MgSO4 protocol indicated.",
-        },
-    ]
+    alerts: list[dict[str, Any]] = []
+    for p in patients:
+        prio = str(p.get("triage_priority") or "")
+        if prio.startswith("P1") or "Immediate" in prio:
+            alerts.append(
+                {
+                    "id": f"alert-{p['patient_id']}",
+                    "severity": "critical",
+                    "department": p.get("current_department", "resus"),
+                    "title": f"High Acuity Alert — {p['full_name']} ({p.get('assigned_bed_id') or p.get('current_department', 'ED')})",
+                    "detail": f"{p['chief_complaint']} | Priority: {prio}",
+                }
+            )
+            if len(alerts) >= 6:
+                break
 
     for s in sessions[:20]:
         try:
@@ -1134,16 +1637,16 @@ def get_hospital_overview(db: sqlite3.Connection, institution_id: str | None = N
         ).fetchone()["n"]
         total_rx = db.execute("SELECT COUNT(*) AS n FROM prescriptions WHERE institution_id=?", (strict_inst,)).fetchone()["n"]
         total_handovers = db.execute("SELECT COUNT(*) AS n FROM clinical_handovers WHERE institution_id=?", (strict_inst,)).fetchone()["n"]
-    elif is_production:
+    elif allow_all_tenants and not is_production:
+        blocked_rx = db.execute(
+            "SELECT COUNT(*) AS n FROM prescriptions WHERE status='blocked_contraindicated' AND institution_id IS NOT NULL"
+        ).fetchone()["n"]
+        total_rx = db.execute("SELECT COUNT(*) AS n FROM prescriptions WHERE institution_id IS NOT NULL").fetchone()["n"]
+        total_handovers = db.execute("SELECT COUNT(*) AS n FROM clinical_handovers WHERE institution_id IS NOT NULL").fetchone()["n"]
+    else:
         blocked_rx = 0
         total_rx = 0
         total_handovers = 0
-    else:
-        blocked_rx = db.execute(
-            "SELECT COUNT(*) AS n FROM prescriptions WHERE status='blocked_contraindicated'"
-        ).fetchone()["n"]
-        total_rx = db.execute("SELECT COUNT(*) AS n FROM prescriptions").fetchone()["n"]
-        total_handovers = db.execute("SELECT COUNT(*) AS n FROM clinical_handovers").fetchone()["n"]
 
     # Department breakdown
     dept_summary = {}
@@ -1341,10 +1844,17 @@ def administer_prescription(
 ) -> dict[str, Any]:
     """Execute eMAR medication administration for a pharmacist-verified prescription, blocking unsafe/duplicate transitions."""
     sid = int(session_row["id"])
-    rx = db.execute(
-        "SELECT * FROM prescriptions WHERE prescription_id=? AND session_id=?",
-        (prescription_id, sid),
-    ).fetchone()
+    sess_inst = (session_row["institution_id"] if "institution_id" in session_row.keys() else None) or None
+    if sess_inst:
+        rx = db.execute(
+            "SELECT * FROM prescriptions WHERE prescription_id=? AND session_id=? AND institution_id=?",
+            (prescription_id, sid, sess_inst),
+        ).fetchone()
+    else:
+        rx = db.execute(
+            "SELECT * FROM prescriptions WHERE prescription_id=? AND session_id=?",
+            (prescription_id, sid),
+        ).fetchone()
     if not rx:
         raise LookupError("Prescription not found for this clinical session.")
 
@@ -1397,10 +1907,16 @@ def administer_prescription(
         },
         actor_user_id=actor_uid,
     )
-    db.execute(
-        "UPDATE prescriptions SET status='administered', administered_at=?, administered_by=? WHERE prescription_id=?",
-        (now, administered_by, prescription_id),
-    )
+    if sess_inst:
+        db.execute(
+            "UPDATE prescriptions SET status='administered', administered_at=?, administered_by=? WHERE prescription_id=? AND session_id=? AND institution_id=?",
+            (now, administered_by, prescription_id, sid, sess_inst),
+        )
+    else:
+        db.execute(
+            "UPDATE prescriptions SET status='administered', administered_at=?, administered_by=? WHERE prescription_id=? AND session_id=?",
+            (now, administered_by, prescription_id, sid),
+        )
 
     events = encounter_ledger.get_events(db, sid)
     st_after = simulation.replay(scn, events)
@@ -1544,18 +2060,31 @@ def acknowledge_investigation_order(
 ) -> dict[str, Any]:
     """Mark a reported laboratory or radiology order as clinically reviewed and acknowledged."""
     sid = int(session_row["id"])
-    row = db.execute(
-        "SELECT * FROM investigation_orders WHERE order_id=? AND session_id=?",
-        (order_id, sid),
-    ).fetchone()
+    sess_inst = (session_row["institution_id"] if "institution_id" in session_row.keys() else None) or None
+    if sess_inst:
+        row = db.execute(
+            "SELECT * FROM investigation_orders WHERE order_id=? AND session_id=? AND institution_id=?",
+            (order_id, sid, sess_inst),
+        ).fetchone()
+    else:
+        row = db.execute(
+            "SELECT * FROM investigation_orders WHERE order_id=? AND session_id=?",
+            (order_id, sid),
+        ).fetchone()
     if not row:
         raise LookupError("Investigation order not found for this clinical session.")
 
     now = utc_now()
-    db.execute(
-        "UPDATE investigation_orders SET status='clinically_reviewed', acknowledged_by=?, acknowledged_at=? WHERE order_id=?",
-        (acknowledged_by, now, order_id),
-    )
+    if sess_inst:
+        db.execute(
+            "UPDATE investigation_orders SET status='clinically_reviewed', acknowledged_by=?, acknowledged_at=? WHERE order_id=? AND session_id=? AND institution_id=?",
+            (acknowledged_by, now, order_id, sid, sess_inst),
+        )
+    else:
+        db.execute(
+            "UPDATE investigation_orders SET status='clinically_reviewed', acknowledged_by=?, acknowledged_at=? WHERE order_id=? AND session_id=?",
+            (acknowledged_by, now, order_id, sid),
+        )
     actor_uid = session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None
     encounter_ledger.append_event(
         db,
@@ -1594,16 +2123,18 @@ def create_clinical_note(
         raise WorkflowTransitionError("Clinical note requires content in at least one SOAP section (Subjective, Objective, Assessment, or Plan).")
 
     sid = int(session_row["id"])
+    sess_inst = (session_row["institution_id"] if "institution_id" in session_row.keys() else None) or None
     note_id = "note-" + secrets.token_hex(6)
     now = utc_now()
     db.execute(
         """INSERT INTO clinical_notes(
-             note_id,session_id,case_id,note_type,subjective,objective,assessment,plan,
+             note_id,session_id,institution_id,case_id,note_type,subjective,objective,assessment,plan,
              author_name,author_role,created_at
-           ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             note_id,
             sid,
+            sess_inst,
             case["id"],
             note_type,
             subjective.strip(),
@@ -1768,56 +2299,48 @@ def record_sbar_and_disposition(
         ),
     )
 
-    # Update hospital bed allocation if transferring/admitting
+    # Strictly tenant-scoped hospital bed allocation & patient disposition (WP-06)
     allocated_bed = None
+    if not sess_inst:
+        raise WorkflowTransitionError(
+            "Session lacks explicit institutional ownership; hospital bed allocation and disposition are blocked."
+        )
+    ensure_institution_hospital_seeded(db, sess_inst)
+
     if disposition_action in ("admit", "transfer"):
         if target_bed_id:
-            if sess_inst:
-                bed_row = db.execute("SELECT * FROM hospital_beds WHERE bed_id=? AND (institution_id=? OR institution_id IS NULL)", (target_bed_id, sess_inst)).fetchone()
-            else:
-                bed_row = db.execute("SELECT * FROM hospital_beds WHERE bed_id=?", (target_bed_id,)).fetchone()
+            bed_row = db.execute(
+                "SELECT * FROM hospital_beds WHERE institution_id=? AND bed_id=?",
+                (sess_inst, target_bed_id),
+            ).fetchone()
+            if not bed_row:
+                raise WorkflowTransitionError(
+                    f"Requested bed '{target_bed_id}' does not exist in your institution."
+                )
         else:
-            if sess_inst:
-                bed_row = db.execute(
-                    "SELECT * FROM hospital_beds WHERE department_id=? AND status='available' AND (institution_id=? OR institution_id IS NULL) ORDER BY (institution_id IS NOT NULL) DESC, bed_id LIMIT 1",
-                    (to_department, sess_inst),
-                ).fetchone()
-            else:
-                bed_row = db.execute(
-                    "SELECT * FROM hospital_beds WHERE department_id=? AND status='available' ORDER BY bed_id LIMIT 1",
-                    (to_department,),
-                ).fetchone()
+            bed_row = db.execute(
+                "SELECT * FROM hospital_beds WHERE institution_id=? AND department_id=? AND status='available' ORDER BY bed_id LIMIT 1",
+                (sess_inst, to_department),
+            ).fetchone()
         if bed_row:
             allocated_bed = bed_row["bed_id"]
             db.execute(
-                "UPDATE hospital_beds SET status='occupied', session_id=?, case_id=?, updated_at=? WHERE bed_id=?",
-                (sid, case["id"], now, allocated_bed),
+                "UPDATE hospital_beds SET status='occupied', session_id=?, case_id=?, updated_at=? WHERE institution_id=? AND bed_id=?",
+                (sid, case["id"], now, sess_inst, allocated_bed),
             )
-        if sess_inst:
-            db.execute(
-                "UPDATE hospital_patients SET current_department=?, assigned_bed_id=COALESCE(?, assigned_bed_id), registration_status='admitted', updated_at=? WHERE case_id=? AND (institution_id=? OR institution_id IS NULL)",
-                (to_department, allocated_bed, now, case["id"], sess_inst),
-            )
-        else:
-            db.execute(
-                "UPDATE hospital_patients SET current_department=?, assigned_bed_id=COALESCE(?, assigned_bed_id), registration_status='admitted', updated_at=? WHERE case_id=?",
-                (to_department, allocated_bed, now, case["id"]),
-            )
+        db.execute(
+            "UPDATE hospital_patients SET current_department=?, assigned_bed_id=COALESCE(?, assigned_bed_id), registration_status='admitted', updated_at=? WHERE institution_id=? AND case_id=?",
+            (to_department, allocated_bed, now, sess_inst, case["id"]),
+        )
     elif disposition_action == "discharge":
         db.execute(
-            "UPDATE hospital_beds SET status='available', session_id=NULL, updated_at=? WHERE session_id=?",
-            (now, sid),
+            "UPDATE hospital_beds SET status='available', session_id=NULL, updated_at=? WHERE institution_id=? AND session_id=?",
+            (now, sess_inst, sid),
         )
-        if sess_inst:
-            db.execute(
-                "UPDATE hospital_patients SET registration_status='discharged', updated_at=? WHERE case_id=? AND (institution_id=? OR institution_id IS NULL)",
-                (now, case["id"], sess_inst),
-            )
-        else:
-            db.execute(
-                "UPDATE hospital_patients SET registration_status='discharged', updated_at=? WHERE case_id=?",
-                (now, case["id"]),
-            )
+        db.execute(
+            "UPDATE hospital_patients SET registration_status='discharged', updated_at=? WHERE institution_id=? AND case_id=?",
+            (now, sess_inst, case["id"]),
+        )
 
     encounter_ledger.append_event(
         db,
@@ -1880,12 +2403,40 @@ def evaluate_session_workflow(
     done = list(st["done"].keys())
     news2 = calculate_news2(cur["vitals"], "oxygen" in done)
 
-    patient_row = db.execute("SELECT * FROM hospital_patients WHERE case_id=?", (case["id"],)).fetchone()
-    triage_rows = db.execute("SELECT * FROM triage_records WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
-    note_rows = db.execute("SELECT * FROM clinical_notes WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
-    inv_rows = db.execute("SELECT * FROM investigation_orders WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
-    rx_rows = db.execute("SELECT * FROM prescriptions WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
-    ho_rows = db.execute("SELECT * FROM clinical_handovers WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
+    sess_inst = (session_row["institution_id"] if "institution_id" in session_row.keys() else None) or None
+    if sess_inst:
+        ensure_institution_hospital_seeded(db, sess_inst)
+        patient_row = db.execute(
+            "SELECT * FROM hospital_patients WHERE institution_id=? AND case_id=?",
+            (sess_inst, case["id"]),
+        ).fetchone()
+        triage_rows = db.execute(
+            "SELECT * FROM triage_records WHERE session_id=? AND institution_id=? ORDER BY created_at",
+            (sid, sess_inst),
+        ).fetchall()
+        note_rows = db.execute(
+            "SELECT * FROM clinical_notes WHERE session_id=? AND institution_id=? ORDER BY created_at",
+            (sid, sess_inst),
+        ).fetchall()
+        inv_rows = db.execute(
+            "SELECT * FROM investigation_orders WHERE session_id=? AND institution_id=? ORDER BY created_at",
+            (sid, sess_inst),
+        ).fetchall()
+        rx_rows = db.execute(
+            "SELECT * FROM prescriptions WHERE session_id=? AND institution_id=? ORDER BY created_at",
+            (sid, sess_inst),
+        ).fetchall()
+        ho_rows = db.execute(
+            "SELECT * FROM clinical_handovers WHERE session_id=? AND institution_id=? ORDER BY created_at",
+            (sid, sess_inst),
+        ).fetchall()
+    else:
+        patient_row = None
+        triage_rows = db.execute("SELECT * FROM triage_records WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
+        note_rows = db.execute("SELECT * FROM clinical_notes WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
+        inv_rows = db.execute("SELECT * FROM investigation_orders WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
+        rx_rows = db.execute("SELECT * FROM prescriptions WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
+        ho_rows = db.execute("SELECT * FROM clinical_handovers WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
     agent_rows = db.execute("SELECT * FROM agent_interactions WHERE session_id=? ORDER BY created_at", (sid,)).fetchall()
 
     has_triage = len(triage_rows) > 0 or any(e.get("type") == "triage" for e in events)

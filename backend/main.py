@@ -2401,6 +2401,7 @@ from hospital_workflows import (
  administer_prescription,
  create_clinical_note,
  create_prescription_and_administer,
+ ensure_institution_hospital_seeded,
  evaluate_osce_session,
  evaluate_session_workflow,
  get_educator_analytics,
@@ -2433,11 +2434,13 @@ class PatientRegisterRequest(BaseModel):
  chief_complaint: str = Field(min_length=3, max_length=500)
  triage_priority: str = Field(default='P2 - Very Urgent (Orange)', max_length=80)
  department: str = Field(default='resus', max_length=40)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 class TriageSubmitRequest(BaseModel):
  priority_level: str = Field(min_length=2, max_length=80)
  chief_complaint: str = Field(min_length=3, max_length=500)
  nursing_note: str = Field(min_length=3, max_length=1500)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 class PrescriptionRequest(BaseModel):
  med_id: str | None = Field(default=None, max_length=80)
@@ -2447,6 +2450,7 @@ class PrescriptionRequest(BaseModel):
  frequency: str = Field(default='STAT', max_length=60)
  indication: str = Field(min_length=3, max_length=500)
  auto_administer: bool = Field(default=True)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 class HandoverDispositionRequest(BaseModel):
  from_department: str = Field(default='resus', max_length=60)
@@ -2458,6 +2462,7 @@ class HandoverDispositionRequest(BaseModel):
  recommendation: str = Field(min_length=3, max_length=1500)
  disposition_action: str = Field(default='transfer', pattern=r'^(admit|transfer|discharge|continue_care)$')
  target_bed_id: str | None = Field(default=None, max_length=40)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 class HospitalCommRequest(BaseModel):
  session_id: int | None = None
@@ -2466,6 +2471,50 @@ class HospitalCommRequest(BaseModel):
  channel: str = Field(default='emergency_team', max_length=60)
  priority: str = Field(default='normal', pattern=r'^(low|normal|urgent|critical)$')
  content: str = Field(min_length=2, max_length=1200)
+ institution_id: str | None = Field(default=None, max_length=160)
+
+def _resolve_hospital_tenant_scope(
+ c: sqlite3.Connection,
+ request: Request,
+ identity: dict[str, Any],
+ *,
+ body_institution_id: str | None = None,
+ require_write_tenant: bool = False,
+) -> tuple[str | None, bool]:
+ """Enforce WP-06 strict tenant scope; reject any client attempt to spoof institution_id."""
+ q_inst = (request.query_params.get('institution_id') or '').strip() or None
+ b_inst = (body_institution_id or '').strip() or None
+ requested_inst = b_inst or q_inst
+ if q_inst and b_inst and q_inst != b_inst:
+  raise HTTPException(403, 'Conflicting institution_id parameters are forbidden.')
+ is_plat = identity.get('role') == 'platform_admin'
+ if not is_plat:
+  actor_inst = (identity.get('institution_id') or '').strip() or None
+  if not actor_inst:
+   raise HTTPException(403, 'Institution assignment required.')
+  if requested_inst and requested_inst != actor_inst:
+   from identity import write_audit_event
+   write_audit_event(
+    c,
+    actor_user_id=identity.get('user_id'),
+    institution_id=actor_inst,
+    action='hospital.cross_tenant_override_denied',
+    resource_type='hospital',
+    resource_id=requested_inst,
+    outcome='denied',
+    metadata_json=json.dumps({'path': str(request.url.path), 'requested_institution_id': requested_inst}),
+   )
+   c.commit()
+   raise HTTPException(403, 'Cannot access or modify hospital records for another institution.')
+  return actor_inst, False
+ if requested_inst:
+  exists = c.execute('SELECT 1 FROM institutions WHERE institution_id=?', (requested_inst,)).fetchone()
+  if not exists:
+   raise HTTPException(404, f'Institution {requested_inst} not found.')
+  return requested_inst, False
+ if require_write_tenant:
+  raise HTTPException(400, 'Platform administrators must specify an explicit target institution_id for hospital write operations.')
+ return None, True
 
 class ClinicalNoteRequest(BaseModel):
  note_type: str = Field(default='doctor_soap_note', pattern=r'^(triage_note|nursing_assessment|doctor_soap_note|senior_review_note|procedure_note|discharge_summary)$')
@@ -2547,20 +2596,20 @@ def list_educator_agent_activity(request: Request):
 
 @app.get('/api/hospital/dashboard')
 def hospital_admin_dashboard(request: Request):
- """Hospital operations & admin census dashboard strictly isolated from Educator OSCE grading."""
+ """Hospital operations & admin census dashboard strictly isolated by institution and from Educator OSCE grading."""
  identity = require_permissions(request, 'hospital:manage_institution', 'hospital:read_institution', 'hospital:manage_all')
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, identity)
+  if target_inst:
+   ensure_institution_hospital_seeded(c, target_inst, CASES)
   c.commit()
-  iid = identity.get('institution_id')
-  is_plat = identity['role'] == 'platform_admin'
-  overview = get_hospital_overview(c, institution_id=(None if is_plat else iid), is_production=not is_plat)
-  if is_plat:
-   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions ORDER BY id DESC LIMIT 100').fetchall()]
+  overview = get_hospital_overview(c, institution_id=target_inst, is_production=not allow_all, allow_all_tenants=allow_all)
+  if allow_all:
+   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions WHERE institution_id IS NOT NULL ORDER BY id DESC LIMIT 100').fetchall()]
   else:
-   if not iid: raise HTTPException(403, 'Institution assignment required.')
-   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 100', (iid,)).fetchall()]
+   sessions = [dict(r) for r in c.execute('SELECT id,learner,case_id,mode,created_at,status,institution_id FROM sessions WHERE institution_id=? ORDER BY id DESC LIMIT 100', (target_inst,)).fetchall()]
   return {'overview': overview, 'sessions': sessions}
  finally:
   c.close()
@@ -2571,9 +2620,11 @@ def hospital_overview(request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, identity)
+  if target_inst:
+   ensure_institution_hospital_seeded(c, target_inst, CASES)
   c.commit()
-  is_plat = identity['role'] == 'platform_admin'
-  return get_hospital_overview(c, institution_id=(None if is_plat else identity.get('institution_id')), is_production=not is_plat)
+  return get_hospital_overview(c, institution_id=target_inst, is_production=not allow_all, allow_all_tenants=allow_all)
  finally:
   c.close()
 
@@ -2583,11 +2634,14 @@ def list_hospital_patients(request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, identity)
+  if target_inst:
+   ensure_institution_hospital_seeded(c, target_inst, CASES)
   c.commit()
-  if identity['role'] == 'platform_admin':
-   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients ORDER BY created_at DESC LIMIT 100').fetchall()]
+  if allow_all:
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients WHERE institution_id IS NOT NULL ORDER BY created_at DESC LIMIT 100').fetchall()]
   else:
-   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients WHERE institution_id=? OR institution_id IS NULL ORDER BY created_at DESC LIMIT 100', (identity.get('institution_id'),)).fetchall()]
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_patients WHERE institution_id=? ORDER BY created_at DESC LIMIT 100', (target_inst,)).fetchall()]
   return {'patients': rows}
  finally:
   c.close()
@@ -2598,6 +2652,9 @@ def register_hospital_patient(body: PatientRegisterRequest, request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  target_inst, _ = _resolve_hospital_tenant_scope(
+   c, request, identity, body_institution_id=body.institution_id, require_write_tenant=True
+  )
   patient_id = 'pt-' + secrets.token_hex(4)
   mrn = f"MRN-2026-{secrets.randbelow(8999) + 1000}"
   ts = now()
@@ -2611,11 +2668,11 @@ def register_hospital_patient(body: PatientRegisterRequest, request: Request):
     patient_id, mrn, body.full_name.strip(), str(body.age), body.sex.strip(),
     body.phenotype, body.allergies.strip(), body.case_id, body.chief_complaint.strip(),
     body.triage_priority, body.department, 'awaiting_triage',
-    identity.get('institution_id'), ts, ts,
+    target_inst, ts, ts,
    ),
   )
   c.commit()
-  row = dict(c.execute('SELECT * FROM hospital_patients WHERE patient_id=?', (patient_id,)).fetchone())
+  row = dict(c.execute('SELECT * FROM hospital_patients WHERE institution_id=? AND patient_id=?', (target_inst, patient_id)).fetchone())
   return {'patient': row}
  finally:
   c.close()
@@ -2626,11 +2683,14 @@ def list_hospital_beds(request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, identity)
+  if target_inst:
+   ensure_institution_hospital_seeded(c, target_inst, CASES)
   c.commit()
-  if identity['role'] == 'platform_admin':
-   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds ORDER BY bed_id').fetchall()]
+  if allow_all:
+   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds WHERE institution_id IS NOT NULL ORDER BY institution_id, bed_id').fetchall()]
   else:
-   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds WHERE institution_id=? OR institution_id IS NULL ORDER BY bed_id', (identity.get('institution_id'),)).fetchall()]
+   beds = [dict(r) for r in c.execute('SELECT * FROM hospital_beds WHERE institution_id=? ORDER BY bed_id', (target_inst,)).fetchall()]
   return {'beds': beds}
  finally:
   c.close()
@@ -2639,11 +2699,10 @@ def list_hospital_beds(request: Request):
 def specialist_investigation_queue(request: Request):
  """Lab Scientist and Radiologist role-isolated diagnostic worklist for their own institution."""
  identity = require_permissions(request, 'investigation:read_institution', roles={'lab_scientist', 'radiologist', 'senior_doctor'})
- iid = identity.get('institution_id')
- if not iid: raise HTTPException(403, 'Institution assignment required.')
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  iid, _ = _resolve_hospital_tenant_scope(c, request, identity)
   if identity['role'] == 'lab_scientist':
    rows = [dict(r) for r in c.execute("SELECT * FROM investigation_orders WHERE institution_id=? AND processed_by_agent='ai_lab_scientist' ORDER BY created_at DESC LIMIT 100", (iid,)).fetchall()]
   elif identity['role'] == 'radiologist':
@@ -2660,17 +2719,18 @@ def specialist_investigation_queue(request: Request):
 class ProcessDiagnosticRequest(BaseModel):
  interpretation: str | None = Field(default=None, max_length=1500)
  is_critical: bool | None = None
+ institution_id: str | None = Field(default=None, max_length=160)
 
 @app.post('/api/hospital/queue/investigations/{order_id}/process')
 def process_specialist_investigation(order_id: str, body: ProcessDiagnosticRequest, request: Request):
  """Process a lab specimen or report an imaging study within the specialist's institution."""
  identity = require_permissions(request, 'investigation:process', 'imaging:report', roles={'lab_scientist', 'radiologist'})
- iid = identity.get('institution_id')
  c = conn()
  try:
   init_hospital_schema(c, CASES)
-  row = c.execute('SELECT * FROM investigation_orders WHERE order_id=?', (order_id,)).fetchone()
-  if not row or row['institution_id'] != iid:
+  iid, _ = _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
+  row = c.execute('SELECT * FROM investigation_orders WHERE order_id=? AND institution_id=?', (order_id, iid)).fetchone()
+  if not row:
    raise HTTPException(404, 'Investigation order not found in your institution.')
   if identity['role'] == 'lab_scientist' and row['processed_by_agent'] != 'ai_lab_scientist':
    raise HTTPException(403, 'Laboratory scientists can only process laboratory specimens.')
@@ -2678,11 +2738,11 @@ def process_specialist_investigation(order_id: str, body: ProcessDiagnosticReque
    raise HTTPException(403, 'Radiologists can only report diagnostic imaging studies.')
   new_interp = body.interpretation.strip() if body.interpretation and body.interpretation.strip() else row['interpretation']
   new_crit = row['is_critical'] if body.is_critical is None else (1 if body.is_critical else 0)
-  c.execute("UPDATE investigation_orders SET status='reported', interpretation=?, is_critical=? WHERE order_id=?", (new_interp, new_crit, order_id))
+  c.execute("UPDATE investigation_orders SET status='reported', interpretation=?, is_critical=? WHERE order_id=? AND institution_id=?", (new_interp, new_crit, order_id, iid))
   from identity import write_audit_event
   write_audit_event(c, actor_user_id=identity['user_id'], institution_id=iid, action='investigation.specialist_processed', resource_type='investigation_order', resource_id=order_id, outcome='success')
   c.commit()
-  updated = dict(c.execute('SELECT * FROM investigation_orders WHERE order_id=?', (order_id,)).fetchone())
+  updated = dict(c.execute('SELECT * FROM investigation_orders WHERE order_id=? AND institution_id=?', (order_id, iid)).fetchone())
   updated['appropriate'] = bool(updated['appropriate'])
   updated['is_critical'] = bool(updated['is_critical'])
   return {'order': updated}
@@ -2693,11 +2753,10 @@ def process_specialist_investigation(order_id: str, body: ProcessDiagnosticReque
 def pharmacist_prescription_queue(request: Request):
  """Pharmacist role-isolated medication verification queue for their institution."""
  identity = require_permissions(request, 'prescription:read_institution', roles={'pharmacist', 'senior_doctor'})
- iid = identity.get('institution_id')
- if not iid: raise HTTPException(403, 'Institution assignment required.')
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  iid, _ = _resolve_hospital_tenant_scope(c, request, identity)
   rows = [dict(r) for r in c.execute('SELECT * FROM prescriptions WHERE institution_id=? ORDER BY created_at DESC LIMIT 100', (iid,)).fetchall()]
   for r in rows:
    try: r['safety_flags'] = json.loads(r.pop('safety_flags_json', '[]'))
@@ -2709,25 +2768,26 @@ def pharmacist_prescription_queue(request: Request):
 class PharmacistVerifyRequest(BaseModel):
  action: str = Field(pattern=r'^(verify|hold)$')
  pharmacist_note: str = Field(min_length=3, max_length=1000)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 @app.post('/api/hospital/queue/prescriptions/{prescription_id}/verify')
 def verify_prescription_queue_item(prescription_id: str, body: PharmacistVerifyRequest, request: Request):
  """Verify/dispense or hold a prescription strictly by an institutional pharmacist."""
  identity = require_permissions(request, 'prescription:verify', roles={'pharmacist'})
- iid = identity.get('institution_id')
  c = conn()
  try:
   init_hospital_schema(c, CASES)
-  row = c.execute('SELECT * FROM prescriptions WHERE prescription_id=?', (prescription_id,)).fetchone()
-  if not row or row['institution_id'] != iid:
+  iid, _ = _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
+  row = c.execute('SELECT * FROM prescriptions WHERE prescription_id=? AND institution_id=?', (prescription_id, iid)).fetchone()
+  if not row:
    raise HTTPException(404, 'Prescription not found in your institution.')
   new_status = 'verified_and_dispensed' if body.action == 'verify' else 'blocked_contraindicated'
   note_text = f"{identity['display_name']} (Pharmacist): {body.pharmacist_note.strip()}"
-  c.execute('UPDATE prescriptions SET status=?, pharmacist_note=? WHERE prescription_id=?', (new_status, note_text, prescription_id))
+  c.execute('UPDATE prescriptions SET status=?, pharmacist_note=? WHERE prescription_id=? AND institution_id=?', (new_status, note_text, prescription_id, iid))
   from identity import write_audit_event
   write_audit_event(c, actor_user_id=identity['user_id'], institution_id=iid, action=f'prescription.pharmacist_{body.action}', resource_type='prescription', resource_id=prescription_id, outcome='success')
   c.commit()
-  updated = dict(c.execute('SELECT * FROM prescriptions WHERE prescription_id=?', (prescription_id,)).fetchone())
+  updated = dict(c.execute('SELECT * FROM prescriptions WHERE prescription_id=? AND institution_id=?', (prescription_id, iid)).fetchone())
   return {'prescription': updated}
  finally:
   c.close()
@@ -2748,6 +2808,7 @@ def submit_triage(sid: int, body: TriageSubmitRequest, request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
@@ -2762,15 +2823,19 @@ def submit_triage(sid: int, body: TriageSubmitRequest, request: Request):
   triage_id = 'tri-' + secrets.token_hex(6)
   ts = now()
   actor_name = identity['display_name']
+  sess_inst = s['institution_id']
+  if sess_inst:
+   ensure_institution_hospital_seeded(c, sess_inst, CASES)
   c.execute(
-   """INSERT INTO triage_records(triage_id,session_id,case_id,priority_level,news2_score,chief_complaint,nursing_note,triaged_by,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?)""",
-   (triage_id, sid, s['case_id'], body.priority_level, news2['total'], body.chief_complaint.strip(), body.nursing_note.strip(), actor_name, ts),
+   """INSERT INTO triage_records(triage_id,session_id,institution_id,case_id,priority_level,news2_score,chief_complaint,nursing_note,triaged_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)""",
+   (triage_id, sid, sess_inst, s['case_id'], body.priority_level, news2['total'], body.chief_complaint.strip(), body.nursing_note.strip(), actor_name, ts),
   )
-  c.execute(
-   "UPDATE hospital_patients SET triage_priority=?, registration_status='triaged', updated_at=? WHERE case_id=? AND (institution_id=? OR institution_id IS NULL)",
-   (body.priority_level, ts, s['case_id'], identity.get('institution_id')),
-  )
+  if sess_inst:
+   c.execute(
+    "UPDATE hospital_patients SET triage_priority=?, registration_status='triaged', updated_at=? WHERE institution_id=? AND case_id=?",
+    (body.priority_level, ts, sess_inst, s['case_id']),
+   )
   save_event(c, sid, {'type': 'triage', 'triage_id': triage_id, 'priority_level': body.priority_level, 'news2': news2['total'], 'nursing_note': body.nursing_note.strip()}, actor_user_id=identity.get('user_id'), actor_role=identity.get('role'))
   c.commit()
   return {'triage_id': triage_id, 'session_id': sid, 'priority_level': body.priority_level, 'news2': news2, 'created_at': ts}
@@ -2783,6 +2848,7 @@ def create_session_prescription(sid: int, body: PrescriptionRequest, request: Re
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
@@ -2965,6 +3031,7 @@ def submit_session_handover(sid: int, body: HandoverDispositionRequest, request:
  try:
   init_agent_schema(c)
   init_hospital_schema(c, CASES)
+  _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
@@ -3012,10 +3079,11 @@ def list_hospital_communications(request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
-  if identity['role'] == 'platform_admin':
-   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications ORDER BY created_at DESC LIMIT 50').fetchall()]
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, identity)
+  if allow_all:
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications WHERE institution_id IS NOT NULL ORDER BY created_at DESC LIMIT 50').fetchall()]
   else:
-   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications WHERE institution_id=? ORDER BY created_at DESC LIMIT 50', (identity.get('institution_id'),)).fetchall()]
+   rows = [dict(r) for r in c.execute('SELECT * FROM hospital_communications WHERE institution_id=? ORDER BY created_at DESC LIMIT 50', (target_inst,)).fetchall()]
   return {'messages': rows}
  finally:
   c.close()
@@ -3026,18 +3094,25 @@ def post_hospital_communication(body: HospitalCommRequest, request: Request):
  c = conn()
  try:
   init_hospital_schema(c, CASES)
+  inst_id, _ = _resolve_hospital_tenant_scope(
+   c, request, identity, body_institution_id=body.institution_id, require_write_tenant=True
+  )
+  if body.session_id is not None:
+   s = c.execute('SELECT * FROM sessions WHERE id=?', (body.session_id,)).fetchone()
+   if not s or s['institution_id'] != inst_id:
+    raise HTTPException(403, 'Cannot post hospital communications referencing a session outside your institution.')
+   check_session_access(request, s, db=c)
   msg_id = 'comm-' + secrets.token_hex(6)
   ts = now()
   sender_name = identity['display_name']
   sender_role = identity['role']
-  inst_id = identity.get('institution_id')
   c.execute(
    """INSERT INTO hospital_communications(message_id,session_id,institution_id,sender_name,sender_role,channel,priority,content,created_at)
       VALUES(?,?,?,?,?,?,?,?,?)""",
    (msg_id, body.session_id, inst_id, sender_name, sender_role, body.channel, body.priority, body.content.strip(), ts),
   )
   c.commit()
-  return {'message_id': msg_id, 'sender_name': sender_name, 'sender_role': sender_role, 'channel': body.channel, 'priority': body.priority, 'content': body.content.strip(), 'created_at': ts}
+  return {'message_id': msg_id, 'institution_id': inst_id, 'sender_name': sender_name, 'sender_role': sender_role, 'channel': body.channel, 'priority': body.priority, 'content': body.content.strip(), 'created_at': ts}
  finally:
   c.close()
 
@@ -3204,17 +3279,22 @@ class PatientTransferRequest(BaseModel):
  handover_id: str | None = Field(default=None, max_length=40)
  sbar: dict[str, str] | None = None
  receiving_role: str = Field(default='receiving_team', max_length=80)
+ institution_id: str | None = Field(default=None, max_length=160)
 
 
 @app.get('/api/hospital/departments')
 def list_hospital_departments_endpoint(request: Request):
- """Return the connected 23-department virtual teaching hospital catalogue and transport routes."""
+ """Return the connected 23-department virtual teaching hospital catalogue with strictly tenant-scoped bed occupancy."""
  actor = require_identity(request)
  c = conn()
  try:
   import department_transfers
   init_hospital_schema(c, CASES)
-  depts = department_transfers.list_hospital_departments(c, institution_id=actor.get('institution_id'))
+  target_inst, allow_all = _resolve_hospital_tenant_scope(c, request, actor)
+  if target_inst:
+   ensure_institution_hospital_seeded(c, target_inst, CASES)
+  c.commit()
+  depts = department_transfers.list_hospital_departments(c, institution_id=target_inst, allow_all_tenants=allow_all)
   return {'departments': depts, 'total': len(depts)}
  finally:
   c.close()
@@ -3246,6 +3326,7 @@ def create_session_transfer_endpoint(sid: int, body: PatientTransferRequest, req
  try:
   init_agent_schema(c)
   init_hospital_schema(c, CASES)
+  _resolve_hospital_tenant_scope(c, request, identity, body_institution_id=body.institution_id)
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s:
    raise HTTPException(404, 'Session not found.')
