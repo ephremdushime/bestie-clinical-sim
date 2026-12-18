@@ -815,12 +815,32 @@ async def llm_patient(case,msg,history,sim_state=None):
    r=await client.post(url,headers={'Authorization':f'Bearer {LLM_KEY}'},json={'model':LLM_MODEL,'messages':[{'role':'system','content':sys},*(history or [])[-6:],{'role':'user','content':msg}],'temperature':0.2,'max_tokens':150}); r.raise_for_status(); return r.json()['choices'][0]['message']['content'][:1000]
  except Exception: return None
 def session_expired(c, s):
- if s['mode']!='exam' or not s['exam_id']: return False
- ex=c.execute('SELECT duration FROM exams WHERE id=?',(s['exam_id'],)).fetchone()
- if not ex: return False
- try: elapsed=(datetime.now(timezone.utc)-datetime.fromisoformat(s['created_at'])).total_seconds()/60
- except Exception: return False
- return elapsed >= int(ex['duration'])
+ import exam_integrity
+ return bool(exam_integrity.compute_exam_timer(c, s)['expired'])
+
+def _enforce_exam_state(
+ c,
+ s,
+ *,
+ actor: dict | None,
+ stage: str = 'clinical_action',
+ action_name: str = 'rest_action',
+ channel: str = 'rest',
+):
+ """Centralized WP-03 examination integrity enforcement with automatic rejection auditing."""
+ import exam_integrity
+ verdict = exam_integrity.validate_examination_state(
+  c,
+  session_row=s,
+  actor=actor,
+  stage=stage,
+  channel=channel,
+  action_name=action_name,
+ )
+ if not verdict.allowed:
+  c.commit()
+  raise HTTPException(verdict.status_code, verdict.reason)
+ return verdict
 
 @app.post('/api/sessions/{sid}/chat')
 async def chat(sid:int,body:Message,request:Request):
@@ -828,8 +848,8 @@ async def chat(sid:int,body:Message,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name='chat')
+ except HTTPException: c.close(); raise
  case=case_for_session(c,s)
  import encounter_ledger
  import patient_engine
@@ -924,8 +944,8 @@ def investigate(sid:int,body:Investigation,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name='order_investigation')
+ except HTTPException: c.close(); raise
  case=case_for_session(c,s)
  ordered_by=identity['display_name']
  from hospital_workflows import create_investigation_order, init_hospital_schema
@@ -968,8 +988,8 @@ def examine_patient(sid:int,body:ExamineRequest,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name=f'examine:{body.action}')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
@@ -990,8 +1010,8 @@ def intervene_patient(sid:int,body:InterveneRequest,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name=f'intervene:{body.action}')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
@@ -1021,8 +1041,8 @@ def acquire_session_ecg(sid:int,body:DeviceEcgRequest,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name='device:ecg')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
@@ -1053,8 +1073,8 @@ def analyze_session_abg(sid:int,body:DeviceAbgRequest,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name='device:abg')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
@@ -1087,8 +1107,8 @@ def execute_session_defibrillator(sid:int,body:DeviceDefibrillatorRequest,reques
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session is no longer active.')
- if session_expired(c,s): c.close(); raise HTTPException(409,'Examination time has expired. Submit your current work.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='clinical_action',action_name=f'device:defib:{body.action}')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
@@ -1221,7 +1241,8 @@ def finish(sid:int,body:Finish,request:Request):
  c=conn(); s=c.execute('SELECT * FROM sessions WHERE id=?',(sid,)).fetchone()
  if not s: c.close(); raise HTTPException(404,'Session not found.')
  check_session_access(request,s,clinical_write=True)
- if s['status']!='active': c.close(); raise HTTPException(409,'Session already submitted.')
+ try: _enforce_exam_state(c,s,actor=identity,stage='submission',action_name='finish_submission')
+ except HTTPException: c.close(); raise
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid); pinned_case=case_for_session(c,s); pinned_rubric=rubric_for_session(c,s); report=make_report(pinned_case,events,body);
  scns=simulation.load_scenarios()
@@ -1969,6 +1990,17 @@ def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
    raise HTTPException(401,'The account session is no longer active.')
   decision=_authorize_room_for_user(body.room,user,c,auth_session_hash=auth_hash)
   if not decision.allowed:
+   if decision.session_row is not None and decision.session_row.get('mode') == 'exam':
+    import exam_integrity
+    exam_integrity.validate_examination_state(
+     c,
+     session_row=decision.session_row,
+     actor=user,
+     stage='reconnect',
+     channel='websocket',
+     action_name='ws_ticket',
+    )
+    c.commit()
    raise HTTPException(decision.status_code, decision.reason)
   resolved_encounter_role = None
   if body.room.startswith("session-"):
@@ -2484,8 +2516,7 @@ async def consult_agent(sid: int, body: AgentConsultRequest, request: Request):
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
-  if session_expired(c, s): raise HTTPException(409, 'Examination time has expired. Submit your current work.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='agent_consult')
   case = case_for_session(c, s)
   llm_cfg = (LLM_BASE, LLM_KEY, LLM_MODEL) if llm_configured() else None
   try:
@@ -2747,6 +2778,7 @@ def submit_triage(sid: int, body: TriageSubmitRequest, request: Request):
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='triage')
   case = case_for_session(c, s)
   import encounter_ledger
   events = encounter_ledger.get_events(c, sid)
@@ -2781,8 +2813,7 @@ def create_session_prescription(sid: int, body: PrescriptionRequest, request: Re
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
-  if session_expired(c, s): raise HTTPException(409, 'Examination time has expired. Submit your current work.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='create_prescription')
   case = case_for_session(c, s)
   prescriber = identity['display_name']
   resolved_med_id = body.med_id or body.medication_id
@@ -2835,7 +2866,7 @@ def administer_session_prescription(sid: int, prescription_id: str, request: Req
   own_sim_student = (identity['user_id'] == s['owner_user_id'] and identity['role'] in ('medical_student', 'nursing_student', 'learner'))
   if not has_permission(identity, 'medication:administer') and not own_sim_student:
    raise HTTPException(403, 'Your clinical role is not authorized to administer bedside eMAR medications.')
-  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='administer_prescription')
   case = case_for_session(c, s)
   administered_by = identity['display_name']
   try:
@@ -2881,6 +2912,7 @@ def acknowledge_session_investigation(sid: int, order_id: str, request: Request)
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='acknowledge_investigation')
   acknowledged_by = identity['display_name']
   try:
    res = acknowledge_investigation_order(c, session_row=s, order_id=order_id, acknowledged_by=acknowledged_by)
@@ -2900,7 +2932,7 @@ def submit_session_clinical_note(sid: int, body: ClinicalNoteRequest, request: R
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='clinical_note')
   case = case_for_session(c, s)
   author_name = identity['display_name']
   author_role = identity['role']
@@ -2955,7 +2987,7 @@ def get_session_workflow_state(sid: int, request: Request):
 
 @app.post('/api/sessions/{sid}/handover')
 def submit_session_handover(sid: int, body: HandoverDispositionRequest, request: Request):
- require_permissions(request, 'handover:participate', 'session:submit_own', 'patient:admit', 'patient:transfer', 'patient:discharge')
+ identity = require_permissions(request, 'handover:participate', 'session:submit_own', 'patient:admit', 'patient:transfer', 'patient:discharge')
  c = conn()
  try:
   init_agent_schema(c)
@@ -2963,7 +2995,7 @@ def submit_session_handover(sid: int, body: HandoverDispositionRequest, request:
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active': raise HTTPException(409, 'Session is no longer active.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='handover')
   case = case_for_session(c, s)
   try:
    res = record_sbar_and_disposition(
@@ -3245,8 +3277,7 @@ def create_session_transfer_endpoint(sid: int, body: PatientTransferRequest, req
   if not s:
    raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active':
-   raise HTTPException(409, 'Session is no longer active.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='patient_transfer')
   case = case_for_session(c, s)
   import department_transfers
   try:
@@ -3311,8 +3342,7 @@ def create_session_event_corrigendum(sid: int, event_id: str, body: CorrigendumR
   if not s:
    raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
-  if s['status'] != 'active':
-   raise HTTPException(409, 'Session is no longer active.')
+  _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='event_corrigendum')
   import encounter_ledger
   from identity import write_audit_event
   try:
@@ -3395,6 +3425,7 @@ def evaluate_osce_endpoint(sid: int, request: Request, body: OsceEvaluateRequest
   is_owner_learner = (identity['user_id'] == s['owner_user_id'] and has_permission(identity, 'session:submit_own'))
   if not (is_faculty or is_owner_learner):
    raise HTTPException(403, 'Only the session owner or assigned faculty may trigger OSCE evaluation.')
+  _enforce_exam_state(c, s, actor=identity, stage='scoring', action_name='osce_evaluate')
   resolved_eval_role = identity['role'] if is_faculty else 'ai_examiner'
   try:
    return osce_engine.evaluate_encounter_evidence(c, session_id=sid, station_id=body.station_id, evaluator_role=resolved_eval_role, cases_dict=CASES)
