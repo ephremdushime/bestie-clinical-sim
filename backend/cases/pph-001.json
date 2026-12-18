@@ -79,5 +79,47 @@
     "failing to perform uterine massage and administer Oxytocin immediately",
     "delaying IV fluid/blood resuscitation and Tranexamic Acid in maternal haemorrhagic shock",
     "failing to escalate to Senior Obstetrician and Anaesthetist"
-  ]
+  ],
+  "patient_name": "Beatrice Uwase",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "WHO Roadmap to Combat Postpartum Haemorrhage (E-MOTIVE Bundle, 2023)",
+    "RCOG Green-top Guideline No. 52: Prevention and Management of Postpartum Haemorrhage"
+  ],
+  "source_provenance": [
+    {
+      "citation": "WHO Roadmap to Combat Postpartum Haemorrhage (E-MOTIVE Bundle, 2023)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "RCOG Green-top Guideline No. 52: Prevention and Management of Postpartum Haemorrhage",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize primary postpartum haemorrhage with hypovolaemic shock (Shock Index > 1.5, estimated blood loss 1,200 mL) secondary to uterine atony.",
+    "Activate obstetric emergency / massive haemorrhage response immediately with ABCDE stabilization, uterine massage, uterotonics, and tranexamic acid.",
+    "Obtain urgent FBC, group & crossmatch, coagulation screen, and blood gas without delaying resuscitation.",
+    "Deliver concise SBAR escalation for senior obstetric/theatre management."
+  ],
+  "expected_findings": [
+    "Hypotension (BP 84/52 mmHg), tachycardia (HR 128/min), tachypnoea (RR 26/min), SpO2 93% room air, CRT 4s.",
+    "Pale, diaphoretic postpartum patient 45 minutes after delivery of 4.1 kg infant.",
+    "Soft, boggy, uncontracted uterine fundus above the umbilicus with active heavy vaginal bleeding."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "anticoagulants",
+      "warfarin"
+    ],
+    "special_precautions": [
+      "Avoid anticoagulants or antiplatelet agents during active obstetric haemorrhage.",
+      "Verify uterotonic contraindications (e.g. avoid ergometrine in hypertension; verify safe oxytocin/TXA dosing)."
+    ]
+  }
 }

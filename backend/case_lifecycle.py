@@ -361,6 +361,11 @@ def author_case_draft(
         "specialty": specialty,
         "level": level,
         "lifecycle_status": "draft",
+        # WP-07: Never allow an authored or generated draft to self-declare faculty approval
+        "approval_status": "draft",
+        "clinical_author": str(case_payload.get("clinical_author") or author_name),
+        "reviewing_clinician": None,
+        "review_date": None,
         "source_mode": source_mode,
         "author": {
             "user_id": author_uid,
@@ -567,6 +572,9 @@ def clinical_review_decision(
             raise CaseLifecycleError("Case cannot be approved due to validation errors: " + "; ".join(issues))
         target_status = "approved"
         case_dict["lifecycle_status"] = "approved"
+        case_dict["approval_status"] = "faculty_approved"
+        case_dict["reviewing_clinician"] = actor.get("display_name")
+        case_dict["review_date"] = now[:10]
         case_dict["clinical_review"] = {
             "reviewer_user_id": reviewer_uid,
             "reviewer_name": actor.get("display_name"),
@@ -663,8 +671,18 @@ def publish_case(
     now = utc_now()
     new_version = next_version_fn(db, case_id)
     case_dict = json.loads(row["payload_json"])
+    import clinical_content_validator
+    dlg_issues = clinical_content_validator.check_dialogue_consistency(
+        case_dict, scenario=case_dict.get("simulation_scenario")
+    )
+    dlg_errors = [i["message"] for i in dlg_issues if i.get("severity") == "error"]
+    if dlg_errors:
+        raise CaseLifecycleError(
+            "Case failed WP-07 dialogue consistency verification before publication: " + "; ".join(dlg_errors)
+        )
     case_dict["version"] = new_version
     case_dict["lifecycle_status"] = "published"
+    case_dict["approval_status"] = "faculty_approved"
     case_dict["status"] = "educator_approved"
     case_dict["approved_by"] = actor.get("display_name")
     case_dict["approved_by_user_id"] = actor.get("user_id")

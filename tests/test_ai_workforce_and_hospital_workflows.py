@@ -701,12 +701,12 @@ def test_stage3_expanded_clinical_content_12_cases_and_7_archetypes(tmp_path, mo
 
         # 3. Verify each of the 6 new Stage 3 cases runs end-to-end with physiological simulation, investigations, and eMAR
         new_stage3_cases = [
-            ("acs-stemi-001", "ecg-12lead", "po-aspirin-300", "Jean-Paul Karemera"),
-            ("dka-001", "blood-gas", "iv-insulin-actrapid", "Diane Ingabire"),
-            ("peds-dehydration-001", "glucose", "iv-dextrose-10-peds", "Léo"),
-            ("pph-001", "group-save-crossmatch", "iv-oxytocin-pph", "Solange Mukeshimana"),
-            ("surgical-abdomen-001", "abdominal-ultrasound", "iv-ceftriaxone", "Emmanuel Bizimana"),
-            ("sepsis-urosepsis-001", "blood-culture", "iv-nacl-500", "Beatrice Nyirahabimana"),
+            ("acs-stemi-001", "ecg-12lead", "po-aspirin-300", "Kwame Mensah"),
+            ("dka-001", "blood-gas", "iv-insulin-actrapid", "Clara Jensen"),
+            ("peds-dehydration-001", "glucose", "iv-dextrose-10-peds", "Amara"),
+            ("pph-001", "group-save-crossmatch", "iv-oxytocin-pph", "Beatrice Uwase"),
+            ("surgical-abdomen-001", "abdominal-ultrasound", "iv-ceftriaxone", "Lukas Becker"),
+            ("sepsis-urosepsis-001", "blood-culture", "iv-nacl-500", "Margaret O'Connor"),
         ]
         for cid, test_id, med_id, expected_name in new_stage3_cases:
             s = client.post("/api/sessions", headers=doc_hdr, json={"learner": "Dr Student", "case_id": cid, "mode": "practice"}).json()

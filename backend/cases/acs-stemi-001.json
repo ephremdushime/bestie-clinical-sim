@@ -86,5 +86,46 @@
     "delaying 12-lead ECG or reperfusion while waiting for troponin",
     "failing to administer antiplatelet loading (Aspirin)",
     "failing to escalate urgently to Cardiology for STEMI"
-  ]
+  ],
+  "patient_name": "Kwame Mensah",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "ESC Guidelines for the Management of Acute Coronary Syndromes (2023)",
+    "NICE Guideline NG185: Acute Coronary Syndromes"
+  ],
+  "source_provenance": [
+    {
+      "citation": "ESC Guidelines for the Management of Acute Coronary Syndromes (2023)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "NICE Guideline NG185: Acute Coronary Syndromes",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize acute anterior ST-elevation myocardial infarction (STEMI) from classic crushing central chest pain radiating to jaw/left arm and immediate 12-lead ECG.",
+    "Deliver immediate antiplatelet loading (aspirin 300 mg if no contraindication), symptom-guided analgesia/nitrates where BP permits, and urgent reperfusion pathway activation (primary PCI / thrombolysis).",
+    "Maintain continuous cardiac monitoring for lethal arrhythmias and avoid unindicated diagnostic delays."
+  ],
+  "expected_findings": [
+    "Central crushing chest pain radiating to left jaw and arm, diaphoretic and anxious.",
+    "12-lead ECG showing acute anterior ST-segment elevation.",
+    "Tachycardia and haemodynamic stress requiring continuous telemetry."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "nsaids_non_aspirin"
+    ],
+    "special_precautions": [
+      "Do not give nitrates if severe hypotension (SBP < 90 mmHg) or right ventricular infarction is present.",
+      "Avoid routine supplemental oxygen when SpO2 >= 94% unless hypoxic.",
+      "Avoid non-aspirin NSAIDs in acute myocardial infarction."
+    ]
+  }
 }

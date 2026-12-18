@@ -70,5 +70,45 @@
     "failing to recognize possible airway compromise",
     "delaying escalation in suspected inhalation injury",
     "applying unsafe substances to burns"
-  ]
+  ],
+  "patient_name": "Michael Vance",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "high",
+  "reference_guidelines": [
+    "ATLS 10th Edition: Thermal Injuries and Inhalation Injury",
+    "WHO / ISBI Practice Guidelines for Burn Care"
+  ],
+  "source_provenance": [
+    {
+      "citation": "ATLS 10th Edition: Thermal Injuries and Inhalation Injury",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "WHO / ISBI Practice Guidelines for Burn Care",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize clinical red flags of inhalation airway injury (enclosed-space fire, facial/oral soot, hoarse voice, coughing after smoke) requiring immediate senior airway/anaesthetic escalation.",
+    "Deliver high-flow 100% oxygen immediately and recognize that standard pulse oximetry (SpO2 95%) may not exclude carbon monoxide poisoning.",
+    "Assess burn surface area/depth, initiate Parkland-guided crystalloid resuscitation, provide analgesia, and arrange specialist burns transfer."
+  ],
+  "expected_findings": [
+    "Partial-thickness burns to forearm and upper chest; carbonaceous soot around mouth; hoarse voice.",
+    "HR 118/min, RR 28/min, BP 104/66 mmHg, SpO2 95% (unreliable for CO exposure).",
+    "Blood gas/carboxyhaemoglobin required to evaluate inhalation injury and CO toxicity."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "prophylactic_systemic_antibiotics_for_acute_uninfected_burns"
+    ],
+    "special_precautions": [
+      "Titrate IV analgesia carefully while monitoring airway patency and respiratory effort.",
+      "Avoid delaying early airway assessment when hoarseness or oral soot is present."
+    ]
+  }
 }

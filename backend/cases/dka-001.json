@@ -86,5 +86,46 @@
     "starting IV insulin before fluid resuscitation or without checking potassium",
     "failing to monitor and replace potassium during insulin infusion",
     "missing severe metabolic acidosis and dehydration"
-  ]
+  ],
+  "patient_name": "Clara Jensen",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "JBDS-IP Guideline: The Management of Diabetic Ketoacidosis in Adults (2023)",
+    "ADA Consensus Report: Hyperglycemic Crises in Adults With Diabetes (2024)"
+  ],
+  "source_provenance": [
+    {
+      "citation": "JBDS-IP Guideline: The Management of Diabetic Ketoacidosis in Adults (2023)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "ADA Consensus Report: Hyperglycemic Crises in Adults With Diabetes (2024)",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize Diabetic Ketoacidosis (DKA) presenting with Kussmaul respiration, hyperglycaemia, ketonaemia/ketonuria, high-anion-gap metabolic acidosis, and hypovolaemia.",
+    "Initiate immediate isotonic crystalloid fluid resuscitation BEFORE starting fixed-rate IV insulin.",
+    "Check serum potassium carefully before and during insulin therapy to prevent fatal hypokalaemia.",
+    "Monitor blood glucose, ketones, and electrolytes hourly and escalate to senior medical/HDU care."
+  ],
+  "expected_findings": [
+    "Kussmaul deep rapid breathing (RR 30/min), tachycardia (HR 122/min), hypotension (BP 94/58 mmHg), CRT 3.5s, ketotic breath.",
+    "Dry mucous membranes, reduced skin turgor, generalized mild abdominal tenderness without guarding.",
+    "Marked hyperglycaemia, ketonuria, and high-anion-gap metabolic acidosis on blood gas."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "sglt2_inhibitors_during_dka"
+    ],
+    "special_precautions": [
+      "Initiate IV crystalloid volume resuscitation and verify serum potassium level prior to fixed-rate IV insulin infusion.",
+      "Avoid inappropriate fluid restriction or premature subcutaneous switch prior to DKA resolution."
+    ]
+  }
 }

@@ -85,5 +85,46 @@
     "ignoring altered consciousness or seizures if present",
     "prescribing without allergy and pregnancy considerations where relevant",
     "failing to escalate if severe malaria features develop"
-  ]
+  ],
+  "patient_name": "Amina Diallo",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "high",
+  "reference_guidelines": [
+    "WHO Guidelines for Malaria (2023/2024)",
+    "Rwanda / Regional National Malaria Control Programme Clinical Management Guidelines"
+  ],
+  "source_provenance": [
+    {
+      "citation": "WHO Guidelines for Malaria (2023/2024)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "Rwanda / Regional National Malaria Control Programme Clinical Management Guidelines",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Take a focused febrile illness and epidemiological history (endemic residence, inconsistent mosquito net use, screening for WHO severe malaria danger signs).",
+    "Confirm malaria parasitologically via rapid diagnostic test (RDT) and/or blood film microscopy alongside baseline FBC and blood glucose.",
+    "Avoid unindicated neuroimaging (CT head) in an alert patient with no focal neurological signs.",
+    "Select guideline-recommended oral artemisinin-based combination therapy (ACT) and provide clear red-flag safety-netting."
+  ],
+  "expected_findings": [
+    "Pyrexia (38.9 C), pulse 108/min, RR 20/min, BP 108/68 mmHg, SpO2 98% room air.",
+    "Alert and oriented, able to tolerate oral fluids, no neck stiffness, jaundice, or respiratory distress.",
+    "Positive malaria RDT / microscopy without severe malaria danger signs."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "chloroquine_monotherapy_in_falciparum_resistant_regions"
+    ],
+    "special_precautions": [
+      "Confirm pregnancy status when selecting antimalarial regimens in women of childbearing age.",
+      "Monitor for severe malaria red flags requiring parenteral IV artesunate."
+    ]
+  }
 }

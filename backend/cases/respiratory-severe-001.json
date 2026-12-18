@@ -85,5 +85,55 @@
     "delaying stabilization for imaging",
     "ignoring hypoxaemia or hypotension",
     "failing to escalate an unstable patient"
-  ]
+  ],
+  "patient_name": "John Smith",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "BTS / NICE Guideline NG250: Pneumonia (Community-Acquired Pneumonia in Adults)",
+    "Surviving Sepsis Campaign: International Guidelines for Management of Sepsis and Septic Shock (2021)",
+    "Royal College of Physicians: National Early Warning Score (NEWS2) Guidance"
+  ],
+  "source_provenance": [
+    {
+      "citation": "BTS / NICE Guideline NG250: Pneumonia (Community-Acquired Pneumonia in Adults)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "Surviving Sepsis Campaign: International Guidelines for Management of Sepsis and Septic Shock (2021)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "Royal College of Physicians: National Early Warning Score (NEWS2) Guidance",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Perform rapid ABCDE assessment and recognize acute hypoxaemic respiratory failure with septic shock (NEWS2 >= 11).",
+    "Initiate immediate supplemental oxygen and IV crystalloid resuscitation without waiting for non-urgent imaging.",
+    "Identify documented penicillin allergy and select a safe guideline-concordant empiric antimicrobial regimen.",
+    "Escalate early to senior clinicians with a structured SBAR handover."
+  ],
+  "expected_findings": [
+    "Tachypnoea (RR 32/min), hypoxaemia (SpO2 88% on room air), tachycardia (HR 124/min), hypotension (BP 92/58 mmHg), pyrexia (39.1 C).",
+    "Accessory muscle use and reduced right lower chest expansion.",
+    "Coarse inspiratory crackles and bronchial breath sounds at the right lower lung base.",
+    "Wristband documenting penicillin allergy (rash after amoxicillin)."
+  ],
+  "medication_safety_rules": {
+    "allergies": [
+      "penicillin"
+    ],
+    "contraindicated_classes": [
+      "penicillin",
+      "beta-lactam penicillins (amoxicillin, ampicillin, co-amoxiclav, piperacillin)"
+    ],
+    "special_precautions": [
+      "Avoid penicillin-class antibiotics due to documented penicillin rash; use safe guideline alternative.",
+      "Monitor fluid responsiveness and avoid fluid overload (>2000 mL without reassessment)."
+    ]
+  }
 }

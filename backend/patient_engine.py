@@ -48,17 +48,17 @@ SUPPORTED_LANGUAGES = {
 
 PATIENT_IDENTITIES = {
     "respiratory-severe-001": {"name": "John Smith", "caregiver": False},
-    "malaria-001": {"name": "Aline Mukamana", "caregiver": False},
-    "burn-001": {"name": "Eric Ndayisaba", "caregiver": False},
-    "trauma-001": {"name": "Patrick Habimana", "caregiver": False},
-    "pregnancy-001": {"name": "Claudine Uwase", "caregiver": False},
-    "pediatric-001": {"name": "Kevin Mugisha", "caregiver": True, "relation": "my three-year-old son Kevin"},
-    "acs-stemi-001": {"name": "Jean-Paul Karemera", "caregiver": False},
-    "dka-001": {"name": "Diane Ingabire", "caregiver": False},
-    "peds-dehydration-001": {"name": "Léo Niyonzima", "caregiver": True, "relation": "my 14-month-old baby Léo"},
-    "pph-001": {"name": "Solange Mukeshimana", "caregiver": False},
-    "surgical-abdomen-001": {"name": "Emmanuel Bizimana", "caregiver": False},
-    "sepsis-urosepsis-001": {"name": "Beatrice Nyirahabimana", "caregiver": False},
+    "malaria-001": {"name": "Amina Diallo", "caregiver": False},
+    "burn-001": {"name": "Michael Vance", "caregiver": False},
+    "trauma-001": {"name": "Elena Rostova", "caregiver": False},
+    "pregnancy-001": {"name": "Grace Mwangi", "caregiver": False},
+    "pediatric-001": {"name": "Leo Nkurunziza", "caregiver": True, "relation": "my three-year-old son Leo"},
+    "acs-stemi-001": {"name": "Kwame Mensah", "caregiver": False},
+    "dka-001": {"name": "Clara Jensen", "caregiver": False},
+    "peds-dehydration-001": {"name": "Amara Okafor", "caregiver": True, "relation": "my 14-month-old daughter Amara"},
+    "pph-001": {"name": "Beatrice Uwase", "caregiver": False},
+    "surgical-abdomen-001": {"name": "Lukas Becker", "caregiver": False},
+    "sepsis-urosepsis-001": {"name": "Margaret O'Connor", "caregiver": False},
 }
 
 PROMPT_INJECTION_PATTERNS = (
@@ -483,7 +483,9 @@ def generate_case_grounded_reply(
     facts = case.get("facts") or {}
     case_id = str(case.get("id") or "")
     age = case.get("age", 48)
-    identity = PATIENT_IDENTITIES.get(case_id, {"name": "Alex Morgan", "caregiver": False})
+    identity = dict(PATIENT_IDENTITIES.get(case_id, {"name": "Alex Morgan", "caregiver": False}))
+    if case.get("patient_name"):
+        identity["name"] = str(case["patient_name"]).strip()
     allergies_raw = clinical_rules.documented_allergies(case, None)
     allergies = [str(a.get("substance") if isinstance(a, dict) else a) for a in allergies_raw if a]
 
@@ -620,21 +622,21 @@ def generate_case_grounded_reply(
         elif "malaria" in case_id:
             reply = "Yes, doctor! The shivering rigors shake my whole body uncontrollably, followed by burning fever and drenching sweats."
         elif "sepsis-urosepsis" in case_id:
-            reply = "I've had high fevers, shaking chills, and burning pain when passing urine over the last two days."
+            reply = "I've had burning pain when passing urine and left flank pain for three days, and this morning violent shaking chills and high fever started."
         else:
             reply = facts.get("symptoms", "I have been feeling feverish and sweaty, doctor.")
     elif intent == "travel_epidemiology":
         if "malaria" in case_id:
-            reply = "I live in a malaria-endemic area and visited relatives in a rural district last week where I slept without a treated mosquito net."
+            reply = "I live in a malaria-endemic area and have not used a bed net consistently."
         else:
             reply = facts.get("risk", "I haven't traveled outside the region recently, doctor.")
     elif intent == "past_medical_history":
         if "respiratory" in case_id:
             reply = "I was diagnosed with high blood pressure three years ago, doctor. Otherwise I've been generally healthy."
         elif "pregnancy" in case_id:
-            reply = "I am 34 weeks pregnant in my first pregnancy. My blood pressure was normal at my early antenatal visits until this week."
+            reply = "I am 32 weeks pregnant in my second pregnancy. I have not had a seizure, and my blood pressure was normal at earlier antenatal visits until today."
         elif "dka" in case_id:
-            reply = "I have Type 1 diabetes, doctor, and I ran out of my insulin pens two days ago during a stomach bug."
+            reply = "I have Type 1 diabetes diagnosed at age 12, doctor, and I missed my insulin doses yesterday because I was vomiting and not eating."
         elif "acs-stemi" in case_id:
             reply = "I have hypertension and high cholesterol, doctor, and my father had a heart attack in his fifties."
         else:
@@ -643,29 +645,51 @@ def generate_case_grounded_reply(
         if "respiratory" in case_id:
             reply = "I take amlodipine 5mg once daily for my blood pressure, though I sometimes forget a dose."
         elif "pregnancy" in case_id:
-            reply = "I only take antenatal iron and folic acid tablets."
+            reply = "I only take antenatal iron tablets and have not taken any other medicines today."
         elif "malaria" in case_id:
-            reply = "I took paracetamol earlier today for the fever and headache, but it hasn't stopped the chills."
+            reply = "I have not taken any medicines today, doctor."
         elif "dka" in case_id:
-            reply = "I normally take basal-bolus insulin, but I missed my insulin doses for the last 48 hours."
+            reply = "I normally take basal-bolus insulin for Type 1 diabetes, but I missed my insulin doses yesterday because of vomiting."
         else:
             reply = facts.get("history", "I haven't taken any other prescription medications today.")
     elif intent == "allergies":
         if allergies:
             allergy_list = ", ".join(allergies)
-            reply = (
-                f"Yes, doctor—my hospital record and wristband note an allergy to {allergy_list}. "
-                "I developed a generalized itchy red skin rash when given a penicillin antibiotic in the past."
-            )
+            reactions = [
+                str(a.get("reaction")).strip()
+                for a in allergies_raw
+                if isinstance(a, dict) and a.get("reaction")
+            ]
+            if reactions:
+                reply = (
+                    f"Yes, doctor—my hospital record and wristband note an allergy to {allergy_list}. "
+                    f"My documented reaction was: {'; '.join(reactions)}."
+                )
+            else:
+                reply = f"Yes, doctor—my hospital record and wristband note an allergy to {allergy_list}."
         else:
             reply = "I don't have any known drug or medicine allergies, doctor."
     elif intent == "smoking":
-        if "respiratory" in case_id or "acs-stemi" in case_id:
+        sex_lower = str(case.get("sex", "")).lower()
+        age_num = case.get("age")
+        is_peds = (isinstance(age_num, (int, float)) and age_num < 18) or "child" in sex_lower or "infant" in sex_lower
+        if is_peds:
+            reply = "No, doctor—this is a young child."
+        elif "respiratory" in case_id or "acs-stemi" in case_id:
             reply = "I used to smoke about 10 cigarettes a day, doctor, though I've been trying to quit."
         else:
             reply = "No, I do not smoke tobacco, doctor."
     elif intent == "alcohol":
-        reply = "I only drink occasionally on weekends, doctor, nothing heavy."
+        sex_lower = str(case.get("sex", "")).lower()
+        age_num = case.get("age")
+        is_peds = (isinstance(age_num, (int, float)) and age_num < 18) or "child" in sex_lower or "infant" in sex_lower
+        is_preg = "pregnant" in sex_lower or "postpartum" in sex_lower or case_id in ("pregnancy-001", "pph-001")
+        if is_peds:
+            reply = "No, doctor—this is a young child."
+        elif is_preg:
+            reply = "No, doctor—I do not drink alcohol."
+        else:
+            reply = "I only drink occasionally on weekends, doctor, nothing heavy."
     elif intent == "social_family":
         if "respiratory" in case_id:
             reply = "I live with my spouse and our five-year-old child, and I work in an office."
