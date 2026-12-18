@@ -509,7 +509,9 @@ def test_certified_portfolio_and_certificate_export(tmp_path, monkeypatch):
     assert cert_export.status_code == 200, cert_export.text
     cdata = cert_export.json()
 
-    assert cdata["document_type"] == "Official OSCE Competency Certificate"
+    assert cdata["document_type"] == "Educational OSCE Simulation Assessment Record (Not Clinical Competency Certification)"
+    assert cdata["is_clinical_competency_certification"] is False
+    assert cdata["is_licensing_qualification"] is False
     assert cdata["evaluation_id"] == eval_id
     assert cdata["is_certified"] is True
     assert cdata["faculty_reviewer_name"] == actors["educator"]["name"]

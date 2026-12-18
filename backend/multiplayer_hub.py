@@ -571,6 +571,29 @@ class MultiplayerHub:
                     # Execute server-authoritative clinical action
                     action_db = db_factory()
                     try:
+                        from identity import LEARNER_ROLES, write_audit_event
+                        import osce_engine
+                        if participant.user_role in LEARNER_ROLES:
+                            locked, lock_reason = osce_engine.is_assessment_evidence_finalized(action_db, session_id)
+                            if locked:
+                                write_audit_event(
+                                    action_db,
+                                    actor_user_id=participant.user_id,
+                                    institution_id=participant.institution_id,
+                                    action="assessment.finalized_evidence_edit_denied",
+                                    resource_type="session",
+                                    resource_id=str(session_id),
+                                    outcome="denied",
+                                    metadata_json=json.dumps({"channel": "websocket", "action": action_name, "reason": lock_reason}),
+                                )
+                                action_db.commit()
+                                await ws.send_json({
+                                    "type": "error",
+                                    "code": "assessment_evidence_finalized",
+                                    "message": lock_reason,
+                                    "action": action_name,
+                                })
+                                continue
                         result = execute_authoritative_action(
                             action_db,
                             session_id=session_id,

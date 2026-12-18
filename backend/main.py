@@ -810,6 +810,34 @@ def session_expired(c, s):
  import exam_integrity
  return bool(exam_integrity.compute_exam_timer(c, s)['expired'])
 
+def _assert_assessment_evidence_mutable(
+ c,
+ s,
+ *,
+ actor: dict | None,
+ action_name: str = 'clinical_action',
+):
+ """WP-09: Prevent learners from editing finalized assessment evidence (completed or OSCE-evaluated sessions)."""
+ if not actor:
+  return
+ from identity import LEARNER_ROLES, write_audit_event
+ if actor.get('role') not in LEARNER_ROLES:
+  return
+ locked, reason = osce_engine.is_assessment_evidence_finalized(c, int(s['id']), session_row=s)
+ if locked:
+  write_audit_event(
+   c,
+   actor_user_id=actor.get('user_id'),
+   institution_id=s['institution_id'] if 'institution_id' in s.keys() else actor.get('institution_id'),
+   action='assessment.finalized_evidence_edit_denied',
+   resource_type='session',
+   resource_id=str(s['id']),
+   outcome='denied',
+   metadata_json=canonical_json({'action': action_name, 'reason': reason}),
+  )
+  c.commit()
+  raise HTTPException(409, reason)
+
 def _enforce_exam_state(
  c,
  s,
@@ -819,7 +847,7 @@ def _enforce_exam_state(
  action_name: str = 'rest_action',
  channel: str = 'rest',
 ):
- """Centralized WP-03 examination integrity enforcement with automatic rejection auditing."""
+ """Centralized WP-03 examination integrity + WP-09 finalized-evidence lock enforcement."""
  import exam_integrity
  verdict = exam_integrity.validate_examination_state(
   c,
@@ -832,6 +860,8 @@ def _enforce_exam_state(
  if not verdict.allowed:
   c.commit()
   raise HTTPException(verdict.status_code, verdict.reason)
+ if stage == 'clinical_action':
+  _assert_assessment_evidence_mutable(c, s, actor=actor, action_name=action_name)
  return verdict
 
 @app.post('/api/sessions/{sid}/chat')
@@ -1211,6 +1241,12 @@ def make_report(case, events, body):
  return {
   'score': score,
   'status': 'formative_unvalidated',
+  'assessment_classification': 'formative_learning_feedback',
+  'feedback_tier': 'formative_learning_feedback',
+  'is_formal_assessment': False,
+  'is_clinical_competency_certification': False,
+  'is_licensing_qualification': False,
+  'non_certification_disclaimer': osce_engine.NON_CERTIFICATION_DISCLAIMER,
   'domains': feedback,
   'critical_flags': critical,
   'unnecessary_or_unvalidated_tests': [x.get('test_name') or x.get('name', 'Unindicated test') for x in inappropriate],
@@ -1218,7 +1254,7 @@ def make_report(case, events, body):
   'differential_submitted': body.differential,
   'final_diagnosis_submitted': body.final_diagnosis,
   'hidden_case_diagnosis': case['diagnosis'],
-  'summary': 'Automated clinical reasoning summary across history, examination, investigations, and safety domains. Faculty review applies before summative certification.',
+  'summary': 'Automated formative learning feedback across history, examination, investigations, and safety domains. Formal institutional assessment requires authorized educator review; simulation scores do not represent clinical competency certification.',
   'next_steps': [
    'Review each criterion with a clinical educator.',
    'Check local clinical guidance and the exact case version.',
@@ -1253,7 +1289,20 @@ def finish(sid:int,body:Finish,request:Request):
  # Controlled exams retain the full report for educator review, but the student response
  # must not reveal the hidden diagnosis, score, rubric decisions or pass-threshold result.
  if s['mode']=='exam':
-  return {'status':'submitted_pending_educator_review','mode':'exam','learner':s['learner'],'submitted_at':report['submitted_at'],'time_expired':report['time_expired'],'summary':'Your examination submission has been recorded. Results and case feedback will be released by your educator.'}
+  return {
+   'status':'submitted_pending_educator_review',
+   'mode':'exam',
+   'assessment_classification':'formal_assessment_pending_educator_review',
+   'feedback_tier':'formal_assessment_pending_educator_review',
+   'is_formal_assessment':True,
+   'is_clinical_competency_certification':False,
+   'is_licensing_qualification':False,
+   'non_certification_disclaimer':osce_engine.NON_CERTIFICATION_DISCLAIMER,
+   'learner':s['learner'],
+   'submitted_at':report['submitted_at'],
+   'time_expired':report['time_expired'],
+   'summary':'Your examination submission has been recorded. Results and case feedback will be released by your educator.',
+  }
  return report
 class EvidenceSearchRequest(BaseModel):
  query: str = Field(min_length=3,max_length=300)
@@ -3198,6 +3247,7 @@ def get_learner_portfolio(request: Request):
     'case_id': r['case_id'] if r['mode'] != 'exam' else 'controlled-exam',
     'mode': r['mode'],
     'status': r['status'],
+    'assessment_classification': 'formal_assessment_pending_educator_review' if r['mode'] == 'exam' else 'formative_learning_feedback',
     'created_at': r['created_at'],
     'score': rep.get('score') if (rep and r['mode'] != 'exam') else None,
    })
@@ -3209,6 +3259,10 @@ def get_learner_portfolio(request: Request):
     {'domain': k, 'observed': v['observed'], 'total': v['total'], 'mastery_percent': round(100 * v['observed'] / max(1, v['total']))}
     for k, v in domain_stats.items()
    ],
+   'assessment_scope': 'educational_simulation_only',
+   'is_clinical_competency_certification': False,
+   'is_licensing_qualification': False,
+   'non_certification_disclaimer': osce_engine.NON_CERTIFICATION_DISCLAIMER,
   }
  finally:
   c.close()
@@ -3516,11 +3570,63 @@ def get_osce_station_endpoint(station_id: str, request: Request):
 class OsceEvaluateRequest(BaseModel):
  station_id: str | None = None
  evaluator_role: str = 'ai_examiner'
+ rubric_version: str | None = Field(default=None, max_length=64)
+
+
+class PublishRubricVersionRequest(BaseModel):
+ rubric_version: str = Field(min_length=3, max_length=64)
+ change_note: str = Field(min_length=5, max_length=1500)
+ validation_status: str = Field(default='formative_unvalidated', max_length=64)
+ rubric: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.get('/api/osce/rubrics')
+def list_osce_rubrics_endpoint(request: Request):
+ """List immutable versioned OSCE rubrics."""
+ require_identity(request)
+ c = conn()
+ try:
+  osce_engine.init_osce_schema(c)
+  c.commit()
+  return {
+   'rubrics': osce_engine.list_rubric_versions(c),
+   'default_rubric_version': osce_engine.DEFAULT_OSCE_RUBRIC_VERSION,
+   'is_clinical_competency_certification': False,
+   'is_licensing_qualification': False,
+   'non_certification_disclaimer': osce_engine.NON_CERTIFICATION_DISCLAIMER,
+  }
+ finally:
+  c.close()
+
+
+@app.post('/api/educator/osce/rubrics')
+def publish_osce_rubric_endpoint(body: PublishRubricVersionRequest, request: Request):
+ """Publish a new immutable OSCE rubric version without altering historical evaluations."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  osce_engine.init_osce_schema(c)
+  return osce_engine.register_rubric_version(
+   c,
+   rubric_version=body.rubric_version,
+   rubric_definition=body.rubric,
+   authored_by=actor,
+   change_note=body.change_note,
+   validation_status=body.validation_status,
+  )
+ except PermissionError as e:
+  raise HTTPException(403, str(e))
+ except ValueError as e:
+  raise HTTPException(422, str(e))
+ finally:
+  c.close()
 
 
 @app.post('/api/sessions/{sid}/osce-evaluate')
 def evaluate_osce_endpoint(sid: int, request: Request, body: OsceEvaluateRequest = OsceEvaluateRequest()):
- """Compute and persist objective OSCE score with domain breakdown, critical fail checks and feedback."""
+ """Compute and persist objective OSCE score over an immutable evidence bundle and pinned rubric version."""
  identity = require_identity(request)
  from identity import EDUCATOR_ROLES, has_permission
  c = conn()
@@ -3537,10 +3643,22 @@ def evaluate_osce_endpoint(sid: int, request: Request, body: OsceEvaluateRequest
    raise HTTPException(403, 'Only the session owner or assigned faculty may trigger OSCE evaluation.')
   _enforce_exam_state(c, s, actor=identity, stage='scoring', action_name='osce_evaluate')
   resolved_eval_role = identity['role'] if is_faculty else 'ai_examiner'
+  resolved_eval_name = identity['display_name'] if is_faculty else 'Automated Formative Rubric Engine'
   try:
-   return osce_engine.evaluate_encounter_evidence(c, session_id=sid, station_id=body.station_id, evaluator_role=resolved_eval_role, cases_dict=CASES)
-  except ValueError as e:
+   return osce_engine.evaluate_encounter_evidence(
+    c,
+    session_id=sid,
+    station_id=body.station_id,
+    evaluator_role=resolved_eval_role,
+    evaluator_user_id=identity['user_id'],
+    evaluator_name=resolved_eval_name,
+    rubric_version=body.rubric_version,
+    cases_dict=CASES,
+   )
+  except LookupError as e:
    raise HTTPException(404, str(e))
+  except ValueError as e:
+   raise HTTPException(409, str(e))
  finally:
   c.close()
 
@@ -3610,7 +3728,7 @@ class FacultyReviewRequest(BaseModel):
 
 @app.post('/api/educator/evaluations/{evaluation_id}/review')
 def review_osce_evaluation_endpoint(evaluation_id: str, body: FacultyReviewRequest, request: Request):
- """Faculty review, manual domain score adjustment, and certification of an institutional OSCE evaluation."""
+ """Authorized educator review and score moderation of an institutional OSCE evaluation."""
  actor = educator_actor(request)
  if not actor.get('institution_id'):
   raise HTTPException(403, 'Institution assignment required.')
@@ -3633,8 +3751,55 @@ def review_osce_evaluation_endpoint(evaluation_id: str, body: FacultyReviewReque
     strict_tenant=True,
    )
    return result
+  except PermissionError as e:
+   raise HTTPException(403, str(e))
   except ValueError as e:
    raise HTTPException(404, str(e))
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/evaluations/{evaluation_id}/evidence')
+def get_evaluation_evidence_endpoint(evaluation_id: str, request: Request):
+ """Allow authorized institutional educators to inspect the complete frozen evidence and rubric behind a score."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  try:
+   return osce_engine.get_evaluation_evidence_review(
+    c,
+    evaluation_id=evaluation_id,
+    actor_institution_id=actor['institution_id'],
+    strict_tenant=True,
+   )
+  except LookupError as e:
+   raise HTTPException(404, str(e))
+  except PermissionError as e:
+   raise HTTPException(403, str(e))
+ finally:
+  c.close()
+
+
+@app.get('/api/educator/evaluations/{evaluation_id}/reproduce')
+def reproduce_evaluation_endpoint(evaluation_id: str, request: Request):
+ """Verify deterministic score reproducibility from frozen evidence and pinned rubric version."""
+ actor = educator_actor(request)
+ if not actor.get('institution_id'):
+  raise HTTPException(403, 'Institution assignment required.')
+ c = conn()
+ try:
+  init_hospital_schema(c, CASES)
+  osce_engine.init_osce_schema(c)
+  row = c.execute('SELECT institution_id FROM osce_evaluations WHERE evaluation_id=?', (evaluation_id,)).fetchone()
+  if not row:
+   raise HTTPException(404, 'OSCE evaluation not found.')
+  if row['institution_id'] != actor['institution_id']:
+   raise HTTPException(403, 'Cannot verify evaluations from another institution.')
+  return osce_engine.reproduce_osce_evaluation(c, evaluation_id)
  finally:
   c.close()
 
@@ -3751,20 +3916,33 @@ def evaluation_certificate_export_endpoint(evaluation_id: str, request: Request)
   if role in LEARNER_ROLES and row['owner_user_id'] and row['owner_user_id'] != identity['user_id']:
    raise HTTPException(403, 'Learners cannot access another student certificate.')
 
-  cert = dict(row)
-  cert['domain_scores'] = json.loads(cert['domain_scores_json'])
-  cert['critical_reasons'] = json.loads(cert['critical_reasons_json'])
-  cert['evidence_timeline'] = json.loads(cert['evidence_timeline_json']) if 'evidence_timeline_json' in cert and cert['evidence_timeline_json'] else []
-  cert['is_certified'] = bool(cert.get('is_certified', 0))
+  cert = osce_engine._hydrate_evaluation_row(row)
 
   return {
-   'document_type': 'Official OSCE Competency Certificate',
+   'document_type': 'Educational OSCE Simulation Assessment Record (Not Clinical Competency Certification)',
+   'assessment_scope': 'educational_simulation_only',
+   'is_clinical_competency_certification': False,
+   'is_licensing_qualification': False,
+   'non_certification_disclaimer': osce_engine.NON_CERTIFICATION_DISCLAIMER,
    'evaluation_id': cert['evaluation_id'],
    'session_id': cert['session_id'],
    'station_id': cert['station_id'],
    'learner_name': cert['learner_name'],
    'institution_id': cert['institution_id'],
    'evaluator_role': cert['evaluator_role'],
+   'evaluator_user_id': cert.get('evaluator_user_id'),
+   'evaluator_name': cert.get('evaluator_name'),
+   'rubric_id': cert.get('rubric_id'),
+   'rubric_version': cert.get('rubric_version'),
+   'rubric_hash': cert.get('rubric_hash'),
+   'rubric_validation_status': cert.get('rubric_validation_status'),
+   'evidence_bundle_id': cert.get('evidence_bundle_id'),
+   'evidence_hash': cert.get('evidence_hash'),
+   'automated_total_score': cert.get('automated_total_score'),
+   'assessment_classification': cert['assessment_classification'],
+   'feedback_tier': cert['feedback_tier'],
+   'is_formal_assessment': cert['is_formal_assessment'],
+   'is_educator_reviewed': cert['is_educator_reviewed'],
    'total_score': cert['total_score'],
    'max_score': cert['max_score'],
    'percentage': cert['percentage'],
@@ -3774,6 +3952,7 @@ def evaluation_certificate_export_endpoint(evaluation_id: str, request: Request)
    'domain_scores': cert['domain_scores'],
    'evidence_timeline': cert['evidence_timeline'],
    'examiner_feedback': cert['examiner_feedback'],
+   'faculty_reviewer_user_id': cert.get('faculty_reviewer_user_id'),
    'faculty_reviewer_name': cert.get('faculty_reviewer_name'),
    'faculty_notes': cert.get('faculty_notes'),
    'is_certified': cert['is_certified'],
