@@ -82,12 +82,37 @@ class LongFormDictationRequest(BaseModel):
 @router.get("/capabilities")
 def voice_capabilities(request: Request) -> dict[str, Any]:
     _require_voice_auth(request)
+    import ai_voice_safety
     settings = get_voice_settings()
     return {
         "engine": "Bestie Voice Intelligence Engine (BVIE)",
         "version": "1.0.0",
         **settings.public_summary(),
+        "privacy_and_safety": {
+            "policy_version": ai_voice_safety.AI_VOICE_PRIVACY_POLICY["policy_version"],
+            "audio_retained_on_server": False,
+            "real_patient_phi_prohibited": True,
+            "ai_can_modify_physiology": False,
+            "ai_can_authorize_medications": False,
+        },
         "profiles": [p.to_public_dict() for p in VOICE_PROFILES.values()],
+    }
+
+
+@router.get("/privacy-policy")
+def voice_privacy_policy(request: Request) -> dict[str, Any]:
+    """Return transparent WP-11 voice/AI data transmission, retention, and clinical-boundary policy."""
+    _require_voice_auth(request)
+    import ai_voice_safety
+    settings = get_voice_settings()
+    return {
+        **ai_voice_safety.AI_VOICE_PRIVACY_POLICY,
+        "live_voice_availability": {
+            "stt_ready": bool(settings.available_stt_providers()),
+            "neural_tts_ready": bool(settings.available_tts_providers()),
+            "realtime_webrtc_ready": bool(settings.realtime_enabled and settings.openai_configured),
+            "text_fallback_always_available": True,
+        },
     }
 
 

@@ -797,15 +797,27 @@ def _legacy_fallback_unused(case, msg, sim_state=None):
     return "I want to explain clearly, doctor. My main problem is how breathless and feverish I feel today, and the pain in my chest. What else would you like me to tell you?"
 
 async def llm_patient(case,msg,history,sim_state=None):
- if not llm_configured(): return None
+ if not llm_configured(): return None, 'unconfigured'
+ import ai_voice_safety
+ if ai_voice_safety.scan_for_prohibited_real_patient_phi(msg):
+  return None, 'phi_blocked_local_fallback'
  live_vitals=(sim_state.get('vitals') if sim_state else None) or case['vitals']
  live_status=(sim_state.get('status') if sim_state else 'baseline')
  sys=f'''Role-play only the fictional patient in this medical education case. Do not act as a doctor, diagnose, coach the learner, or reveal the hidden diagnosis. Case facts (fixed, do not contradict): {json.dumps({'age':case['age'],'sex':case['sex'],'facts':case['facts'],'vitals':live_vitals,'current_status':live_status})}. Speak in short, plain, clear English. Answer only what the patient could know. Never invent lab/imaging results; these are returned only by the investigation API. If asked an unknown fact, say you are unsure. Case is fictional. Hidden diagnosis: do not reveal it.'''
  url=LLM_BASE if LLM_BASE.endswith('/chat/completions') else LLM_BASE+'/chat/completions'
+ data, err_reason = await ai_voice_safety.post_json_with_retry(
+  url,
+  headers={'Authorization':f'Bearer {LLM_KEY}'},
+  json_payload={'model':LLM_MODEL,'messages':[{'role':'system','content':sys},*(history or [])[-6:],{'role':'user','content':msg}],'temperature':0.2,'max_tokens':150},
+  timeout_seconds=12.0,
+  max_retries=1,
+ )
+ if not data:
+  return None, err_reason or 'provider_unavailable'
  try:
-  async with httpx.AsyncClient(timeout=18) as client:
-   r=await client.post(url,headers={'Authorization':f'Bearer {LLM_KEY}'},json={'model':LLM_MODEL,'messages':[{'role':'system','content':sys},*(history or [])[-6:],{'role':'user','content':msg}],'temperature':0.2,'max_tokens':150}); r.raise_for_status(); return r.json()['choices'][0]['message']['content'][:1000]
- except Exception: return None
+  return str(data['choices'][0]['message']['content'])[:1000], None
+ except Exception:
+  return None, 'malformed_provider_response'
 def session_expired(c, s):
  import exam_integrity
  return bool(exam_integrity.compute_exam_timer(c, s)['expired'])
@@ -889,14 +901,30 @@ async def chat(sid:int,body:Message,request:Request):
  turn_data=patient_engine.generate_case_grounded_reply(
   case,body.message,sim_before,prior_turns=mem_snapshot['turns'],language=body.language
  )
+ import ai_voice_safety
  model_used='deterministic-fallback'
+ ai_service_status='deterministic_engine'
+ ai_unavailable_notice=None
  if llm_configured() and turn_data['disclosure_tier'] not in ('hidden_confidential','exam_only','unknown_fact') and body.language=='en':
-  raw_llm=await llm_patient(case,body.message,history,sim_before)
+  raw_llm, llm_err = await llm_patient(case,body.message,history,sim_before)
   if raw_llm:
    safe_text,leaked=patient_engine.sanitize_patient_output(raw_llm,case,turn_data)
-   turn_data['reply']=safe_text
-   if not leaked:
+   grounded, reject_reason = ai_voice_safety.validate_ai_response_grounding(
+    safe_text, case=case, sim_state=sim_before, mode=str(s['mode'] or 'practice'), agent_id='ai_patient'
+   )
+   if not leaked and grounded:
+    turn_data['reply']=safe_text
     model_used='llm'
+    ai_service_status='llm_grounded'
+   else:
+    ai_service_status='grounding_fallback'
+    ai_unavailable_notice='External AI patient phrasing failed clinical grounding validation; using deterministic case-grounded reply.'
+  elif llm_err == 'phi_blocked_local_fallback':
+   ai_service_status='phi_blocked_local_fallback'
+   ai_unavailable_notice='External AI transmission skipped due to potential real-patient identifier; using deterministic simulation reply.'
+  elif llm_err and llm_err != 'unconfigured':
+   ai_service_status='provider_unavailable_fallback'
+   ai_unavailable_notice=f'External AI dialogue provider unavailable ({llm_err}); continuing safely with deterministic patient engine.'
  recorded_turn=patient_engine.record_patient_dialogue_turn(
   c,session_id=sid,student_message=body.message,turn_data=turn_data,model_used=model_used
  )
@@ -935,6 +963,8 @@ async def chat(sid:int,body:Message,request:Request):
  return {
   'reply':reply,
   'model':model_used,
+  'ai_service_status':ai_service_status,
+  'ai_unavailable_notice':ai_unavailable_notice,
   'state':sim_after,
   'emotion':recorded_turn['emotion_state'],
   'intent':recorded_turn['normalized_intent'],

@@ -18,6 +18,17 @@ def client(tmp_path, monkeypatch, configured=True):
     monkeypatch.setattr(main, "STT_BASE", "https://stt.example/v1" if configured else "")
     monkeypatch.setattr(main, "STT_KEY", "k" * 20 if configured else "")
     monkeypatch.setattr(main, "STT_MODEL", "whisper-x" if configured else "")
+    if not configured:
+        for var in (
+            "OPENAI_API_KEY",
+            "VOICE_OPENAI_API_KEY",
+            "ELEVENLABS_API_KEY",
+            "VOICE_ELEVENLABS_API_KEY",
+            "STT_BASE_URL",
+            "STT_API_KEY",
+            "STT_MODEL",
+        ):
+            monkeypatch.delenv(var, raising=False)
     main.init_db()
     with main.conn() as db:
         init_identity_schema(db)
