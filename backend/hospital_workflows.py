@@ -18,6 +18,7 @@ from typing import Any
 
 import clinical_rules
 import encounter_ledger
+import medication_safety
 import simulation
 from agents import calculate_news2
 from identity import write_audit_event
@@ -274,6 +275,16 @@ PHARMACY_CATALOGUE: list[dict[str, Any]] = [
         "indication": "Community-acquired pneumonia, respiratory and soft-tissue infections",
         "sim_intervention": "antibiotics",
         "cautions": "CONTRAINDICATED in patients with Penicillin allergy.",
+    },
+    {
+        "med_id": "penicillin-g",
+        "name": "Benzylpenicillin (Penicillin G)",
+        "category": "Antimicrobials",
+        "default_dose": "2.4 MU IV STAT (1.2-2.4 g every 4-6 hours)",
+        "route": "IV",
+        "indication": "Penicillin-susceptible streptococcal or meningococcal infection (only when penicillin allergy is excluded)",
+        "sim_intervention": "antibiotics",
+        "cautions": "CONTRAINDICATED in patients with Penicillin or severe beta-lactam allergy.",
     },
     {
         "med_id": "po-amoxicillin-peds",
@@ -1703,23 +1714,92 @@ def create_prescription_and_administer(
     indication: str,
     prescribed_by: str,
     auto_administer: bool = True,
+    actor_user_id: str | None = None,
+    actor_role: str | None = None,
 ) -> dict[str, Any]:
-    """Validate a medication order via deterministic pharmacist rules, record it, and optionally administer."""
-    med_def = next((m for m in PHARMACY_CATALOGUE if m["med_id"] == med_id), None)
-    med_name = med_def["name"] if med_def else med_id
-    final_dose = (dose or (med_def["default_dose"] if med_def else "Standard guideline dose")).strip()
-    final_route = (route or (med_def["route"] if med_def else "IV/PO")).strip()
-
-    # Run deterministic safety checks (allergy, pregnancy, renal impairment) via unified clinical_rules engine
-    scn = simulation.resolve_scenario(case["id"], case)
-    check_str = f"{med_id} {med_name} {final_dose}"
-    safety_flags = clinical_rules.check_medication_contraindications(case, [check_str], scn=scn)
-
-    rx_id = "rx-" + secrets.token_hex(6)
+    """Validate medication catalogue/dose/route/frequency/contraindications/prerequisites, record in ledger, and optionally administer (WP-08)."""
     now = utc_now()
     sid = int(session_row["id"])
-    actor_uid = session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None
+    sess_inst = session_row["institution_id"] if "institution_id" in session_row.keys() else None
+    actor_uid = actor_user_id or (session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None)
+
+    def _record_invalid_rejection(exc: medication_safety.MedicationValidationError) -> None:
+        encounter_ledger.append_event(
+            db,
+            sid,
+            {
+                "at": now,
+                "type": "medication_order_rejected",
+                "med_id": med_id,
+                "dose": dose,
+                "route": route,
+                "frequency": frequency,
+                "code": exc.code,
+                "reason": str(exc),
+                "prescribed_by": prescribed_by,
+            },
+            actor_user_id=actor_uid,
+            actor_role=actor_role,
+        )
+        write_audit_event(
+            db,
+            actor_user_id=actor_uid,
+            institution_id=sess_inst,
+            action="prescription.rejected",
+            resource_type="prescription",
+            resource_id=str(med_id),
+            outcome="denied",
+            metadata_json=json.dumps({"session_id": sid, "med_id": med_id, "code": exc.code, "reason": str(exc)}),
+        )
+
+    # 1. Strict formulary catalogue, route, dose, and frequency validation (rejects unknown/malformed orders)
+    try:
+        med_def, spec = medication_safety.get_catalogue_medication(med_id, PHARMACY_CATALOGUE)
+        canonical_med_id = med_def["med_id"]
+        med_name = med_def["name"]
+        final_route = medication_safety.validate_route(route, med_def, spec)
+        final_dose = medication_safety.validate_dose(dose, med_def, spec)
+        final_frequency = medication_safety.validate_frequency(frequency)
+    except medication_safety.MedicationValidationError as exc:
+        _record_invalid_rejection(exc)
+        raise
+
     events = encounter_ledger.get_events(db, sid)
+    scn = simulation.resolve_scenario(case["id"], case)
+    cur_vitals: dict[str, Any] = {}
+    done_interventions: list[str] = []
+    if scn:
+        st_before = simulation.replay(scn, events)
+        cur_before = simulation.current_state(scn, st_before)
+        cur_vitals = cur_before.get("vitals") or {}
+        done_interventions = list(st_before["done"].keys())
+
+    # 2. Patient-specific contraindications, clinical parameters, and intervention prerequisites
+    safety_flags = medication_safety.evaluate_patient_medication_safety(
+        case=case,
+        scenario=scn,
+        med_def=med_def,
+        final_dose=final_dose,
+        final_route=final_route,
+        current_vitals=cur_vitals,
+        done_interventions=done_interventions,
+    )
+
+    # 3. Prevent duplicate administration unless explicitly permitted by medication spec or scenario
+    if auto_administer and not safety_flags:
+        try:
+            medication_safety.check_duplicate_administration(
+                db,
+                session_id=sid,
+                med_id=canonical_med_id,
+                spec=spec,
+                scenario=scn,
+            )
+        except medication_safety.MedicationValidationError as exc:
+            _record_invalid_rejection(exc)
+            raise
+
+    rx_id = "rx-" + secrets.token_hex(6)
 
     if safety_flags:
         status = "blocked_contraindicated"
@@ -1732,14 +1812,13 @@ def create_prescription_and_administer(
     else:
         status = "administered" if auto_administer else "verified_and_dispensed"
         pharmacist_note = (
-            f"Dr. Jean-Luc Habimana (Clinical Pharmacist): Verified '{med_name}' ({final_dose}, {final_route}). "
-            "No allergy, pregnancy, or renal contraindications detected. Dispensed to bedside eMAR."
+            f"Dr. Jean-Luc Habimana (Clinical Pharmacist): Verified '{med_name}' ({final_dose}, {final_route}, {final_frequency}). "
+            "No allergy, pregnancy, renal, or haemodynamic contraindications detected. Dispensed to bedside eMAR."
         )
         administered_at = now if auto_administer else None
 
-        # If linked to a physiological simulation intervention, execute it in simulation engine
-        sim_key = med_def.get("sim_intervention") if med_def else None
-        scn = simulation.resolve_scenario(case["id"], case)
+        # Only alter physiological state after a valid, non-contraindicated, prerequisite-met intervention
+        sim_key = med_def.get("sim_intervention")
         if auto_administer and sim_key and scn and sim_key in scn["interventions"]:
             st = simulation.replay(scn, events)
             res = simulation.intervene(scn, st, sim_key)
@@ -1754,13 +1833,16 @@ def create_prescription_and_administer(
                     "prescription_id": rx_id,
                 },
                 actor_user_id=actor_uid,
+                actor_role=actor_role,
             )
             events = encounter_ledger.get_events(db, sid)
-        st_after = simulation.replay(scn, events)
-        cur_after = simulation.current_state(scn, st_after)
-        sim_state = {**cur_after, "done_interventions": list(st_after["done"].keys())}
+        if scn:
+            st_after = simulation.replay(scn, events)
+            cur_after = simulation.current_state(scn, st_after)
+            sim_state = {**cur_after, "done_interventions": list(st_after["done"].keys())}
+        else:
+            sim_state = None
 
-    sess_inst = session_row["institution_id"] if "institution_id" in session_row.keys() else None
     db.execute(
         """INSERT INTO prescriptions(
              prescription_id,session_id,institution_id,case_id,med_id,medication_name,dose,route,
@@ -1772,11 +1854,11 @@ def create_prescription_and_administer(
             sid,
             sess_inst,
             case["id"],
-            med_id,
+            canonical_med_id,
             med_name,
             final_dose,
             final_route,
-            frequency,
+            final_frequency,
             indication,
             prescribed_by,
             status,
@@ -1795,34 +1877,38 @@ def create_prescription_and_administer(
             "at": now,
             "type": "prescription",
             "prescription_id": rx_id,
+            "med_id": canonical_med_id,
             "medication_name": med_name,
             "dose": final_dose,
             "route": final_route,
+            "frequency": final_frequency,
             "status": status,
+            "prescribed_by": prescribed_by,
             "safety_flags": safety_flags,
         },
         actor_user_id=actor_uid,
+        actor_role=actor_role,
     )
 
     write_audit_event(
         db,
-        actor_user_id=session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None,
-        institution_id=session_row["institution_id"] if "institution_id" in session_row.keys() else None,
+        actor_user_id=actor_uid,
+        institution_id=sess_inst,
         action="prescription.created",
         resource_type="prescription",
         resource_id=rx_id,
         outcome="denied" if safety_flags else "success",
-        metadata_json=json.dumps({"session_id": sid, "med_id": med_id, "status": status}),
+        metadata_json=json.dumps({"session_id": sid, "med_id": canonical_med_id, "dose": final_dose, "route": final_route, "status": status}),
     )
 
     return {
         "prescription_id": rx_id,
         "session_id": sid,
-        "med_id": med_id,
+        "med_id": canonical_med_id,
         "medication_name": med_name,
         "dose": final_dose,
         "route": final_route,
-        "frequency": frequency,
+        "frequency": final_frequency,
         "indication": indication,
         "status": status,
         "pharmacist_note": pharmacist_note,
@@ -1841,8 +1927,10 @@ def administer_prescription(
     case: dict[str, Any],
     prescription_id: str,
     administered_by: str,
+    actor_user_id: str | None = None,
+    actor_role: str | None = None,
 ) -> dict[str, Any]:
-    """Execute eMAR medication administration for a pharmacist-verified prescription, blocking unsafe/duplicate transitions."""
+    """Execute eMAR medication administration for a pharmacist-verified prescription, blocking unsafe/duplicate/prerequisite-unmet transitions."""
     sid = int(session_row["id"])
     sess_inst = (session_row["institution_id"] if "institution_id" in session_row.keys() else None) or None
     if sess_inst:
@@ -1869,14 +1957,76 @@ def administer_prescription(
             f"INVALID eMAR WORKFLOW TRANSITION: Prescription '{rx['medication_name']}' ({prescription_id}) "
             f"has already been administered at {rx['administered_at']}."
         )
+    if rx["status"] != "verified_and_dispensed":
+        raise WorkflowTransitionError(
+            f"INVALID eMAR WORKFLOW TRANSITION: Prescription '{rx['medication_name']}' ({prescription_id}) "
+            f"is in status '{rx['status']}' and must be verified and dispensed before administration."
+        )
 
     now = utc_now()
-    actor_uid = session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None
+    actor_uid = actor_user_id or (session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None)
     events = encounter_ledger.get_events(db, sid)
-    med_def = next((m for m in PHARMACY_CATALOGUE if m["med_id"] == rx["med_id"]), None)
-    sim_key = med_def.get("sim_intervention") if med_def else None
     scn = simulation.resolve_scenario(case["id"], case)
 
+    # Re-validate catalogue entry, duplicate administration, live vitals, and intervention prerequisites at eMAR time
+    med_def, spec = medication_safety.get_catalogue_medication(rx["med_id"], PHARMACY_CATALOGUE)
+    medication_safety.check_duplicate_administration(
+        db,
+        session_id=sid,
+        med_id=med_def["med_id"],
+        spec=spec,
+        scenario=scn,
+        exclude_prescription_id=prescription_id,
+    )
+
+    cur_vitals: dict[str, Any] = {}
+    done_interventions: list[str] = []
+    if scn:
+        st_before = simulation.replay(scn, events)
+        cur_before = simulation.current_state(scn, st_before)
+        cur_vitals = cur_before.get("vitals") or {}
+        done_interventions = list(st_before["done"].keys())
+
+    live_flags = medication_safety.evaluate_patient_medication_safety(
+        case=case,
+        scenario=scn,
+        med_def=med_def,
+        final_dose=rx["dose"],
+        final_route=rx["route"],
+        current_vitals=cur_vitals,
+        done_interventions=done_interventions,
+    )
+    if live_flags:
+        encounter_ledger.append_event(
+            db,
+            sid,
+            {
+                "at": now,
+                "type": "emar_administration_blocked",
+                "prescription_id": prescription_id,
+                "med_id": rx["med_id"],
+                "medication_name": rx["medication_name"],
+                "administered_by": administered_by,
+                "safety_flags": live_flags,
+            },
+            actor_user_id=actor_uid,
+            actor_role=actor_role,
+        )
+        write_audit_event(
+            db,
+            actor_user_id=actor_uid,
+            institution_id=sess_inst,
+            action="prescription.administration_blocked",
+            resource_type="prescription",
+            resource_id=prescription_id,
+            outcome="denied",
+            metadata_json=json.dumps({"session_id": sid, "med_id": rx["med_id"], "flags": live_flags}),
+        )
+        raise WorkflowTransitionError(
+            f"UNSAFE MEDICATION ADMINISTRATION BLOCKED: {' '.join(live_flags)}"
+        )
+
+    sim_key = med_def.get("sim_intervention")
     if sim_key and scn and sim_key in scn["interventions"]:
         st = simulation.replay(scn, events)
         res = simulation.intervene(scn, st, sim_key)
@@ -1891,6 +2041,7 @@ def administer_prescription(
                 "prescription_id": prescription_id,
             },
             actor_user_id=actor_uid,
+            actor_role=actor_role,
         )
 
     encounter_ledger.append_event(
@@ -1900,12 +2051,14 @@ def administer_prescription(
             "at": now,
             "type": "emar_administration",
             "prescription_id": prescription_id,
+            "med_id": rx["med_id"],
             "medication_name": rx["medication_name"],
             "dose": rx["dose"],
             "route": rx["route"],
             "administered_by": administered_by,
         },
         actor_user_id=actor_uid,
+        actor_role=actor_role,
     )
     if sess_inst:
         db.execute(
@@ -1919,14 +2072,17 @@ def administer_prescription(
         )
 
     events = encounter_ledger.get_events(db, sid)
-    st_after = simulation.replay(scn, events)
-    cur_after = simulation.current_state(scn, st_after)
-    sim_state = {**cur_after, "done_interventions": list(st_after["done"].keys())}
+    if scn:
+        st_after = simulation.replay(scn, events)
+        cur_after = simulation.current_state(scn, st_after)
+        sim_state = {**cur_after, "done_interventions": list(st_after["done"].keys())}
+    else:
+        sim_state = None
 
     write_audit_event(
         db,
-        actor_user_id=session_row["owner_user_id"] if "owner_user_id" in session_row.keys() else None,
-        institution_id=session_row["institution_id"] if "institution_id" in session_row.keys() else None,
+        actor_user_id=actor_uid,
+        institution_id=sess_inst,
         action="prescription.administered",
         resource_type="prescription",
         resource_id=prescription_id,
