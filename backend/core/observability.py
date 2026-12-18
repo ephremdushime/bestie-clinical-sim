@@ -1,10 +1,11 @@
-"""Structured JSON observability, request-ID propagation, and redaction helpers (WP6.7).
+"""Structured JSON observability, operational security monitoring, and redaction helpers (WP6.7 / WP-12).
 
 Design guarantees:
 - Every HTTP request receives a safe correlation ID (`X-Request-ID`) returned in response headers.
-- Structured JSON logs record request latency, status, route, and auth-failure signals.
-- Sensitive fields (passwords, bearer/session/reset tokens, invite codes, secrets, and
-  unnecessary clinical free-text/transcripts) are strictly redacted before serialization.
+- Structured JSON logs record request latency, status, route, failed authentication/authorization,
+  WebSocket failures, and abnormal session activity without exposing secrets or sensitive learner data.
+- Sensitive dictionary keys AND inline secret/PII patterns (Bearer tokens, API keys, JWTs,
+  passwords, WS tickets, emails) are strictly redacted before serialization.
 """
 from __future__ import annotations
 
@@ -36,8 +37,26 @@ SENSITIVE_KEY_MARKERS = (
     "reset_code",
     "credential",
     "private_key",
+    "signing_key",
+    "backup_key",
+    "database_url",
+    "dsn",
     "transcript",
     "audio",
+    "email",
+    "learner_name",
+    "display_name",
+    "student_message",
+    "patient_reply",
+    "ticket",
+)
+
+_INLINE_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "[REDACTED_KEY]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}"), "[REDACTED_JWT]"),
+    (re.compile(r"(?i)(password|passwd|token|secret|ticket|api_key)\s*[=:]\s*[^\s&;,\"']+"), r"\1=[REDACTED]"),
+    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
 )
 
 logger = logging.getLogger("bestie.api")
@@ -50,7 +69,7 @@ if not logger.handlers:
 
 
 class _OperationalMetrics:
-    """Thread-safe in-memory counters for operational telemetry (no PII)."""
+    """Thread-safe in-memory counters for operational & security telemetry (zero PII)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -58,6 +77,8 @@ class _OperationalMetrics:
         self.errors_5xx_total = 0
         self.auth_failures_total = 0
         self.slow_requests_total = 0
+        self.ws_failures_total = 0
+        self.abnormal_session_activity_total = 0
 
     def record(self, status_code: int, duration_ms: float) -> None:
         with self._lock:
@@ -69,6 +90,14 @@ class _OperationalMetrics:
             if duration_ms >= 1500.0:
                 self.slow_requests_total += 1
 
+    def record_ws_failure(self) -> None:
+        with self._lock:
+            self.ws_failures_total += 1
+
+    def record_abnormal_session(self) -> None:
+        with self._lock:
+            self.abnormal_session_activity_total += 1
+
     def snapshot(self) -> dict[str, int]:
         with self._lock:
             return {
@@ -76,6 +105,8 @@ class _OperationalMetrics:
                 "errors_5xx_total": self.errors_5xx_total,
                 "auth_failures_total": self.auth_failures_total,
                 "slow_requests_total": self.slow_requests_total,
+                "ws_failures_total": self.ws_failures_total,
+                "abnormal_session_activity_total": self.abnormal_session_activity_total,
             }
 
 
@@ -89,8 +120,17 @@ def sanitize_request_id(raw: str | None) -> str:
     return f"req-{secrets.token_hex(8)}"
 
 
+def _redact_string(val: str) -> str:
+    if val.strip().lower().startswith("bearer "):
+        return "[REDACTED]"
+    out = val
+    for pat, repl in _INLINE_SECRET_PATTERNS:
+        out = pat.sub(repl, out)
+    return out
+
+
 def redact_sensitive(value: Any) -> Any:
-    """Recursively redact any dictionary key matching sensitive secret/token/PHI markers."""
+    """Recursively redact sensitive keys and inline secrets/tokens/emails before logging."""
     if isinstance(value, dict):
         cleaned: dict[str, Any] = {}
         for k, v in value.items():
@@ -102,8 +142,8 @@ def redact_sensitive(value: Any) -> Any:
         return cleaned
     if isinstance(value, list):
         return [redact_sensitive(item) for item in value]
-    if isinstance(value, str) and value.lower().startswith("bearer "):
-        return "[REDACTED]"
+    if isinstance(value, str):
+        return _redact_string(value)
     return value
 
 
@@ -116,6 +156,40 @@ def emit_structured_event(event: str, *, level: int = logging.INFO, **fields: An
     }
     logger.log(level, json.dumps(record, separators=(",", ":"), default=str))
     return record
+
+
+def record_ws_failure(
+    reason: str,
+    *,
+    session_id: int | None = None,
+    code: str | None = None,
+) -> dict[str, Any]:
+    """Increment WebSocket failure telemetry and emit a redacted structured warning event."""
+    METRICS.record_ws_failure()
+    return emit_structured_event(
+        "websocket_failure",
+        level=logging.WARNING,
+        session_id=session_id,
+        code=code or reason,
+        reason=reason,
+    )
+
+
+def record_abnormal_session_activity(
+    activity_type: str,
+    *,
+    session_id: int | None = None,
+    detail: str | None = None,
+) -> dict[str, Any]:
+    """Increment abnormal session activity counter (exam violation, escalation attempt, tamper) and emit redacted alert."""
+    METRICS.record_abnormal_session()
+    return emit_structured_event(
+        "abnormal_session_activity",
+        level=logging.WARNING,
+        session_id=session_id,
+        activity_type=activity_type,
+        detail=detail or activity_type,
+    )
 
 
 class RequestObservabilityMiddleware(BaseHTTPMiddleware):
@@ -150,7 +224,6 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         METRICS.record(status_code, duration_ms)
         response.headers["X-Request-ID"] = request_id
 
-        # Skip noisy health-probe logging when healthy unless slow; always log auth failures and errors.
         is_health = path == "/api/health" and status_code == 200 and duration_ms < 500
         if not is_health:
             event_name = "http_request"

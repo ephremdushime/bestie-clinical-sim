@@ -4,7 +4,13 @@ dist/
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
 *.db
+*.sqlite
+*.sqlite3
+*.enc
+*.key
 test-results/
 playwright-report/
 scratch/
