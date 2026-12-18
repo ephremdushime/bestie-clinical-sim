@@ -59,6 +59,7 @@ def setup_multiplayer_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db.execute("PRAGMA foreign_keys=ON")
     init_identity_schema(db)
     main.init_db()
+    main.ensure_version_snapshots()
 
     # Seed institutions
     db.execute(
@@ -125,8 +126,8 @@ def setup_multiplayer_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "inst-hospital-a",
             "2026-01-01T00:00:00+00:00",
             "Dr. Jane Mugisha",
-            "1.0.0",
-            "1.0.0",
+            main.CASES["respiratory-severe-001"].get("version", "1.0.0"),
+            main.RUBRIC_VERSION,
         ),
     )
     session_id = cur.lastrowid

@@ -159,6 +159,7 @@ def init_db():
  from patient_engine import init_patient_dialogue_schema
  from session_authorization import init_session_authorization_schema
  from encounter_roles import init_encounter_roles_schema
+ from snapshot_validator import init_snapshot_integrity_schema
  init_identity_schema(c)
  init_agent_schema(c)
  init_hospital_schema(c, CASES)
@@ -170,6 +171,7 @@ def init_db():
  init_patient_dialogue_schema(c)
  init_session_authorization_schema(c)
  init_encounter_roles_schema(c)
+ init_snapshot_integrity_schema(c)
  c.commit(); c.close()
  ensure_version_snapshots()
 init_db()
@@ -192,45 +194,18 @@ class OwnershipReconciliationRequest(BaseModel):
 # Published cases are resolved per request by institution; unassigned legacy rows are quarantined.
 
 
-def _validated_snapshot(row,kind:str):
- if not row: raise HTTPException(409,f'The pinned {kind} version is unavailable; refusing to substitute current content.')
- try: value=json.loads(row['payload'])
- except (TypeError,ValueError,json.JSONDecodeError): raise HTTPException(409,f'The pinned {kind} version is corrupt; this session is blocked for integrity review.')
- if not row['content_hash'] or not hmac.compare_digest(row['content_hash'],content_digest(value)):
-  raise HTTPException(409,f'The pinned {kind} version failed its integrity check; this session is blocked for review.')
- return value
+def _validated_snapshot(row,kind):
+ import snapshot_validator
+ return snapshot_validator.validate_snapshot_row(row,kind)
 def _validate_exam_session_pins(db,session_row):
- mode=session_row['mode'] if 'mode' in session_row.keys() else None
- if APP_ENV!='production' or mode!='exam':
-  return
- exam_id=session_row['exam_id'] if 'exam_id' in session_row.keys() else None
- if not exam_id:
-  raise HTTPException(409,'Controlled examination session has no linked examination record.')
- exam=db.execute('SELECT case_id,case_version,rubric_version,institution_id FROM exams WHERE id=?',(exam_id,)).fetchone()
- if not exam:
-  raise HTTPException(409,'Linked examination record is unavailable; assessment integrity cannot be verified.')
- session_case_version=session_row['case_version'] if 'case_version' in session_row.keys() else None
- session_rubric_version=session_row['rubric_version'] if 'rubric_version' in session_row.keys() else None
- session_institution_id=session_row['institution_id'] if 'institution_id' in session_row.keys() else None
- if (not exam['case_version'] or not exam['rubric_version'] or not exam['institution_id'] or
-     exam['case_id']!=session_row['case_id'] or
-     exam['case_version']!=session_case_version or
-     exam['rubric_version']!=session_rubric_version or
-     exam['institution_id']!=session_institution_id):
-  raise HTTPException(409,'Examination and session ownership/version pins do not match; this attempt is blocked for integrity review.')
+ import snapshot_validator
+ snapshot_validator.validate_exam_session_pins(db,session_row)
 def case_for_session(db,session_row):
- _validate_exam_session_pins(db,session_row)
- version=session_row['case_version'] if 'case_version' in session_row.keys() else None; case_id=session_row['case_id']
- if not version: raise HTTPException(409,'This session has no pinned case version; historical case state cannot be reconstructed safely.')
- row=db.execute('SELECT payload,content_hash FROM case_versions WHERE case_id=? AND version=?',(case_id,version)).fetchone()
- return _validated_snapshot(row,'case')
+ import snapshot_validator
+ return snapshot_validator.get_validated_case_snapshot(db,session_row)
 def rubric_for_session(db,session_row):
- _validate_exam_session_pins(db,session_row)
- case_id=session_row['case_id']; case_version=session_row['case_version'] if 'case_version' in session_row.keys() else None
- rubric_version=session_row['rubric_version'] if 'rubric_version' in session_row.keys() else None
- if not case_version or not rubric_version: raise HTTPException(409,'This session has no pinned rubric version; assessment integrity cannot be verified.')
- row=db.execute('SELECT payload,content_hash FROM rubric_versions WHERE case_id=? AND case_version=? AND rubric_version=?',(case_id,case_version,rubric_version)).fetchone()
- return _validated_snapshot(row,'rubric')
+ import snapshot_validator
+ return snapshot_validator.get_validated_rubric_snapshot(db,session_row)
 def next_case_version(db,case_id):
  rows=db.execute('SELECT version FROM case_versions WHERE case_id=?',(case_id,)).fetchall(); numeric=[]
  for row in rows:
@@ -961,10 +936,8 @@ def session_sim_state(sid:int,request:Request):
  check_session_access(request,s)
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
- try:
-  case_def=case_for_session(c,s)
- except Exception:
-  case_def=CASES.get(s['case_id'])
+ try: case_def=case_for_session(c,s)
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); return {'simulated':False,'status':'unsupported','clock':0.0}
  st=simulation.replay(scn,events); cur=simulation.current_state(scn,st)
@@ -993,7 +966,7 @@ def examine_patient(sid:int,body:ExamineRequest,request:Request):
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
- except Exception: case_def=CASES.get(s['case_id'])
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
@@ -1015,7 +988,7 @@ def intervene_patient(sid:int,body:InterveneRequest,request:Request):
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
- except Exception: case_def=CASES.get(s['case_id'])
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
@@ -1046,7 +1019,7 @@ def acquire_session_ecg(sid:int,body:DeviceEcgRequest,request:Request):
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
- except Exception: case_def=CASES.get(s['case_id'])
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
@@ -1078,7 +1051,7 @@ def analyze_session_abg(sid:int,body:DeviceAbgRequest,request:Request):
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
- except Exception: case_def=CASES.get(s['case_id'])
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
@@ -1112,7 +1085,7 @@ def execute_session_defibrillator(sid:int,body:DeviceDefibrillatorRequest,reques
  import encounter_ledger
  events=encounter_ledger.get_events(c,sid)
  try: case_def=case_for_session(c,s)
- except Exception: case_def=CASES.get(s['case_id'])
+ except HTTPException: c.close(); raise
  scn=simulation.resolve_scenario(s['case_id'],case_def)
  if not scn: c.close(); raise HTTPException(400,'Physiological simulation is not configured for this case.')
  st=simulation.replay(scn,events)
