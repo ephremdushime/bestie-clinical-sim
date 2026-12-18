@@ -157,6 +157,7 @@ def init_db():
  from generator.factory import init_case_factory_schema
  from department_transfers import init_department_transfer_schema
  from patient_engine import init_patient_dialogue_schema
+ from session_authorization import init_session_authorization_schema
  init_identity_schema(c)
  init_agent_schema(c)
  init_hospital_schema(c, CASES)
@@ -166,6 +167,7 @@ def init_db():
  init_case_factory_schema(c)
  init_department_transfer_schema(c)
  init_patient_dialogue_schema(c)
+ init_session_authorization_schema(c)
  c.commit(); c.close()
  ensure_version_snapshots()
 init_db()
@@ -300,30 +302,34 @@ def resolve_case_for_actor(db, case_id: str, actor: dict | None):
  except (TypeError,ValueError,json.JSONDecodeError):
   return None
 
-def check_session_access(request:Request, session_row, *, clinical_write: bool = False):
- """Strictly enforce individual session ownership, role bounds, and institutional tenant isolation."""
- from identity import LEARNER_ROLES, CLINICAL_STAFF_ROLES, has_any_permission
+def check_session_access(
+ request:Request,
+ session_row,
+ *,
+ clinical_write: bool = False,
+ require_history_access: bool = False,
+ db: sqlite3.Connection | None = None,
+):
+ """Strictly enforce centralized session authorization (ownership, explicit collaboration, tenant isolation, exam boundaries)."""
+ import session_authorization
  identity=require_identity(request)
- owner=session_row['owner_user_id'] if 'owner_user_id' in session_row.keys() else None
- sess_inst=session_row['institution_id'] if 'institution_id' in session_row.keys() else None
-
- if identity['role']!='platform_admin':
-  if not sess_inst or sess_inst!=identity.get('institution_id'):
-   raise HTTPException(403,'This session belongs to another institution.')
-
- if owner and identity['user_id']==owner:
-  return identity
-
- if identity['role'] in LEARNER_ROLES:
-  raise HTTPException(403,'This learner session belongs to another account.')
-
- if clinical_write:
-  if identity['role'] not in CLINICAL_STAFF_ROLES:
-   raise HTTPException(403,'Non-clinical roles cannot modify another clinician or learner encounter.')
-  return identity
-
- if not has_any_permission(identity, ('session:read_institution','investigation:read_institution','prescription:read_institution','session:read_all')):
-  raise HTTPException(403,'You are not authorized to view this encounter.')
+ close_db=False
+ if db is None:
+  db=conn(); close_db=True
+ try:
+  decision=session_authorization.authorize_session_access(
+   db,
+   user=identity,
+   session_row=session_row,
+   channel='rest',
+   clinical_write=clinical_write,
+   require_history_access=require_history_access,
+  )
+ finally:
+  if close_db:
+   db.close()
+ if not decision.allowed:
+  raise HTTPException(decision.status_code, decision.reason)
  return identity
 class StartSession(BaseModel):
  learner: str = Field(default='Student', min_length=1, max_length=80)
@@ -1899,29 +1905,43 @@ class WebSocketTicketRequest(BaseModel):
  room: str = Field(min_length=1,max_length=100)
  role_claim: str | None = None
 
-def _room_allowed_for_user(room_name:str,user:dict,c:sqlite3.Connection|None=None) -> bool:
- # Institution rooms permit collaboration only within the user's own institution.
- # Personal rooms are private to that exact account.
- if room_name == f"institution-{user['institution_id']}" or room_name == f"user-{user['user_id']}":
-  return True
+def _authorize_room_for_user(
+ room_name: str,
+ user: dict,
+ c: sqlite3.Connection | None = None,
+ *,
+ auth_session_hash: str | None = None,
+):
+ """Authorize WebSocket collaboration rooms using centralized session authorization for session-* rooms."""
+ import session_authorization
+ if room_name == f"institution-{user.get('institution_id')}" and user.get('institution_id'):
+  return session_authorization.AuthorizationDecision(True, 200, 'ok', 'Institution room authorized.')
+ if room_name == f"user-{user.get('user_id')}":
+  return session_authorization.AuthorizationDecision(True, 200, 'ok', 'Personal room authorized.')
  if room_name.startswith("session-"):
   sid_str = room_name.split("session-", 1)[1]
   if not sid_str.isdigit():
-   return False
+   return session_authorization.AuthorizationDecision(False, 403, 'invalid_room', 'Invalid session room identifier.')
   sid = int(sid_str)
   close_c = False
   if c is None:
    c = conn(); close_c = True
   try:
-   s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
-   if not s:
-    return False
-   if s["institution_id"]:
-    return s["institution_id"] == user.get("institution_id")
-   return s["owner_user_id"] == user.get("user_id")
+   return session_authorization.authorize_session_access(
+    c,
+    user=user,
+    session_id=sid,
+    channel='websocket',
+    require_active=True,
+    auth_session_hash=auth_session_hash,
+   )
   finally:
-   if close_c: c.close()
- return False
+   if close_c:
+    c.close()
+ return session_authorization.AuthorizationDecision(False, 403, 'room_forbidden', 'You are not authorized to join this collaboration room.')
+
+def _room_allowed_for_user(room_name:str,user:dict,c:sqlite3.Connection|None=None) -> bool:
+ return _authorize_room_for_user(room_name, user, c).allowed
 
 @app.post('/api/ws/tickets')
 def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
@@ -1939,14 +1959,15 @@ def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
  expires=created+timedelta(seconds=60)
  c=conn()
  try:
-  if not _room_allowed_for_user(body.room,user,c):
-   raise HTTPException(403,'You are not authorized to join this collaboration room.')
   # Confirm the issuing session is still live and tied to this account.
   session=c.execute("""SELECT s.user_id FROM auth_sessions s JOIN users u ON u.user_id=s.user_id
    WHERE s.token_hash=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.status='active'""",
    (auth_hash,user['user_id'],created.isoformat(timespec='seconds'))).fetchone()
   if not session:
    raise HTTPException(401,'The account session is no longer active.')
+  decision=_authorize_room_for_user(body.room,user,c,auth_session_hash=auth_hash)
+  if not decision.allowed:
+   raise HTTPException(decision.status_code, decision.reason)
   c.execute("""INSERT INTO websocket_tickets(ticket_hash,room,user_id,auth_session_hash,expires_at,created_at,role_claim)
    VALUES(?,?,?,?,?,?,?)""",(ticket_hash,body.room,user['user_id'],auth_hash,expires.isoformat(timespec='seconds'),created.isoformat(timespec='seconds'),body.role_claim))
   # Keep the table bounded without deleting still-valid tickets.
@@ -1978,18 +1999,33 @@ def _consume_websocket_ticket(ticket:str,requested_room:str):
    c.rollback(); return None
   if row['revoked_at'] or row['expires_at']<=timestamp or row['auth_expires_at']<=timestamp:
    c.rollback(); return None
+  user_dict = {
+   'user_id': row['user_id'],
+   'institution_id': row['institution_id'],
+   'role': row['role'],
+   'display_name': row['display_name'] or 'Participant',
+  }
+  access_meta = {
+   'access_kind': 'room',
+   'allow_history_access': False,
+   'min_allowed_seq': 0,
+   'collaborator_role': None,
+  }
   if requested_room.startswith("session-"):
-   sid_str = requested_room.split("session-", 1)[1]
-   if not sid_str.isdigit():
+   decision = _authorize_room_for_user(
+    requested_room,
+    user_dict,
+    c,
+    auth_session_hash=row['auth_session_hash'],
+   )
+   if not decision.allowed:
     c.rollback(); return None
-   sid = int(sid_str)
-   s_row = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
-   if not s_row:
-    c.rollback(); return None
-   if s_row["institution_id"] and s_row["institution_id"] != row["institution_id"]:
-    c.rollback(); return None
-   if not s_row["institution_id"] and s_row["owner_user_id"] != row["user_id"]:
-    c.rollback(); return None
+   access_meta = {
+    'access_kind': decision.access_kind,
+    'allow_history_access': decision.allow_history_access,
+    'min_allowed_seq': decision.min_allowed_seq,
+    'collaborator_role': decision.collaborator_role,
+   }
   elif requested_room not in (f"institution-{row['institution_id']}",f"user-{row['user_id']}"):
    c.rollback(); return None
   changed=c.execute("UPDATE websocket_tickets SET used_at=? WHERE ticket_hash=? AND used_at IS NULL AND expires_at>?",
@@ -2003,6 +2039,8 @@ def _consume_websocket_ticket(ticket:str,requested_room:str):
    'role': row['role'],
    'display_name': row['display_name'] or 'Participant',
    'role_claim': row['role_claim'] if 'role_claim' in row.keys() else None,
+   'auth_session_hash': row['auth_session_hash'],
+   **access_meta,
   }
  finally:
   c.close()
@@ -2067,22 +2105,77 @@ async def room(ws:WebSocket,room:str):
 class SessionTicketRequest(BaseModel):
  role_claim: str | None = None
 
+class SessionCollaboratorGrantRequest(BaseModel):
+ user_id: str = Field(min_length=1, max_length=160)
+ encounter_role: str | None = Field(default=None, max_length=64)
+ allow_history_access: bool = False
+
+@app.post('/api/sessions/{sid}/collaborators')
+def add_session_collaborator(sid: int, body: SessionCollaboratorGrantRequest, request: Request):
+ user = require_identity(request)
+ import session_authorization
+ c = conn()
+ try:
+  record = session_authorization.grant_session_collaborator(
+   c,
+   session_id=sid,
+   target_user_id=body.user_id,
+   granted_by=user,
+   encounter_role=body.encounter_role,
+   allow_history_access=body.allow_history_access,
+  )
+  c.commit()
+  return {'collaborator': record}
+ except LookupError as exc:
+  c.rollback(); raise HTTPException(404, str(exc))
+ except PermissionError as exc:
+  c.rollback(); raise HTTPException(403, str(exc))
+ except ValueError as exc:
+  c.rollback(); raise HTTPException(409, str(exc))
+ finally:
+  c.close()
+
+@app.get('/api/sessions/{sid}/collaborators')
+def get_session_collaborators(sid: int, request: Request):
+ require_identity(request)
+ import session_authorization
+ c = conn()
+ try:
+  s = c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+  if not s:
+   raise HTTPException(404, 'Session not found.')
+  check_session_access(request, s, clinical_write=False, db=c)
+  return {'session_id': sid, 'collaborators': session_authorization.list_session_collaborators(c, sid)}
+ finally:
+  c.close()
+
+@app.delete('/api/sessions/{sid}/collaborators/{target_user_id}')
+def remove_session_collaborator(sid: int, target_user_id: str, request: Request):
+ user = require_identity(request)
+ import session_authorization, multiplayer_hub
+ c = conn()
+ try:
+  revoked = session_authorization.revoke_session_collaborator(
+   c,
+   session_id=sid,
+   target_user_id=target_user_id,
+   revoked_by=user,
+  )
+  c.commit()
+ except LookupError as exc:
+  c.rollback(); raise HTTPException(404, str(exc))
+ except PermissionError as exc:
+  c.rollback(); raise HTTPException(403, str(exc))
+ finally:
+  c.close()
+ multiplayer_hub.hub.disconnect_user_sync(sid, target_user_id, reason='Session collaboration authorization revoked.')
+ return {'session_id': sid, 'user_id': target_user_id, 'revoked': revoked}
+
 @app.post('/api/sessions/{sid}/ws-ticket')
 def create_session_websocket_ticket(sid: int, body: SessionTicketRequest | None = None, request: Request = None):
  user = current_identity_user(request)
  if not user:
   raise HTTPException(401, 'A valid individual account session is required for collaboration.')
- c = conn()
- try:
-  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
-  if not s:
-   raise HTTPException(404, 'Session not found.')
-  if s["institution_id"] and s["institution_id"] != user.get("institution_id"):
-   raise HTTPException(403, 'You are not authorized to join this session collaboration room.')
-  if not s["institution_id"] and s["owner_user_id"] != user.get("user_id"):
-   raise HTTPException(403, 'You are not authorized to join this session collaboration room.')
- finally:
-  c.close()
  room_name = f"session-{sid}"
  ticket_req = WebSocketTicketRequest(room=room_name, role_claim=(body.role_claim if body else None))
  return create_websocket_ticket(ticket_req, request)
@@ -2104,10 +2197,10 @@ def get_session_multiplayer_roster(sid: int, request: Request):
  user = require_identity(request)
  c = conn()
  try:
-  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+  s = c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
   if not s:
    raise HTTPException(404, 'Session not found.')
-  check_session_access(request, s, clinical_write=False)
+  check_session_access(request, s, clinical_write=False, db=c)
  finally:
   c.close()
  import multiplayer_hub
@@ -2118,10 +2211,10 @@ def get_session_multiplayer_state(sid: int, request: Request):
  user = require_identity(request)
  c = conn()
  try:
-  s = c.execute("SELECT id, institution_id, owner_user_id FROM sessions WHERE id=?", (sid,)).fetchone()
+  s = c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
   if not s:
    raise HTTPException(404, 'Session not found.')
-  check_session_access(request, s, clinical_write=False)
+  check_session_access(request, s, clinical_write=False, db=c)
   import multiplayer_hub
   snap = multiplayer_hub.get_session_snapshot(c, sid)
  finally:
@@ -3140,7 +3233,7 @@ def list_session_ledger_events(sid: int, request: Request):
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s:
    raise HTTPException(404, 'Session not found.')
-  check_session_access(request, s)
+  check_session_access(request, s, require_history_access=True, db=c)
   import encounter_ledger
   from identity import LEARNER_ROLES
   entries = encounter_ledger.get_ledger_entries(c, sid)
@@ -3361,7 +3454,7 @@ def session_replay_endpoint(sid: int, request: Request):
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s:
    raise HTTPException(404, 'Session not found.')
-  check_session_access(request, s)
+  check_session_access(request, s, require_history_access=True, db=c)
   try:
    replay = get_session_replay(c, session_id=sid, cases_dict=CASES)
    return replay

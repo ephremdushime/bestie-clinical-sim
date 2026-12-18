@@ -42,6 +42,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 import clinical_rules
 import encounter_ledger
+import session_authorization
 import simulation
 
 logger = logging.getLogger("multiplayer_hub")
@@ -149,6 +150,10 @@ class Participant:
     joined_at: str
     last_heartbeat: float = field(default_factory=time.monotonic)
     last_seq: int = 0
+    auth_session_hash: str | None = None
+    access_kind: str = "owner"
+    allow_history_access: bool = False
+    min_allowed_seq: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -223,6 +228,37 @@ class MultiplayerHub:
         room = self.get_room(session_id)
         return room.get_roster() if room else []
 
+    async def disconnect_user(self, session_id: int, user_id: str, *, reason: str = "Authorization revoked.") -> int:
+        """Immediately disconnect all active WebSockets for a revoked user in a session room."""
+        room = self.get_room(session_id)
+        if not room:
+            return 0
+        targets = [ws for ws, p in list(room.participants.items()) if p.user_id == user_id]
+        for ws in targets:
+            try:
+                await ws.send_json({"type": "error", "code": "authorization_revoked", "message": reason})
+            except Exception:
+                pass
+            try:
+                await ws.close(code=1008)
+            except Exception:
+                pass
+            room.remove_connection(ws)
+        return len(targets)
+
+    def disconnect_user_sync(self, session_id: int, user_id: str, *, reason: str = "Authorization revoked.") -> None:
+        room = self.get_room(session_id)
+        if not room or not room.participants:
+            return
+        try:
+            loop = self.main_loop or asyncio.get_running_loop()
+            if loop and loop.is_running():
+                asyncio.run_coroutine_threadsafe(
+                    self.disconnect_user(session_id, user_id, reason=reason), loop
+                )
+        except Exception:
+            pass
+
     async def broadcast_to_room(
         self, session_id: int, message: dict[str, Any], exclude_ws: WebSocket | None = None
     ) -> None:
@@ -280,7 +316,31 @@ class MultiplayerHub:
             pass
 
         role_claim = principal.get("role_claim")
-        encounter_role = resolve_encounter_role(principal.get("role", "learner"), role_claim)
+        try:
+            encounter_role = resolve_encounter_role(principal.get("role", "learner"), role_claim)
+        except ValueError:
+            await ws.close(code=1008)
+            return
+
+        # Re-verify full session authorization before accepting WebSocket admission
+        admit_db = db_factory()
+        try:
+            admit_decision = session_authorization.authorize_session_access(
+                admit_db,
+                user=principal,
+                session_id=session_id,
+                channel="websocket",
+                require_active=True,
+                auth_session_hash=principal.get("auth_session_hash"),
+                encounter_role=encounter_role,
+            )
+        finally:
+            admit_db.close()
+
+        if not admit_decision.allowed:
+            await ws.close(code=1008)
+            return
+
         participant = Participant(
             user_id=principal["user_id"],
             display_name=principal.get("display_name") or "Participant",
@@ -289,6 +349,10 @@ class MultiplayerHub:
             institution_id=principal.get("institution_id"),
             joined_at=utc_now(),
             last_heartbeat=time.monotonic(),
+            auth_session_hash=principal.get("auth_session_hash"),
+            access_kind=admit_decision.access_kind,
+            allow_history_access=admit_decision.allow_history_access,
+            min_allowed_seq=admit_decision.min_allowed_seq,
         )
 
         room = self.get_or_create_room(session_id)
@@ -301,7 +365,7 @@ class MultiplayerHub:
         finally:
             db.close()
 
-        # Send initial joined handshake with current room snapshot
+        # Send initial joined handshake with current room snapshot (never dumps historical events)
         await ws.send_json({
             "type": "joined",
             "session_id": session_id,
@@ -309,6 +373,8 @@ class MultiplayerHub:
             "display_name": participant.display_name,
             "encounter_role": participant.encounter_role,
             "current_seq": snapshot.get("current_seq", 0),
+            "allow_history_access": participant.allow_history_access,
+            "min_allowed_seq": participant.min_allowed_seq,
             "roster": room.get_roster(),
             "state": snapshot.get("state"),
             "patient": snapshot.get("patient"),
@@ -338,15 +404,84 @@ class MultiplayerHub:
 
                 msg_type = data.get("type", "")
 
+                if msg_type == "leave":
+                    break
+
+                # Immediately enforce revocation, session expiry, and collaborator removal on every frame
+                recheck_db = db_factory()
+                try:
+                    live_decision = session_authorization.authorize_session_access(
+                        recheck_db,
+                        user={
+                            "user_id": participant.user_id,
+                            "institution_id": participant.institution_id,
+                            "role": participant.user_role,
+                            "display_name": participant.display_name,
+                        },
+                        session_id=session_id,
+                        channel="websocket",
+                        require_active=True,
+                        auth_session_hash=participant.auth_session_hash,
+                        encounter_role=participant.encounter_role,
+                    )
+                finally:
+                    recheck_db.close()
+
+                if not live_decision.allowed:
+                    try:
+                        await ws.send_json({
+                            "type": "error",
+                            "code": live_decision.code,
+                            "message": live_decision.reason,
+                        })
+                    except Exception:
+                        pass
+                    try:
+                        await ws.close(code=1008)
+                    except Exception:
+                        pass
+                    break
+
+                participant.allow_history_access = live_decision.allow_history_access
+                participant.min_allowed_seq = live_decision.min_allowed_seq
+
                 if msg_type == "ping" or msg_type == "heartbeat":
                     participant.last_heartbeat = time.monotonic()
                     await ws.send_json({"type": "pong", "timestamp": utc_now()})
                     continue
 
                 if msg_type == "sync" or msg_type == "catchup":
-                    from_seq = int(data.get("from_seq") or data.get("last_seq") or 0)
+                    try:
+                        from_seq = int(data.get("from_seq") if data.get("from_seq") is not None else (data.get("last_seq") or 0))
+                    except (TypeError, ValueError):
+                        await ws.send_json({"type": "error", "code": "bad_request", "message": "from_seq must be an integer."})
+                        continue
+                    if from_seq < 0:
+                        from_seq = 0
                     sync_db = db_factory()
                     try:
+                        hist_decision = session_authorization.authorize_session_access(
+                            sync_db,
+                            user={
+                                "user_id": participant.user_id,
+                                "institution_id": participant.institution_id,
+                                "role": participant.user_role,
+                                "display_name": participant.display_name,
+                            },
+                            session_id=session_id,
+                            channel="websocket",
+                            require_active=True,
+                            requested_from_seq=from_seq,
+                            auth_session_hash=participant.auth_session_hash,
+                        )
+                        if not hist_decision.allowed:
+                            await ws.send_json({
+                                "type": "error",
+                                "code": hist_decision.code,
+                                "message": hist_decision.reason,
+                                "min_allowed_seq": hist_decision.min_allowed_seq,
+                            })
+                            continue
                         events = get_catchup_events(sync_db, session_id, from_seq=from_seq)
                         snap = get_session_snapshot(sync_db, session_id)
                     finally:
