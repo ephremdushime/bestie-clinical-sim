@@ -641,13 +641,14 @@ export class ClinicalAdapter {
     });
   }
 
-  // --- Multiplayer Shared Encounter (Phase 7 / TD-08) ---
+  // --- Multiplayer Shared Encounter (Phase 7 / TD-08, WP-02 server-controlled roles) ---
 
-  async getMultiplayerTicket(sessionId = null, roleClaim = 'doctor') {
+  async getMultiplayerTicket(sessionId = null, roleClaim = null) {
     const sid = sessionId || (this._need(), this.session.session_id);
+    const body = roleClaim ? { role_claim: roleClaim } : {};
     return await this._request(`/sessions/${sid}/ws-ticket`, {
       method: 'POST',
-      body: JSON.stringify({ role_claim: roleClaim }),
+      body: JSON.stringify(body),
     });
   }
 
@@ -663,7 +664,7 @@ export class ClinicalAdapter {
 
   connectMultiplayer({
     sessionId = null,
-    roleClaim = 'doctor',
+    roleClaim = null,
     lastSeq = 0,
     wsUrl = null,
     wsFactory = null,
@@ -740,6 +741,7 @@ export class ClinicalAdapter {
     const type = data.type;
 
     if (type === 'joined') {
+      if (data.encounter_role) this.multiplayerRole = data.encounter_role;
       this.lastMultiplayerSeq = data.current_seq || this.lastMultiplayerSeq;
       this.multiplayerRoster = data.roster || [];
       if (data.state) this.patientState = data.state;

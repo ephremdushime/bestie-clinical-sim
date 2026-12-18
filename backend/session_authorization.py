@@ -33,15 +33,9 @@ from identity import (
     utc_now,
     write_audit_event,
 )
+import encounter_roles
 
-VALID_WS_ENCOUNTER_ROLES = frozenset({
-    "doctor",
-    "triage_nurse",
-    "observer",
-    "student_clinician",
-    "instructor_observer",
-    "authorized_supervisor",
-})
+VALID_WS_ENCOUNTER_ROLES = encounter_roles.VALID_ENCOUNTER_ROLES - {"platform_admin_only"}
 
 
 @dataclass(frozen=True)
@@ -555,8 +549,21 @@ def grant_session_collaborator(
     if target["role"] == "platform_admin":
         raise PermissionError("Platform administrators cannot be added as clinical encounter collaborators.")
 
-    if encounter_role is not None and encounter_role not in VALID_WS_ENCOUNTER_ROLES:
-        raise ValueError(f"Unsupported encounter role: '{encounter_role}'.")
+    if encounter_role is not None:
+        if not is_educator:
+            raise PermissionError("Only authorized educators may assign explicit encounter roles.")
+        normalized_role = str(encounter_role).strip().casefold()
+        if normalized_role not in VALID_WS_ENCOUNTER_ROLES:
+            raise ValueError(f"Unsupported encounter role: '{encounter_role}'.")
+        if not encounter_roles.is_role_permitted_for_account(target["role"], normalized_role):
+            raise PermissionError(
+                f"Account role '{target['role']}' cannot be assigned encounter role '{normalized_role}'."
+            )
+        resolved_collab_role = normalized_role
+    else:
+        resolved_collab_role = encounter_roles.default_encounter_role_for_account(target["role"])
+        if resolved_collab_role == "platform_admin_only":
+            raise PermissionError("Target account role has no permitted clinical encounter role.")
 
     # Joining a collaboration never exposes prior history unless explicitly granted by owner/educator
     current_seq = _current_session_seq(db, session_id)
@@ -579,7 +586,7 @@ def grant_session_collaborator(
             target_user_id,
             sess_inst,
             actor_uid,
-            encounter_role,
+            resolved_collab_role,
             1 if allow_history_access else 0,
             0 if allow_history_access else current_seq,
             now,
@@ -597,7 +604,7 @@ def grant_session_collaborator(
         metadata_json=json.dumps(
             {
                 "target_user_id": target_user_id,
-                "encounter_role": encounter_role,
+                "encounter_role": resolved_collab_role,
                 "allow_history_access": bool(allow_history_access),
                 "joined_from_seq": 0 if allow_history_access else current_seq,
             },
@@ -611,7 +618,7 @@ def grant_session_collaborator(
         "user_id": target_user_id,
         "display_name": target["display_name"],
         "account_role": target["role"],
-        "encounter_role": encounter_role,
+        "encounter_role": resolved_collab_role,
         "allow_history_access": bool(allow_history_access),
         "joined_from_seq": 0 if allow_history_access else current_seq,
         "granted_by_user_id": actor_uid,

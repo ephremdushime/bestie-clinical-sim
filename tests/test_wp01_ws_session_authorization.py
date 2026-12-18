@@ -161,16 +161,16 @@ def test_revoked_user_and_revoked_collaborator_blocked_immediately(tmp_path, mon
     with TestClient(main.app) as client:
         sid = _start_practice_session(client, env["hdr"]["stu_a1"])
 
-        # Explicitly authorize Student A2 as collaborator
+        # Explicitly authorize Student A2 as collaborator (server assigns default student_clinician role)
         grant = client.post(
             f"/api/sessions/{sid}/collaborators",
             headers=env["hdr"]["stu_a1"],
-            json={"user_id": env["uids"]["stu_a2"], "encounter_role": "observer"},
+            json={"user_id": env["uids"]["stu_a2"]},
         )
         assert grant.status_code == 200, grant.text
 
-        # Student A2 obtains ticket and connects cleanly
-        t_res = client.post(f"/api/sessions/{sid}/ws-ticket", headers=env["hdr"]["stu_a2"], json={"role_claim": "observer"})
+        # Student A2 obtains ticket and connects cleanly (no client role_claim needed)
+        t_res = client.post(f"/api/sessions/{sid}/ws-ticket", headers=env["hdr"]["stu_a2"], json={})
         assert t_res.status_code == 200, t_res.text
 
         with client.websocket_connect(f"/ws/session/{sid}?ticket={t_res.json()['ticket']}") as ws_collab:
@@ -261,7 +261,7 @@ def test_authorized_collaborator_and_event_history_restriction(tmp_path, monkeyp
         grant = client.post(
             f"/api/sessions/{sid}/collaborators",
             headers=env["hdr"]["stu_a1"],
-            json={"user_id": env["uids"]["stu_a2"], "encounter_role": "observer"},
+            json={"user_id": env["uids"]["stu_a2"]},
         )
         assert grant.status_code == 200, grant.text
         joined_from_seq = grant.json()["collaborator"]["joined_from_seq"]
@@ -273,7 +273,7 @@ def test_authorized_collaborator_and_event_history_restriction(tmp_path, monkeyp
         assert client.get(f"/api/sessions/{sid}/replay", headers=env["hdr"]["stu_a2"]).status_code == 403
 
         # WebSocket join succeeds but requesting pre-join catch-up (from_seq=0) is rejected
-        ticket = client.post(f"/api/sessions/{sid}/ws-ticket", headers=env["hdr"]["stu_a2"], json={"role_claim": "observer"}).json()["ticket"]
+        ticket = client.post(f"/api/sessions/{sid}/ws-ticket", headers=env["hdr"]["stu_a2"], json={}).json()["ticket"]
         with client.websocket_connect(f"/ws/session/{sid}?ticket={ticket}") as ws:
             joined = ws.receive_json()
             assert joined["type"] == "joined"

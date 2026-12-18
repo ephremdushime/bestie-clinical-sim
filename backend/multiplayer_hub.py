@@ -42,60 +42,15 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 import clinical_rules
 import encounter_ledger
+import encounter_roles
 import session_authorization
 import simulation
 
 logger = logging.getLogger("multiplayer_hub")
 
-VALID_ENCOUNTER_ROLES = {"doctor", "triage_nurse", "observer"}
-
-ENCOUNTER_ROLE_PERMISSIONS: dict[str, set[str]] = {
-    "doctor": {
-        "examine",
-        "intervene",
-        "prescribe",
-        "order",
-        "triage",
-        "transfer",
-        "sbar",
-        "note",
-        "device",
-        "chat",
-        "administer",
-    },
-    "triage_nurse": {
-        "examine",
-        "intervene",
-        "order",
-        "triage",
-        "note",
-        "device",
-        "chat",
-        "administer",
-        "sbar",
-    },
-    "observer": {
-        "chat",
-    },
-}
-
-ROLE_FORBIDDEN_RATIONALE: dict[str, dict[str, str]] = {
-    "triage_nurse": {
-        "prescribe": "Role 'triage_nurse' cannot initiate new prescriptions. Independent prescription requires physician order.",
-        "transfer": "Role 'triage_nurse' cannot authorize patient transfer. Transfer requires physician handover.",
-    },
-    "observer": {
-        "examine": "Role 'observer' is read-only. Physical examination is reserved for active clinical leads.",
-        "intervene": "Role 'observer' is read-only. Resuscitation interventions are reserved for the clinical team.",
-        "prescribe": "Role 'observer' is read-only. Prescriptions require physician order.",
-        "order": "Role 'observer' is read-only. Diagnostic investigations require clinician order.",
-        "triage": "Role 'observer' is read-only. Triage assessment requires triage nurse or clinician.",
-        "transfer": "Role 'observer' is read-only. Patient transfer requires physician handover.",
-        "device": "Role 'observer' is read-only. Device telemetry actuation requires bedside clinician.",
-        "administer": "Role 'observer' is read-only. Bedside eMAR administration requires nursing or medical credentials.",
-        "note": "Role 'observer' is read-only. Formal clinical records require credentialed team members.",
-    },
-}
+VALID_ENCOUNTER_ROLES = set(encounter_roles.VALID_ENCOUNTER_ROLES)
+ENCOUNTER_ROLE_PERMISSIONS = encounter_roles.ENCOUNTER_ROLE_CAPABILITIES
+ROLE_FORBIDDEN_RATIONALE = encounter_roles.ROLE_FORBIDDEN_RATIONALE
 
 
 def utc_now() -> str:
@@ -103,41 +58,23 @@ def utc_now() -> str:
 
 
 def resolve_encounter_role(user_account_role: str, role_claim: str | None = None) -> str:
-    """Resolve and validate the participant's encounter role."""
-    if role_claim:
-        normalized = role_claim.strip().lower()
-        if normalized in ("doctor", "physician", "resus_doctor", "lead", "senior_doctor"):
-            return "doctor"
-        if normalized in ("nurse", "triage_nurse", "bedside_nurse", "triage", "nursing_student"):
-            return "triage_nurse"
-        if normalized in ("observer", "student", "scribe", "spectator"):
-            return "observer"
-        if normalized in VALID_ENCOUNTER_ROLES:
-            return normalized
-        raise ValueError(
-            f"Invalid encounter role claim: '{role_claim}'. Must be one of {sorted(VALID_ENCOUNTER_ROLES)}."
-        )
-
-    # Account-based default inference
-    if user_account_role in ("nurse", "nursing_student"):
-        return "triage_nurse"
-    if user_account_role in ("observer", "scribe"):
-        return "observer"
-    return "doctor"
+    """Server-derived encounter role resolution (WP-02): ignores client `role_claim`, deny-by-default."""
+    role = encounter_roles.default_encounter_role_for_account(user_account_role)
+    if role == "platform_admin_only":
+        raise PermissionError(f"Account role '{user_account_role}' is not permitted to hold a clinical encounter role.")
+    return role
 
 
-def can_perform_action(encounter_role: str, action: str) -> tuple[bool, str | None]:
-    """Check if an encounter role has permission to execute an action."""
-    role = encounter_role if encounter_role in VALID_ENCOUNTER_ROLES else "observer"
-    allowed_actions = ENCOUNTER_ROLE_PERMISSIONS.get(role, set())
-    if action in allowed_actions:
-        return True, None
-
-    rationale = (
-        ROLE_FORBIDDEN_RATIONALE.get(role, {}).get(action)
-        or f"Role '{role}' is not authorized to perform action '{action}'."
+def can_perform_action(
+    encounter_role: str,
+    action: str,
+    *,
+    account_role: str | None = None,
+) -> tuple[bool, str | None]:
+    """Deny-by-default encounter capability check backed by encounter_roles."""
+    return encounter_roles.can_perform_encounter_action(
+        encounter_role, action, account_role=account_role
     )
-    return False, rationale
 
 
 @dataclass
@@ -315,16 +252,17 @@ class MultiplayerHub:
         except RuntimeError:
             pass
 
-        role_claim = principal.get("role_claim")
-        try:
-            encounter_role = resolve_encounter_role(principal.get("role", "learner"), role_claim)
-        except ValueError:
-            await ws.close(code=1008)
-            return
-
-        # Re-verify full session authorization before accepting WebSocket admission
+        # WP-02: Never trust client-supplied role_claim. Resolve authoritative encounter role from DB.
         admit_db = db_factory()
         try:
+            try:
+                encounter_role = encounter_roles.resolve_authoritative_encounter_role(
+                    admit_db, session_id=session_id, user=principal
+                )
+            except PermissionError:
+                await ws.close(code=1008)
+                return
+
             admit_decision = session_authorization.authorize_session_access(
                 admit_db,
                 user=principal,
@@ -407,22 +345,31 @@ class MultiplayerHub:
                 if msg_type == "leave":
                     break
 
-                # Immediately enforce revocation, session expiry, and collaborator removal on every frame
+                # Immediately enforce revocation, session expiry, collaborator removal, and authoritative role
                 recheck_db = db_factory()
                 try:
+                    user_ctx = {
+                        "user_id": participant.user_id,
+                        "institution_id": participant.institution_id,
+                        "role": participant.user_role,
+                        "display_name": participant.display_name,
+                    }
+                    try:
+                        live_role = encounter_roles.resolve_authoritative_encounter_role(
+                            recheck_db, session_id=session_id, user=user_ctx
+                        )
+                    except PermissionError:
+                        live_role = "platform_admin_only"
+                    participant.encounter_role = live_role
+
                     live_decision = session_authorization.authorize_session_access(
                         recheck_db,
-                        user={
-                            "user_id": participant.user_id,
-                            "institution_id": participant.institution_id,
-                            "role": participant.user_role,
-                            "display_name": participant.display_name,
-                        },
+                        user=user_ctx,
                         session_id=session_id,
                         channel="websocket",
                         require_active=True,
                         auth_session_hash=participant.auth_session_hash,
-                        encounter_role=participant.encounter_role,
+                        encounter_role=live_role,
                     )
                 finally:
                     recheck_db.close()
@@ -441,6 +388,32 @@ class MultiplayerHub:
                     except Exception:
                         pass
                     break
+
+                # WP-02: Explicitly block any client-sent role change / escalation frame
+                if msg_type in ("set_role", "claim_role", "change_role", "assign_role") or (
+                    ("role_claim" in data and data.get("role_claim") not in (None, "", participant.encounter_role))
+                    or ("encounter_role" in data and data.get("encounter_role") not in (None, "", participant.encounter_role))
+                ):
+                    audit_db = db_factory()
+                    try:
+                        encounter_roles.check_client_role_claim_attempt(
+                            audit_db,
+                            session_id=session_id,
+                            user=user_ctx,
+                            client_role_claim=str(
+                                data.get("role_claim") or data.get("encounter_role") or data.get("role") or msg_type
+                            ),
+                            resolved_role=participant.encounter_role,
+                        )
+                        audit_db.commit()
+                    finally:
+                        audit_db.close()
+                    await ws.send_json({
+                        "type": "error",
+                        "code": "role_escalation_forbidden",
+                        "message": "Encounter roles are server-controlled and cannot be modified via WebSocket messages.",
+                    })
+                    continue
 
                 participant.allow_history_access = live_decision.allow_history_access
                 participant.min_allowed_seq = live_decision.min_allowed_seq
@@ -525,7 +498,11 @@ class MultiplayerHub:
                     if not isinstance(payload, dict):
                         payload = {}
 
-                    allowed, rationale = can_perform_action(participant.encounter_role, action_name)
+                    allowed, rationale = can_perform_action(
+                        participant.encounter_role,
+                        action_name,
+                        account_role=participant.user_role,
+                    )
                     if not allowed:
                         await ws.send_json({
                             "type": "error",
