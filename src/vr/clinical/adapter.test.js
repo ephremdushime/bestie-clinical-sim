@@ -688,7 +688,8 @@ test('Phase 6 OSCE evidence-based rubric and educator portfolio exports invoke b
     }
     if (url === '/api/educator/evaluations/eval-abc123/export') {
       return json({
-        document_type: 'Official OSCE Competency Certificate',
+        document_type: 'Educational OSCE Simulation Assessment Record (Not Clinical Competency Certification)',
+        is_clinical_competency_certification: false,
         evaluation_id: 'eval-abc123',
         tamper_evident_seal: { algorithm: 'SHA-256', verification_hash: 'hash-reviewed-sha256', status: 'verified' },
       });
@@ -746,9 +747,10 @@ test('Phase 6 OSCE evidence-based rubric and educator portfolio exports invoke b
   assert.equal(portExport.export_metadata.document_type, 'Official Virtual Clinical Simulation Portfolio');
   assert.equal(portExport.export_metadata.transcript_verification_digest, 'digest-sha256');
 
-  // 7. Export Certificate
+  // 7. Export Assessment Record
   const certExport = await a.exportEvaluationCertificate('eval-abc123');
-  assert.equal(certExport.document_type, 'Official OSCE Competency Certificate');
+  assert.equal(certExport.document_type, 'Educational OSCE Simulation Assessment Record (Not Clinical Competency Certification)');
+  assert.equal(certExport.is_clinical_competency_certification, false);
   assert.equal(certExport.tamper_evident_seal.status, 'verified');
 
   // 8. Educator Analytics

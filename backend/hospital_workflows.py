@@ -2712,14 +2712,13 @@ def get_osce_station(db: sqlite3.Connection, station_id: str) -> dict[str, Any] 
 
 
 def get_osce_evaluation_for_session(db: sqlite3.Connection, session_id: int) -> dict[str, Any] | None:
-    """Retrieve existing OSCE evaluation for a simulation session."""
+    """Retrieve existing OSCE evaluation for a simulation session with WP-09 governance metadata."""
+    import osce_engine
+    osce_engine.init_osce_schema(db)
     row = db.execute("SELECT * FROM osce_evaluations WHERE session_id=? ORDER BY created_at DESC LIMIT 1", (session_id,)).fetchone()
     if not row:
         return None
-    d = dict(row)
-    d["critical_reasons"] = json.loads(d["critical_reasons_json"])
-    d["domain_scores"] = json.loads(d["domain_scores_json"])
-    return d
+    return osce_engine._hydrate_evaluation_row(row)
 
 
 def list_osce_evaluations(
@@ -2730,6 +2729,8 @@ def list_osce_evaluations(
     strict_tenant: bool = False,
 ) -> list[dict[str, Any]]:
     """List student OSCE evaluations for educator review, scoped by institution."""
+    import osce_engine
+    osce_engine.init_osce_schema(db)
     clauses: list[str] = []
     params: list[Any] = []
     if strict_tenant:
@@ -2751,13 +2752,7 @@ def list_osce_evaluations(
             ORDER BY e.created_at DESC LIMIT ?""",
         params + [limit],
     ).fetchall()
-    res = []
-    for r in rows:
-        d = dict(r)
-        d["critical_reasons"] = json.loads(d["critical_reasons_json"])
-        d["domain_scores"] = json.loads(d["domain_scores_json"])
-        res.append(d)
-    return res
+    return [osce_engine._hydrate_evaluation_row(r) for r in rows]
 
 
 def evaluate_osce_session(
@@ -2766,297 +2761,22 @@ def evaluate_osce_session(
     station_id: str | None = None,
     evaluator_role: str = "ai_examiner",
     cases_dict: dict[str, dict[str, Any]] | None = None,
+    evaluator_user_id: str | None = None,
+    evaluator_name: str | None = None,
+    rubric_version: str | None = None,
 ) -> dict[str, Any]:
-    """Perform objective clinical OSCE marking against standardized domain checklists and safety gates."""
-    sess_row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
-    if not sess_row:
-        raise ValueError(f"Session {session_id} not found.")
-
-    case_id = sess_row["case_id"]
-    learner_name = sess_row["learner"] or "Medical Student"
-
-    # Match station
-    st_row = None
-    if station_id:
-        st_row = db.execute("SELECT * FROM osce_stations WHERE station_id=?", (station_id,)).fetchone()
-    if not st_row:
-        st_row = db.execute("SELECT * FROM osce_stations WHERE case_id=?", (case_id,)).fetchone()
-    if not st_row:
-        st_row = db.execute("SELECT * FROM osce_stations ORDER BY station_id LIMIT 1").fetchone()
-
-    st = dict(st_row)
-    rubric = json.loads(st["rubric_json"])
-    resolved_station_id = st["station_id"]
-
-    # Gather session artefacts
-    events = encounter_ledger.get_events(db, session_id)
-    inv_orders = [dict(r) for r in db.execute("SELECT * FROM investigation_orders WHERE session_id=?", (session_id,)).fetchall()]
-    rx_orders = [dict(r) for r in db.execute("SELECT * FROM prescriptions WHERE session_id=?", (session_id,)).fetchall()]
-    notes = [dict(r) for r in db.execute("SELECT * FROM clinical_notes WHERE session_id=?", (session_id,)).fetchall()]
-    handovers = [dict(r) for r in db.execute("SELECT * FROM clinical_handovers WHERE session_id=?", (session_id,)).fetchall()]
-
-    critical_reasons = []
-
-    # Domain 1: Communication & Professionalism (20 pts)
-    # Check learner dialogue for intro, consent, empathy, questions
-    comm_score = 0
-    learner_utterances = [
-        str(e.get("student_message") or e.get("message") or e.get("content") or "").lower()
-        for e in events
-        if e.get("type") in ("chat", "user_msg") or "student_message" in e
-    ]
-
-    has_intro = any(any(k in u for k in ["i am", "my name", "doctor", "hello", "good morning", "good afternoon"]) for u in learner_utterances)
-    if has_intro:
-        comm_score += 5
-
-    has_consent = any(any(k in u for k in ["consent", "permission", "examine you", "can i ask", "may i"]) for u in learner_utterances)
-    if has_consent:
-        comm_score += 5
-
-    has_empathy = any(any(k in u for k in ["comfortable", "help you", "pain", "breath", "worry", "here to help", "take your time"]) for u in learner_utterances)
-    if has_empathy or len(learner_utterances) >= 4:
-        comm_score += 5
-
-    has_history = len(learner_utterances) >= 2 or any(any(k in u for k in ["start", "when", "how long", "chest", "fever", "allerg", "medic"]) for u in learner_utterances)
-    if has_history:
-        comm_score += 5
-
-    comm_score = min(20, comm_score)
-
-    # Domain 2: Systematic ABCDE Physical Examination (25 pts)
-    abcde_score = 0
-    exam_events = [e for e in events if e.get("type") in ("exam", "examine", "command", "palpate", "auscultate", "inspect", "measure", "sim_examine")]
-    exam_actions = {str(e.get("action") or e.get("key") or e.get("finding") or "").lower() for e in exam_events}
-
-    # Airway / Breathing (effort, chest auscultation, deep breath)
-    has_resp_exam = any(any(k in a for k in ["auscultate", "crackles", "breath", "respiratory", "airway", "lungs", "vesicular"]) for a in exam_actions)
-    if has_resp_exam:
-        abcde_score += 6
-
-    # Bilateral chest auscultation specific
-    has_chest_ausc = any("auscultate" in a for a in exam_actions)
-    if has_chest_ausc:
-        abcde_score += 5
-
-    # Circulation (pulse, BP, CRT)
-    has_circ_exam = any(any(k in a for k in ["radial", "carotid", "pulse", "blood pressure", "bp", "crt", "refill", "perfusion"]) for a in exam_actions)
-    if has_circ_exam:
-        abcde_score += 5
-
-    # Disability (GCS, pupils, glucose, motor)
-    has_neuro_exam = any(any(k in a for k in ["pupil", "glucose", "gcs", "squeeze", "conscious", "motor", "neuro"]) for a in exam_actions)
-    if has_neuro_exam or any("glucose" in o.get("test_id", "") for o in inv_orders):
-        abcde_score += 5
-
-    # Exposure / Temperature
-    has_temp_exam = any(any(k in a for k in ["temp", "thermometer", "pyrexia", "fever", "skin", "edema", "abdomen"]) for a in exam_actions)
-    if has_temp_exam:
-        abcde_score += 4
-
-    abcde_score = min(25, abcde_score)
-
-    # Domain 3: Diagnostic Investigations & Indication Justification (20 pts)
-    diag_score = 0
-    ordered_test_ids = {o.get("test_id", "").lower() for o in inv_orders}
-    appropriate_orders = [o for o in inv_orders if o.get("appropriate", 1)]
-    inappropriate_orders = [o for o in inv_orders if not o.get("appropriate", 1)]
-
-    if len(appropriate_orders) >= 3:
-        diag_score += 12
-    elif len(appropriate_orders) >= 1:
-        diag_score += 7
-
-    # Indication quality
-    has_indications = any(bool(o.get("indication", "").strip()) for o in inv_orders)
-    if has_indications:
-        diag_score += 4
-
-    # Critical diagnostic tests (e.g. ABG or ECG or cultures or bedside ultrasound depending on case)
-    has_priority_test = any(t in ordered_test_ids for t in ["blood-gas", "ecg-12lead", "blood-culture", "e-fast", "glucose", "chest-xray"])
-    if has_priority_test:
-        diag_score += 4
-
-    # Inappropriate test penalty
-    if inappropriate_orders:
-        for inapp in inappropriate_orders:
-            if "ct" in inapp.get("test_id", "").lower() and case_id in ("respiratory-severe-001", "dka-001", "trauma-001", "pph-001"):
-                critical_reasons.append(f"Unsafe or inappropriate imaging requested in unstable patient: {inapp.get('test_name')}")
-        diag_score = max(0, diag_score - len(inappropriate_orders) * 2)
-
-    diag_score = min(20, diag_score)
-
-    # Domain 4: Acute Resuscitation & Patient Safety (20 pts)
-    stab_score = 0
-    # Oxygen delivery check
-    has_oxygen = any(
-        (e.get("action") == "oxygen" or e.get("type") == "intervention" and "oxygen" in str(e).lower())
-        for e in events
-    ) or any("oxygen" in r.get("med_id", "") for r in rx_orders)
-    if has_oxygen:
-        stab_score += 6
-
-    # IV access, fluids or acute medications administered
-    administered_rxs = [r for r in rx_orders if r.get("status") == "administered"]
-    if administered_rxs:
-        stab_score += 8
-    elif rx_orders:
-        stab_score += 4
-
-    # Absence of contraindications / safety gate respect
-    blocked_rxs = [r for r in rx_orders if r.get("status") == "blocked_contraindicated"]
-    if blocked_rxs:
-        critical_reasons.append(f"Attempted contraindicated medication: {blocked_rxs[0].get('medication_name')} ({blocked_rxs[0].get('pharmacist_note')})")
-    else:
-        stab_score += 6
-
-    stab_score = min(20, stab_score)
-
-    # Domain 5: Structured SBAR Handover & Escalation (15 pts)
-    sbar_score = 0
-    sbar_assessed = 0
-
-    if handovers:
-        h = handovers[0]
-        sbar_assessed = 1
-        if bool(h.get("situation", "").strip()):
-            sbar_score += 4
-        if bool(h.get("background", "").strip()):
-            sbar_score += 4
-        if bool(h.get("assessment", "").strip()):
-            sbar_score += 4
-        if bool(h.get("recommendation", "").strip()):
-            sbar_score += 3
-    elif notes:
-        sbar_assessed = 1
-        n = notes[0]
-        if bool(n.get("subjective", "").strip()) and bool(n.get("objective", "").strip()):
-            sbar_score += 8
-        if bool(n.get("assessment", "").strip()):
-            sbar_score += 4
-        if bool(n.get("plan", "").strip()):
-            sbar_score += 3
-    else:
-        # Check dialogue for SBAR keywords
-        has_sbar_words = any(any(k in u for k in ["sbar", "situation", "background", "recommend", "escalat", "senior"]) for u in learner_utterances)
-        if has_sbar_words:
-            sbar_score = 8
-            sbar_assessed = 1
-        else:
-            sbar_score = 0
-
-    sbar_score = min(15, sbar_score)
-
-    # Check discharge safety
-    sess_cols = set(sess_row.keys())
-    cur_state = json.loads(sess_row["state"] or "{}") if ("state" in sess_cols and sess_row["state"]) else {}
-    if cur_state.get("status") in ("unstable", "critical", "deteriorating"):
-        discharged_event = any(e.get("action") == "discharge" for e in events)
-        if discharged_event:
-            critical_reasons.append("Premature discharge of physiologically unstable patient")
-
-    critical_fail = 1 if len(critical_reasons) > 0 else 0
-    raw_total = comm_score + abcde_score + diag_score + stab_score + sbar_score
-    max_score = 100.0
-
-    if critical_fail:
-        total_score = min(45.0, float(raw_total))
-        percentage = round((total_score / max_score) * 100.0, 1)
-        pass_status = "fail"
-    else:
-        total_score = float(raw_total)
-        percentage = round((total_score / max_score) * 100.0, 1)
-        if percentage >= rubric.get("pass_mark", 70):
-            pass_status = "pass"
-        elif percentage >= 60:
-            pass_status = "borderline"
-        else:
-            pass_status = "fail"
-
-    domain_scores = [
-        {"domain_id": "communication", "title": "Communication & Professionalism", "score": comm_score, "max_score": 20, "percentage": round((comm_score / 20) * 100)},
-        {"domain_id": "abcde_assessment", "title": "Systematic ABCDE Physical Examination", "score": abcde_score, "max_score": 25, "percentage": round((abcde_score / 25) * 100)},
-        {"domain_id": "diagnostic_justification", "title": "Targeted Investigations & Indication Justification", "score": diag_score, "max_score": 20, "percentage": round((diag_score / 20) * 100)},
-        {"domain_id": "acute_stabilization", "title": "Acute Resuscitation & Patient Safety", "score": stab_score, "max_score": 20, "percentage": round((stab_score / 20) * 100)},
-        {"domain_id": "sbar_handover", "title": "Structured SBAR Handover & Escalation", "score": sbar_score, "max_score": 15, "percentage": round((sbar_score / 15) * 100)},
-    ]
-
-    feedback_parts = []
-    if pass_status == "pass":
-        feedback_parts.append(f"Excellent clinical performance ({percentage}%). Demonstrated clear systematic ABCDE management and timely resuscitation.")
-    elif pass_status == "borderline":
-        feedback_parts.append(f"Borderline clinical performance ({percentage}%). Core concepts demonstrated, but requires faster stabilization and comprehensive SBAR handover.")
-    else:
-        feedback_parts.append(f"Unsatisfactory performance ({percentage}%). Did not meet passing threshold.")
-
-    if critical_reasons:
-        feedback_parts.append(f"CRITICAL SAFETY FAILURES DETECTED: {'; '.join(critical_reasons)}.")
-
-    if comm_score < 14:
-        feedback_parts.append("Recommendation: Practice explicit identity verification, patient consent, and structured history taking.")
-    if abcde_score < 18:
-        feedback_parts.append("Recommendation: Perform complete bilateral auscultation and peripheral perfusion checks (radial pulse, CRT, BP).")
-    if diag_score < 14:
-        feedback_parts.append("Recommendation: Ensure urgent diagnostic tests (blood gas, ECG, cultures) are ordered promptly with documented indications.")
-    if stab_score < 14:
-        feedback_parts.append("Recommendation: Administer high-flow oxygen and confirm STAT medication administration via eMAR immediately.")
-    if sbar_score < 10:
-        feedback_parts.append("Recommendation: Practice delivering concise SBAR handovers to senior clinicians covering Situation, Background, Assessment, and Recommendation.")
-
-    examiner_feedback = " ".join(feedback_parts)
-    eval_id = f"eval-{secrets.token_hex(6)}"
-    now = utc_now()
-    sess_inst = sess_row["institution_id"] if "institution_id" in sess_row.keys() else None
-    sess_owner = sess_row["owner_user_id"] if "owner_user_id" in sess_row.keys() else None
-
-    db.execute(
-        """INSERT INTO osce_evaluations(
-             evaluation_id,session_id,institution_id,owner_user_id,station_id,learner_name,evaluator_role,total_score,
-             max_score,percentage,pass_status,critical_fail,critical_reasons_json,
-             domain_scores_json,examiner_feedback,sbar_assessed,created_at
-           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (
-            eval_id,
-            session_id,
-            sess_inst,
-            sess_owner,
-            resolved_station_id,
-            learner_name,
-            evaluator_role,
-            total_score,
-            max_score,
-            percentage,
-            pass_status,
-            critical_fail,
-            json.dumps(critical_reasons),
-            json.dumps(domain_scores),
-            examiner_feedback,
-            sbar_assessed,
-            now,
-        ),
+    """Delegate to the unified WP-09 osce_engine (immutable evidence + versioned rubric scoring)."""
+    import osce_engine
+    return osce_engine.evaluate_encounter_evidence(
+        db,
+        session_id=session_id,
+        station_id=station_id,
+        evaluator_role=evaluator_role,
+        evaluator_user_id=evaluator_user_id,
+        evaluator_name=evaluator_name,
+        rubric_version=rubric_version,
+        cases_dict=cases_dict,
     )
-    db.commit()
-
-    return {
-        "evaluation_id": eval_id,
-        "session_id": session_id,
-        "institution_id": sess_inst,
-        "station_id": resolved_station_id,
-        "station_title": st["title"],
-        "specialty": st["specialty"],
-        "learner_name": learner_name,
-        "evaluator_role": evaluator_role,
-        "total_score": total_score,
-        "max_score": max_score,
-        "percentage": percentage,
-        "pass_status": pass_status,
-        "critical_fail": bool(critical_fail),
-        "critical_reasons": critical_reasons,
-        "domain_scores": domain_scores,
-        "examiner_feedback": examiner_feedback,
-        "sbar_assessed": bool(sbar_assessed),
-        "created_at": now,
-    }
 
 
 def review_osce_evaluation(
@@ -3068,86 +2788,21 @@ def review_osce_evaluation(
     is_certified: bool = True,
     actor_institution_id: str | None = None,
     strict_tenant: bool = False,
+    faculty_user: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Faculty review, manual score adjustment, and certification of an OSCE evaluation."""
-    row = db.execute(
-        """SELECT e.*, COALESCE(e.institution_id, s.institution_id) AS resolved_institution_id
-           FROM osce_evaluations e LEFT JOIN sessions s ON s.id = e.session_id
-           WHERE e.evaluation_id=?""",
-        (evaluation_id,),
-    ).fetchone()
-    if not row:
-        raise ValueError(f"OSCE evaluation {evaluation_id} not found.")
-    if strict_tenant and (not actor_institution_id or row["resolved_institution_id"] != actor_institution_id):
-        raise ValueError(f"OSCE evaluation {evaluation_id} not found in your institution.")
-    if actor_institution_id and row["resolved_institution_id"] and row["resolved_institution_id"] != actor_institution_id:
-        raise ValueError(f"OSCE evaluation {evaluation_id} not found in your institution.")
-
-    d = dict(row)
-    domain_scores = json.loads(d["domain_scores_json"])
-    critical_reasons = json.loads(d["critical_reasons_json"])
-    now = utc_now()
-
-    if adjusted_scores:
-        for ds in domain_scores:
-            did = ds["domain_id"]
-            if did in adjusted_scores:
-                new_score = max(0.0, min(float(ds["max_score"]), float(adjusted_scores[did])))
-                ds["score"] = new_score
-                ds["percentage"] = round((new_score / ds["max_score"]) * 100)
-
-        raw_total = sum(ds["score"] for ds in domain_scores)
-        max_score = 100.0
-        if d["critical_fail"]:
-            total_score = min(45.0, raw_total)
-            percentage = round((total_score / max_score) * 100.0, 1)
-            pass_status = "fail"
-        else:
-            total_score = float(raw_total)
-            percentage = round((total_score / max_score) * 100.0, 1)
-            pass_status = "pass" if percentage >= 70.0 else ("borderline" if percentage >= 60.0 else "fail")
-    else:
-        total_score = d["total_score"]
-        percentage = d["percentage"]
-        pass_status = d["pass_status"]
-
-    certified_flag = 1 if is_certified else 0
-    db.execute(
-        """UPDATE osce_evaluations
-           SET faculty_reviewer_name=?, faculty_notes=?, certified_at=?, is_certified=?,
-               total_score=?, percentage=?, pass_status=?, domain_scores_json=?
-           WHERE evaluation_id=?""",
-        (
-            faculty_reviewer_name,
-            faculty_notes,
-            now if is_certified else None,
-            certified_flag,
-            total_score,
-            percentage,
-            pass_status,
-            json.dumps(domain_scores),
-            evaluation_id,
-        ),
+    """Delegate to the unified WP-09 authorized educator review workflow in osce_engine."""
+    import osce_engine
+    return osce_engine.review_and_certify_evaluation(
+        db,
+        evaluation_id=evaluation_id,
+        faculty_user=faculty_user,
+        faculty_reviewer_name=faculty_reviewer_name,
+        faculty_notes=faculty_notes,
+        adjusted_scores=adjusted_scores,
+        is_certified=is_certified,
+        actor_institution_id=actor_institution_id,
+        strict_tenant=strict_tenant,
     )
-    db.commit()
-
-    return {
-        "evaluation_id": evaluation_id,
-        "session_id": d["session_id"],
-        "station_id": d["station_id"],
-        "learner_name": d["learner_name"],
-        "faculty_reviewer_name": faculty_reviewer_name,
-        "faculty_notes": faculty_notes,
-        "is_certified": bool(certified_flag),
-        "certified_at": now if is_certified else None,
-        "total_score": total_score,
-        "percentage": percentage,
-        "pass_status": pass_status,
-        "critical_fail": bool(d["critical_fail"]),
-        "critical_reasons": critical_reasons,
-        "domain_scores": domain_scores,
-        "examiner_feedback": d["examiner_feedback"],
-    }
 
 
 def get_educator_analytics(
@@ -3601,6 +3256,8 @@ def get_student_portfolio(
     institution_id: str | None = None,
 ) -> dict[str, Any]:
     """Retrieve personal OSCE learning analytics, competency radar profile, and targeted remediation for a student."""
+    import osce_engine
+    osce_engine.init_osce_schema(db)
     clauses: list[str] = []
     params: list[Any] = []
     if institution_id is not None:
@@ -3616,12 +3273,18 @@ def get_student_portfolio(
         return {
             "learner_name": learner_name or "Student",
             "total_osce_encounters": 0,
+            "educator_reviewed_encounters": 0,
+            "formative_learning_encounters": 0,
             "passes": 0,
             "pass_rate_percentage": 0.0,
             "average_score_percentage": 0.0,
             "radar_profile": [],
             "recent_evaluations": [],
             "remediation_topics": [],
+            "assessment_scope": "educational_simulation_only",
+            "is_clinical_competency_certification": False,
+            "is_licensing_qualification": False,
+            "non_certification_disclaimer": osce_engine.NON_CERTIFICATION_DISCLAIMER,
         }
 
     where = "WHERE " + " AND ".join(clauses)
@@ -3634,14 +3297,11 @@ def get_student_portfolio(
     ).fetchall()
     resolved_display_name = learner_name or (eval_rows[0]["learner_name"] if eval_rows else "Student")
 
-    evals = []
-    for r in eval_rows:
-        d = dict(r)
-        d["critical_reasons"] = json.loads(d["critical_reasons_json"])
-        d["domain_scores"] = json.loads(d["domain_scores_json"])
-        evals.append(d)
+    evals = [osce_engine._hydrate_evaluation_row(r) for r in eval_rows]
 
     total_encounters = len(evals)
+    educator_reviewed = sum(1 for e in evals if e["is_educator_reviewed"])
+    formative_only = total_encounters - educator_reviewed
     passes = sum(1 for e in evals if e["pass_status"] == "pass")
     pass_rate = round((passes / total_encounters) * 100.0, 1) if total_encounters > 0 else 0.0
     avg_score = round(sum(e["percentage"] for e in evals) / total_encounters, 1) if total_encounters > 0 else 0.0
@@ -3689,10 +3349,16 @@ def get_student_portfolio(
     return {
         "learner_name": resolved_display_name,
         "total_osce_encounters": total_encounters,
+        "educator_reviewed_encounters": educator_reviewed,
+        "formative_learning_encounters": formative_only,
         "passes": passes,
         "pass_rate_percentage": pass_rate,
         "average_score_percentage": avg_score,
         "radar_profile": radar_profile,
         "recent_evaluations": evals[:10],
         "remediation_topics": remediation_topics,
+        "assessment_scope": "educational_simulation_only",
+        "is_clinical_competency_certification": False,
+        "is_licensing_qualification": False,
+        "non_certification_disclaimer": osce_engine.NON_CERTIFICATION_DISCLAIMER,
     }
