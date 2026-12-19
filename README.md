@@ -1,19 +1,27 @@
-# Bestie Clinical Sim — Technical Pilot Candidate (v1.3.0 / Modernized)
+# Bestie Clinical Sim — Hardened Remediation Build (v1.3.0)
 
-Bestie Clinical Sim is a web-first virtual clinical teaching hospital and simulation platform for medical and health-sciences learners, educators, and hospital teams. It combines guided practice encounters, controlled faculty-created examinations, indication-based investigations, structured OSCE assessment, educator and hospital workspaces, institutional administration, bounded AI patient dialogue/case drafting, and a separate WebXR/3D desktop ward capability.
+Bestie Clinical Sim is a web-first virtual clinical teaching hospital and simulation platform for medical and health-sciences learners, educators, and hospital teams. It combines guided practice encounters, controlled faculty-created examinations, indication-based investigations, structured formative OSCE assessment, educator and hospital workspaces, institutional administration, bounded AI patient dialogue/case drafting, and a separate WebXR/3D desktop ward capability.
 
-**Important:** This is a hardened technical pilot candidate for controlled evaluation, **not** a clinically validated, independently penetration-tested, institutionally approved, or production-certified product. All bundled clinical cases are fictional teaching scenarios and require qualified clinical faculty review against current Rwanda Ministry of Health and WHO guidance before real student cohort use (`docs/CLINICAL_FACULTY_VALIDATION_PACK.md` and `docs/PRODUCTION_RELEASE_GATE.md`). Scoring logic is formative and unvalidated; never use it alone for high-stakes progression or clinical care, and never enter real patient-identifiable data.
+**Important:** This is an engineering-remediated development build (**not approved for student pilot** — see `RELEASE_STATUS.md`). It is **not** clinically validated, independently penetration-tested, institutionally approved, or production-certified. All **12** built-in clinical cases are fictional teaching scenarios marked `pending_faculty_review` and require qualified clinical faculty sign-off against current Rwanda Ministry of Health and WHO guidance before real student cohort use. Scoring logic (`osce-rubric-1.0.0` / `formative_unvalidated`) is for educational simulation only — never use it for clinical licensing, competency certification, or real patient care, and never enter real patient-identifiable data (PHI).
+
+## Authoritative Documentation (WP-14 Reconciled)
+
+- **Product Specification:** `docs/PRODUCT_SPECIFICATION.md`
+- **Feature Implementation Matrix:** `docs/FEATURE_IMPLEMENTATION_MATRIX.md`
+- **Current Verified Test Results:** `docs/TEST_RESULTS.md`
+- **Release & Pilot Gate Status:** `RELEASE_STATUS.md`
+- **Specialized Readiness Docs:** `docs/VR_DEVICE_COMPATIBILITY_MATRIX.md`, `docs/VOICE_AND_AI_SAFETY_POLICY.md`, `docs/BACKUP_RECOVERY_AND_OPERATIONS.md`, `docs/FRONTEND_ACCESSIBILITY_REVIEW.md`
 
 ## Included capabilities
 
-- **Student Learning Lab & Practice Mode:** Flagship severe respiratory presentation (`respiratory-severe-001`) plus 11 additional fictional clinical cases (`12` built-in cases total), structured 8-stage encounter progression, patient dialogue, live physiological deterioration & clinical safety alerts, indication-based investigations, prescriptions & bedside interventions, management planning, reflection, and formative debriefing.
-- **Examination & OSCE Mode:** Institution-scoped faculty exams with hidden cases, join codes, enforced exam time limits, one attempt per learner account, pinned case/rubric versions, and SHA-256 tamper-evident faculty certification. Student exam submission receipts withhold hidden diagnoses and rubric answers.
-- **Role-Isolated Workspaces:** 14 distinct RBAC roles across learners, educators/supervisors, bedside clinicians, specialist queues (pharmacy/lab/radiology), hospital census/triage/bed-board, and institutional/platform administrators — strictly isolated by `institution_id`.
+- **Student Learning Lab & Practice Mode:** **12 built-in fictional clinical cases** (`backend/cases/*.json`) paired with 12 deterministic physiological scenarios (`backend/scenarios/*.json`), reconciled for cross-engine dialogue consistency (`backend/clinical_content_validator.py`) and currently marked `pending_faculty_review`.
+- **Examination & OSCE Mode:** Institution-scoped faculty exams with hidden cases, server-authoritative exam expiry enforced across REST and WebSocket (`exam_integrity.py`), fail-closed case snapshots (`snapshot_validator.py`), immutable versioned OSCE rubrics (`osce_rubric_versions`), frozen encounter evidence bundles (`osce_evidence_bundles`), reproducible scoring, post-finalization learner edit locks, and non-certification educational assessment exports.
+- **Role-Isolated Multi-Tenant Workspaces & Multiplayer:** 14 distinct RBAC roles strictly isolated by `institution_id` (zero NULL-tenant operational fallbacks), centralized REST/WebSocket session authorization (`session_authorization.py`), server-controlled encounter roles (`encounter_roles.py`), centralized 20-item formulary & medication safety (`medication_safety.py`), and unified cryptographic audit logging (`audit_service.py`).
 - **Institutional Identity & Onboarding:** PBKDF2-SHA256 (`310,000` iterations) password hashing, revocable bearer sessions, per-institution onboarding policies (`approval_required`, `domain_verified`, `invite_only`, `closed`), single-use SHA-256 admin-issued password resets with session revocation, and fail-closed unverified SSO (`HTTP 501`) pending verified IdP integration.
-- **Case Authoring & Case Factory 2.0:** Evidence-assisted drafting and deterministic procedural scenario generation (strictly entering `draft` state, enforcing author != reviewer separation of duties and 17-dimension medical linting). Drafts require faculty review before publication.
-- **Observability & Containerization:** Structured JSON request/auth-failure logging with `X-Request-ID` propagation and automatic credential/token redaction, live DB `/api/health` checks, unprivileged backend container execution (`appuser`), container `HEALTHCHECK` definitions, and Nginx security headers/CSP.
-- **Separate 3D / VR Clinical Ward (`/?vr=1`):** Isolated lazy-loaded 3D clinical ward with desktop compatibility mode and WebXR capability detection. Physical headset compatibility (Meta Quest 2/3) has **not** been certified on hardware; the primary institutional entry format is web-based.
-- **Privacy:** SQLite stores synthetic/fictional encounter data, learner account metadata, and tamper-evident hash-chained audit logs. Never enter real patient records or PHI.
+- **Case Authoring & Case Factory 2.0:** Evidence-assisted drafting and deterministic procedural scenario generation (strictly entering `draft` state, stripping caller-supplied approval fields, enforcing author != reviewer separation of duties and medical linting). Drafts require independent clinician review before publication.
+- **Backup, Recovery & Observability:** Authenticated encrypted SQLite backup & clean-environment restore (`scripts/backup_database.py --encrypt` / `--restore`, `scripts/disaster_recovery_check.py`), structured JSON logging with `X-Request-ID` propagation and secret/PII redaction (`backend/core/observability.py`), and non-PII operational anomaly metrics (`GET /api/admin/operational-metrics`).
+- **Separate 3D / VR Clinical Ward (`/?vr=1`):** Isolated lazy-loaded 3D clinical ward using the built-in **procedural anatomical rig** (zero photorealistic `.glb` models are packaged in `public/models/manifest.json`), with Desktop 3D and 2D Web Chart fallbacks. Physical headset compatibility (Meta Quest 2/3/3S, PICO 4) has **not** yet been verified on hardware.
+- **Voice & AI Safety:** External LLMs cannot modify deterministic physiology or authorize/dispense medications; outbound prompts screen for prohibited real-patient PHI; learner audio is processed ephemerally in memory only (`audio_retained: false`) with automatic text/browser fallbacks.
 
 ## Local development
 
@@ -39,7 +47,7 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally `http://localhost:5173`). Vite proxies `/api` and `/ws` to `localhost:8000`.
 
-In development, legacy token gates are available for local testing. Shared `PILOT_ACCESS_TOKEN` and `EDUCATOR_ACCESS_TOKEN` values are **not accepted for protected routes in production**. Production requires provisioned account bearer sessions. Provision accounts from the trusted server shell with `python scripts/provision_account.py`; the utility prompts for passwords without echoing them. Users can change their password from the signed-in sidebar. Account provisioning is not exposed as a public registration endpoint; institutional SSO, password recovery, and centralized lifecycle management are still not implemented.
+In development, legacy token gates are available for local testing. Shared `PILOT_ACCESS_TOKEN` and `EDUCATOR_ACCESS_TOKEN` values are **not accepted for protected routes in production**. Production requires provisioned account bearer sessions (`python scripts/provision_account.py`) or institution-policy-controlled onboarding (`approval_required`, `domain_verified`, `invite_only`, `closed`). Institutional SSO remains disabled fail-closed (`HTTP 501`) and MFA is not yet implemented.
 
 ## Optional language model
 
@@ -95,7 +103,7 @@ Copy `.env.example` to `.env`, replace all example secrets, configure the exact 
 7. The separate 3D / WebXR clinical ward (`/?vr=1`) is verified in desktop browsers only; physical headset compatibility (Meta Quest 2/3) has not been certified on hardware.
 8. Automated backend, frontend, E2E, and local isolated DR checks do **not** replace external staging deployment rehearsal, TLS/domain hardening, off-host encrypted backups, an independent third-party penetration test, or institutional/ethics sign-off (`docs/PRODUCTION_RELEASE_GATE.md` and `RELEASE_STATUS.md`).
 
-See `docs/PRODUCT_SPECIFICATION.md`, `docs/AI_SOURCE_GOVERNANCE.md`, `docs/PRODUCTION_RELEASE_GATE.md`, and `docs/TEST_RESULTS.md`.
+See `docs/PRODUCT_SPECIFICATION.md`, `docs/FEATURE_IMPLEMENTATION_MATRIX.md`, `docs/TEST_RESULTS.md`, and `RELEASE_STATUS.md`.
 
 
 ## AI Clinical Scenario Engine (1.1.1)
@@ -104,7 +112,7 @@ The educator console supports evidence-assisted case drafting. It can query PubM
 
 Important: the source search is evidence discovery, not clinical verification. A fallback draft is only a scaffold. Educator attestation does not independently certify clinical accuracy; complete the review checklist before publishing.
 
-Collaboration WebSocket security includes short-lived single-use tickets, production Origin allowlisting, same-institution room checks, and a per-connection message rate limit.
+Collaboration WebSocket security includes short-lived single-use tickets, production Origin allowlisting, centralized session ownership or explicit collaborator authorization (never institution membership alone), server-derived encounter roles, server-clock exam expiry enforcement, and a per-connection message rate limit.
 
 ### Existing Docker database volume upgrade note
 
