@@ -716,24 +716,41 @@ def _legacy_fallback_unused(case, msg, sim_state=None):
         if 'respiratory' in case_id:
             return "I am prescribed amlodipine 5mg once daily for my blood pressure. To be honest, doctor, I sometimes forget to take it when I'm feeling well."
         elif 'pregnancy' in case_id:
-            return "I only take pregnancy multivitamins and iron tablets. I haven't taken any other drugs."
+            return "I only take antenatal iron tablets and have not taken any other medicines today."
         elif 'malaria' in case_id:
-            return "I took two paracetamol tablets earlier today for the headache, but it didn't bring the fever down at all."
+            return "I have not taken any medicines today, doctor."
         return facts.get('history', 'I have not taken any special medicines.')
 
     # 8. Allergies
     if any(x in m for x in ['allerg', 'penicillin', 'reaction to medicine']):
-        if 'respiratory' in case_id:
-            return "My hospital wristband says penicillin alert, doctor. Years ago my mother said I developed an itchy red skin rash when given amoxicillin as a teenager."
+        import clinical_rules
+        scn = simulation.resolve_scenario(case_id, case)
+        structured_allergies = clinical_rules.documented_allergies(case, scn)
+        if structured_allergies:
+            subs = ', '.join(str(a.get('substance', '')) for a in structured_allergies if isinstance(a, dict) and a.get('substance'))
+            reactions = [str(a.get('reaction')).strip() for a in structured_allergies if isinstance(a, dict) and a.get('reaction')]
+            if reactions:
+                return f"My hospital wristband notes an allergy to {subs}, doctor ({'; '.join(reactions)})."
+            return f"My hospital wristband notes an allergy to {subs}, doctor."
         return "I don't have any known medicine allergies, doctor."
 
     # 9. Social History: Smoking, Alcohol, Occupation, Living Situation
+    sex_lower = str(case.get('sex', '')).lower()
+    is_peds = (isinstance(age, (int, float)) and age < 18) or 'child' in sex_lower or 'infant' in sex_lower
+    is_preg = 'pregnant' in sex_lower or 'postpartum' in sex_lower or case_id in ('pregnancy-001', 'pph-001')
+
     if any(x in m for x in ['smoke', 'smoking', 'cigarette', 'tobacco', 'vape']):
+        if is_peds:
+            return "No, doctor—this is a young child."
         if 'respiratory' in case_id:
             return "I used to smoke about 10 cigarettes a day, doctor, but I quit completely five years ago when my daughter was born."
         return "No, I do not smoke, doctor."
 
     if any(x in m for x in ['alcohol', 'drink', 'beer', 'wine', 'spirits']):
+        if is_peds:
+            return "No, doctor—this is a young child."
+        if is_preg:
+            return "No, doctor—I do not drink alcohol."
         return "I only have an occasional beer on the weekend, doctor, nothing heavy."
 
     if any(x in m for x in ['live with', 'who is at home', 'family', 'occupation', 'job', 'work']):

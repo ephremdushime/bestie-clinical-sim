@@ -77,5 +77,45 @@
     "missing pediatric danger signs",
     "ignoring low oxygen saturation or deterioration",
     "unsafe weight-based medication dosing"
-  ]
+  ],
+  "patient_name": "Leo Nkurunziza",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "high",
+  "reference_guidelines": [
+    "WHO IMCI (Integrated Management of Childhood Illness) & Pocket Book of Hospital Care for Children",
+    "NICE Guideline NG143: Fever in Under 5s — Assessment and Initial Management"
+  ],
+  "source_provenance": [
+    {
+      "citation": "WHO IMCI (Integrated Management of Childhood Illness) & Pocket Book of Hospital Care for Children",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "NICE Guideline NG143: Fever in Under 5s — Assessment and Initial Management",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Perform a structured paediatric assessment via caregiver history and systematic screening for WHO danger signs (lethargy, reduced drinking/urine output, chest indrawing).",
+    "Obtain pulse oximetry immediately and initiate oxygen/escalation if hypoxaemic or in respiratory distress.",
+    "Use paediatric weight-based treatment guidance and avoid inappropriate radiation exposure (CT chest)."
+  ],
+  "expected_findings": [
+    "3-year-old child accompanied by caregiver; febrile, tachypnoeic with mild chest indrawing, sleepier than usual with reduced fluid intake.",
+    "Requires immediate pulse oximetry, danger-sign evaluation, and senior paediatric review."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "aspirin_in_children",
+      "tetracyclines_under_8_years",
+      "fluoroquinolones_routine_paediatric"
+    ],
+    "special_precautions": [
+      "Use strictly weight-based paediatric dosing; avoid aspirin (Reye syndrome risk) and adult fixed-dose formulations."
+    ]
+  }
 }

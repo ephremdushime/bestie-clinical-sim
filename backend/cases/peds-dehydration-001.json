@@ -79,5 +79,48 @@
     "failing to check and correct paediatric hypoglycaemia",
     "using oral rehydration alone in a lethargic child with severe dehydration/shock (requires IV Plan C)",
     "prescribing unnecessary anti-motility drugs or unindicated antibiotics in viral diarrhoea"
-  ]
+  ],
+  "patient_name": "Amara Okafor",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "WHO Pocket Book of Hospital Care for Children: Diarrhoea & Severe Dehydration (Plan C)",
+    "ETAT+ (Emergency Triage Assessment and Treatment Plus) Paediatric Resuscitation Guidelines"
+  ],
+  "source_provenance": [
+    {
+      "citation": "WHO Pocket Book of Hospital Care for Children: Diarrhoea & Severe Dehydration (Plan C)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "ETAT+ (Emergency Triage Assessment and Treatment Plus) Paediatric Resuscitation Guidelines",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize WHO severe dehydration and hypovolaemic shock in a 14-month-old infant (9.5 kg): lethargy, inability to drink, sunken eyes, very slow skin pinch (>2s), CRT 4s, tachycardia (162/min).",
+    "Check bedside blood glucose immediately to detect and treat paediatric hypoglycaemia.",
+    "Administer weight-based isotonic IV crystalloid resuscitation (WHO Plan C / 20 mL/kg bolus with frequent reassessment) rather than oral fluids alone in a lethargic infant.",
+    "Communicate empathetically with the caregiver and escalate urgently to paediatrics."
+  ],
+  "expected_findings": [
+    "14-month-old girl (9.5 kg), lethargic/floppy, unable to drink, sunken eyes, absent tears, skin pinch > 2 seconds.",
+    "HR 162/min, RR 42/min, BP 78/48 mmHg, Temp 38.1 C, SpO2 96% room air, CRT 4s.",
+    "History of profuse watery diarrhoea and vomiting for 2 days with 10 hours of anuria."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "adult_fixed_fluid_boluses",
+      "antidiarrhoeal_antimotility_agents_in_infants",
+      "aspirin_in_children"
+    ],
+    "special_precautions": [
+      "Strictly use weight-based paediatric dosing (9.5 kg); never administer adult 1000 mL rapid fluid boluses or aspirin (Reye syndrome risk).",
+      "Reassess hydration, perfusion, and lung fields after each paediatric bolus; check and treat hypoglycaemia."
+    ]
+  }
 }

@@ -70,5 +70,45 @@
     "sending unstable patient to CT before stabilization",
     "missing shock or airway compromise",
     "failing to call for urgent help"
-  ]
+  ],
+  "patient_name": "Elena Rostova",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "high",
+  "reference_guidelines": [
+    "ATLS (Advanced Trauma Life Support) 10th Edition: Primary and Secondary Survey",
+    "NICE Guideline NG39: Major Trauma — Assessment and Initial Management"
+  ],
+  "source_provenance": [
+    {
+      "citation": "ATLS (Advanced Trauma Life Support) 10th Edition: Primary and Secondary Survey",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "NICE Guideline NG39: Major Trauma — Assessment and Initial Management",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Execute a structured ATLS primary survey (C-ABCDE) with cervical spine protection in a hypotensive motorcycle collision trauma patient.",
+    "Recognize thoracic trauma and haemorrhagic shock (BP 88/56 mmHg, HR 122/min, SpO2 91%) and initiate oxygen, large-bore IV access, balanced resuscitation, and trauma team activation.",
+    "Use bedside eFAST and chest X-ray during resuscitation rather than sending an unstable patient prematurely to CT."
+  ],
+  "expected_findings": [
+    "Hypotension (BP 88/56 mmHg), tachycardia (HR 122/min), tachypnoea (RR 30/min), SpO2 91% room air, pale and clammy.",
+    "Left chest wall bruising with pleuritic pain and left thigh tenderness after high-energy motorcycle collision.",
+    "Bedside eFAST/CXR guiding urgent trauma escalation."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "anticoagulants"
+    ],
+    "special_precautions": [
+      "Allergy history is unknown in acute trauma — verify drug safety and monitor closely on administration.",
+      "Do not delay haemorrhage control or send haemodynamically unstable trauma patients to CT."
+    ]
+  }
 }

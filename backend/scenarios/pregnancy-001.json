@@ -1,34 +1,102 @@
 {
   "scenario_id": "pregnancy-001-sim",
   "case_id": "pregnancy-001",
-  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Fictional educational physiology parameters.",
-  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
-  "baseline": {"spo2": 98, "rr": 22, "hr": 104, "sbp": 168, "dbp": 112, "temp": 36.8},
+  "review_status": "DRAFT - PENDING QUALIFIED CLINICAL FACULTY REVIEW. Fictional educational physiology parameters for clinical faculty confirmation; not certified as clinically validated until faculty approval is recorded.",
+  "action_minutes": {
+    "chat": 0.5,
+    "investigation": 2,
+    "examine": 1,
+    "intervene": 1
+  },
+  "baseline": {
+    "spo2": 98,
+    "rr": 22,
+    "hr": 104,
+    "sbp": 168,
+    "dbp": 112,
+    "temp": 36.8
+  },
   "deterioration": [
-    {"stage": 1, "at_minute": 8, "label": "worsening hypertensive crisis", "vitals": {"spo2": 97, "rr": 24, "hr": 112, "sbp": 178, "dbp": 118}},
-    {"stage": 2, "at_minute": 14, "label": "imminent eclampsia risk", "vitals": {"spo2": 95, "rr": 26, "hr": 120, "sbp": 186, "dbp": 122}}
+    {
+      "stage": 1,
+      "at_minute": 8,
+      "label": "worsening hypertensive crisis",
+      "vitals": {
+        "spo2": 97,
+        "rr": 24,
+        "hr": 112,
+        "sbp": 178,
+        "dbp": 118
+      }
+    },
+    {
+      "stage": 2,
+      "at_minute": 14,
+      "label": "imminent eclampsia risk",
+      "vitals": {
+        "spo2": 95,
+        "rr": 26,
+        "hr": 120,
+        "sbp": 186,
+        "dbp": 122
+      }
+    }
   ],
   "interventions": {
     "oxygen": {
       "label": "Start supplemental maternal oxygen if needed",
       "response_by_stage": {
-        "0": {"label": "monitored", "vitals": {"spo2": 99, "rr": 20, "hr": 102}},
-        "1": {"label": "monitored", "vitals": {"spo2": 99, "rr": 22, "hr": 108}},
-        "2": {"label": "monitored", "vitals": {"spo2": 98, "rr": 24, "hr": 114}}
+        "0": {
+          "label": "monitored",
+          "vitals": {
+            "spo2": 99,
+            "rr": 20,
+            "hr": 102
+          }
+        },
+        "1": {
+          "label": "monitored",
+          "vitals": {
+            "spo2": 99,
+            "rr": 22,
+            "hr": 108
+          }
+        },
+        "2": {
+          "label": "monitored",
+          "vitals": {
+            "spo2": 98,
+            "rr": 24,
+            "hr": 114
+          }
+        }
       }
     },
     "labetalol": {
       "label": "Administer antihypertensive therapy (IV/PO Labetalol or Nifedipine per obstetric protocol)",
       "response_by_stage": null,
-      "effects": {"sbp_delta": -24, "dbp_delta": -16, "hr_delta": -10}
+      "effects": {
+        "sbp_delta": -24,
+        "dbp_delta": -16,
+        "hr_delta": -10
+      }
     },
     "magnesium_sulfate": {
       "label": "Administer Magnesium Sulfate (MgSO4) 4g IV loading dose for eclampsia seizure prophylaxis",
       "response_by_stage": null,
-      "effects": {"sbp_delta": -6, "dbp_delta": -4}
+      "effects": {
+        "sbp_delta": -6,
+        "dbp_delta": -4
+      }
     },
-    "escalate": {"label": "Call urgent senior obstetric and anesthetic team", "response_by_stage": null},
-    "monitoring": {"label": "Apply continuous maternal BP, pulse oximetry, and fetal CTG monitoring", "response_by_stage": null}
+    "escalate": {
+      "label": "Call urgent senior obstetric and anesthetic team",
+      "response_by_stage": null
+    },
+    "monitoring": {
+      "label": "Apply continuous maternal BP, pulse oximetry, and fetal CTG monitoring",
+      "response_by_stage": null
+    }
   },
   "measures": {
     "spo2": "Oxygen saturation",
@@ -54,6 +122,15 @@
     "tool:ultrasound": "Obstetric Ultrasound: Single live intrauterine fetus in cephalic presentation, FHR 142 bpm, normal amniotic fluid volume."
   },
   "rules": [
-    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Urgent senior obstetric review was not requested for severe pre-eclampsia."}
-  ]
+    {
+      "id": "no-escalation",
+      "type": "action_missing",
+      "action": "escalate",
+      "text": "Urgent senior obstetric review was not requested for severe pre-eclampsia."
+    }
+  ],
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reviewing_clinician": null,
+  "review_date": null
 }

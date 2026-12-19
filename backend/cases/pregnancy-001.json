@@ -77,5 +77,57 @@
     "failing to recognize obstetric emergency",
     "delaying senior review",
     "unsafe medication choice in pregnancy"
-  ]
+  ],
+  "patient_name": "Grace Mwangi",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "WHO Recommendations for Prevention and Treatment of Pre-eclampsia and Eclampsia",
+    "NICE Guideline NG133: Hypertension in Pregnancy — Diagnosis and Management",
+    "RCOG Green-top Guidelines: Obstetric Emergencies and Severe Pre-eclampsia"
+  ],
+  "source_provenance": [
+    {
+      "citation": "WHO Recommendations for Prevention and Treatment of Pre-eclampsia and Eclampsia",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "NICE Guideline NG133: Hypertension in Pregnancy — Diagnosis and Management",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "RCOG Green-top Guidelines: Obstetric Emergencies and Severe Pre-eclampsia",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize severe hypertension (168/112 mmHg) with neurological/visual symptoms and epigastric pain at 32 weeks gestation as severe pre-eclampsia.",
+    "Escalate immediately to senior obstetrics for maternal stabilization, blood pressure control, and magnesium sulphate seizure prophylaxis.",
+    "Avoid teratogenic/contraindicated medications in pregnancy (ACE inhibitors, ARBs, warfarin, NSAIDs, fluoroquinolones).",
+    "Arrange targeted maternal end-organ labs (urine protein, FBC/platelets, LFT/renal) and fetal wellbeing assessment without delaying treatment."
+  ],
+  "expected_findings": [
+    "Severe hypertension (BP 168/112 mmHg), pulse 104/min, RR 22/min, SpO2 98% room air, afebrile (36.8 C).",
+    "32 weeks gestation (second pregnancy) with severe frontal headache, blurred vision, epigastric tenderness, and reduced fetal movements.",
+    "Proteinuria, thrombocytopenia (platelets 112 x10^9/L), and elevated AST."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "ace_inhibitors",
+      "arbs",
+      "warfarin",
+      "statins",
+      "tetracyclines",
+      "fluoroquinolones",
+      "antimetabolites"
+    ],
+    "special_precautions": [
+      "Patient is 32 weeks pregnant: strictly block teratogenic antihypertensives (ACEi/ARB) and unsafe medications.",
+      "Prioritize obstetric-approved antihypertensives (e.g. labetalol/nifedipine/hydralazine per local protocol) and MgSO4 under senior obstetric oversight."
+    ]
+  }
 }

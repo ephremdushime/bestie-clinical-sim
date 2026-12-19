@@ -1,51 +1,123 @@
 {
   "scenario_id": "respiratory-severe-001-sim",
   "case_id": "respiratory-severe-001",
-  "review_status": "DRAFT - NOT REVIEWED BY A CLINICAL EDUCATOR. Physiology parameters below are placeholders for faculty to confirm or replace. Do not use for assessment until approved.",
+  "review_status": "DRAFT - PENDING QUALIFIED CLINICAL FACULTY REVIEW. Fictional educational physiology parameters for clinical faculty confirmation; not certified as clinically validated until faculty approval is recorded.",
   "patient": {
     "allergies": [
       {
         "substance": "penicillin",
-        "classes": ["penicillin"],
+        "classes": [
+          "penicillin"
+        ],
         "reaction": "itchy red skin rash after amoxicillin in adolescence",
         "source": "wristband and patient history",
         "review_status": "DRAFT - allergy entry authored by engineering for rule-mechanism testing; requires clinical review"
       }
     ]
   },
-  "action_minutes": {"chat": 0.5, "investigation": 2, "examine": 1, "intervene": 1},
-  "baseline": {"spo2": 88, "rr": 32, "hr": 124, "sbp": 92, "dbp": 58, "temp": 39.1},
+  "action_minutes": {
+    "chat": 0.5,
+    "investigation": 2,
+    "examine": 1,
+    "intervene": 1
+  },
+  "baseline": {
+    "spo2": 88,
+    "rr": 32,
+    "hr": 124,
+    "sbp": 92,
+    "dbp": 58,
+    "temp": 39.1
+  },
   "deterioration": [
-    {"stage": 1, "at_minute": 8, "label": "deteriorating", "vitals": {"spo2": 84, "rr": 36, "hr": 132}},
-    {"stage": 2, "at_minute": 14, "label": "critical", "vitals": {"spo2": 78, "rr": 38, "hr": 138, "sbp": 84, "dbp": 52}}
+    {
+      "stage": 1,
+      "at_minute": 8,
+      "label": "deteriorating",
+      "vitals": {
+        "spo2": 84,
+        "rr": 36,
+        "hr": 132
+      }
+    },
+    {
+      "stage": 2,
+      "at_minute": 14,
+      "label": "critical",
+      "vitals": {
+        "spo2": 78,
+        "rr": 38,
+        "hr": 138,
+        "sbp": 84,
+        "dbp": 52
+      }
+    }
   ],
   "interventions": {
     "oxygen": {
       "label": "Start supplemental oxygen",
       "response_by_stage": {
-        "0": {"label": "improving", "vitals": {"spo2": 94, "rr": 26, "hr": 114}},
-        "1": {"label": "improving", "vitals": {"spo2": 92, "rr": 28, "hr": 120}},
-        "2": {"label": "partial response", "vitals": {"spo2": 88, "rr": 32, "hr": 130}}
+        "0": {
+          "label": "improving",
+          "vitals": {
+            "spo2": 94,
+            "rr": 26,
+            "hr": 114
+          }
+        },
+        "1": {
+          "label": "improving",
+          "vitals": {
+            "spo2": 92,
+            "rr": 28,
+            "hr": 120
+          }
+        },
+        "2": {
+          "label": "partial response",
+          "vitals": {
+            "spo2": 88,
+            "rr": 32,
+            "hr": 130
+          }
+        }
       }
     },
-    "escalate": {"label": "Call senior help / escalate", "response_by_stage": null},
-    "monitoring": {"label": "Apply continuous monitoring", "response_by_stage": null},
+    "escalate": {
+      "label": "Call senior help / escalate",
+      "response_by_stage": null
+    },
+    "monitoring": {
+      "label": "Apply continuous monitoring",
+      "response_by_stage": null
+    },
     "fluids": {
       "label": "Administer IV 0.9% Sodium Chloride 500 mL crystalloid bolus",
       "response_by_stage": null,
-      "effects": {"sbp_delta": 12, "dbp_delta": 8, "hr_delta": -8}
+      "effects": {
+        "sbp_delta": 12,
+        "dbp_delta": 8,
+        "hr_delta": -8
+      }
     },
     "antibiotics": {
       "label": "Administer empiric IV antibiotics per sepsis/CAP guideline",
-      "allergy_sensitive_classes": ["penicillin"],
+      "allergy_sensitive_classes": [
+        "penicillin"
+      ],
       "unspecified_agent_policy": "block_if_allergic",
       "response_by_stage": null,
-      "effects": {"temp_delta": -0.6, "hr_delta": -4}
+      "effects": {
+        "temp_delta": -0.6,
+        "hr_delta": -4
+      }
     },
     "antipyretics": {
       "label": "Administer IV/PO Paracetamol 1g for pyrexia and pleuritic pain",
       "response_by_stage": null,
-      "effects": {"temp_delta": -0.8}
+      "effects": {
+        "temp_delta": -0.8
+      }
     }
   },
   "measures": {
@@ -95,8 +167,28 @@
     "tool:infant_warmer": "Neonatal Radiant Warmer: Standby mode (not applicable to adult patient)."
   },
   "rules": [
-    {"id": "late-oxygen", "type": "action_after_minutes", "action": "oxygen", "minutes": 6, "text": "Oxygen was not started within 6 simulated minutes for a hypoxaemic patient."},
-    {"id": "no-oxygen", "type": "action_missing", "action": "oxygen", "text": "Oxygen was never started for a hypoxaemic patient."},
-    {"id": "no-escalation", "type": "action_missing", "action": "escalate", "text": "Senior help was never called for an unstable patient."}
-  ]
+    {
+      "id": "late-oxygen",
+      "type": "action_after_minutes",
+      "action": "oxygen",
+      "minutes": 6,
+      "text": "Oxygen was not started within 6 simulated minutes for a hypoxaemic patient."
+    },
+    {
+      "id": "no-oxygen",
+      "type": "action_missing",
+      "action": "oxygen",
+      "text": "Oxygen was never started for a hypoxaemic patient."
+    },
+    {
+      "id": "no-escalation",
+      "type": "action_missing",
+      "action": "escalate",
+      "text": "Senior help was never called for an unstable patient."
+    }
+  ],
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reviewing_clinician": null,
+  "review_date": null
 }

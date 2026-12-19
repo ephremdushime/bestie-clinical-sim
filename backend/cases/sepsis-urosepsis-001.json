@@ -93,5 +93,47 @@
     "delaying IV antimicrobials and fluid resuscitation in septic shock",
     "prescribing nephrotoxic drugs without renal adjustment in acute kidney injury",
     "sending an unstable hypotensive patient to CT head before sepsis resuscitation"
-  ]
+  ],
+  "patient_name": "Margaret O'Connor",
+  "clinical_author": "Bestie Clinical Sim Editorial Team (Draft)",
+  "reviewing_clinician": null,
+  "review_date": null,
+  "approval_status": "pending_faculty_review",
+  "clinical_review_priority": "very_high",
+  "reference_guidelines": [
+    "Surviving Sepsis Campaign: International Guidelines for Management of Sepsis and Septic Shock (2021)",
+    "NICE Guideline NG51 / NG244: Suspected Sepsis — Recognition, Diagnosis and Early Management"
+  ],
+  "source_provenance": [
+    {
+      "citation": "Surviving Sepsis Campaign: International Guidelines for Management of Sepsis and Septic Shock (2021)",
+      "source_type": "clinical_guideline"
+    },
+    {
+      "citation": "NICE Guideline NG51 / NG244: Suspected Sepsis — Recognition, Diagnosis and Early Management",
+      "source_type": "clinical_guideline"
+    }
+  ],
+  "learning_objectives": [
+    "Recognize septic shock secondary to acute pyelonephritis / urosepsis with acute delirium, hypotension (86/50 mmHg), hyperlactataemia, and acute kidney injury.",
+    "Execute the Sepsis Six pathway within 1 hour: oxygen, blood cultures before antibiotics, IV broad-spectrum antimicrobials, IV crystalloid resuscitation, lactate measurement, and urine output monitoring.",
+    "Recognize acute kidney injury and strictly avoid nephrotoxic medications (NSAIDs, unadjusted aminoglycosides).",
+    "Escalate early to senior medical/ICU team for potential vasopressor support and renal tract decompression assessment."
+  ],
+  "expected_findings": [
+    "Pyrexia (39.4 C), tachycardia (HR 126/min), hypotension (BP 86/50 mmHg), tachypnoea (RR 28/min), SpO2 92% room air, CRT 3.5s.",
+    "New acute confusion, violent rigors, and marked left costovertebral angle (flank) tenderness.",
+    "Elevated lactate, raised creatinine/AKI, positive urinalysis, and pending blood cultures."
+  ],
+  "medication_safety_rules": {
+    "allergies": [],
+    "contraindicated_classes": [
+      "nsaids",
+      "unadjusted_nephrotoxic_aminoglycosides"
+    ],
+    "special_precautions": [
+      "Documented acute kidney injury (renal impairment): strictly block NSAIDs (ibuprofen, diclofenac, naproxen, ketorolac) and unadjusted nephrotoxic agents (gentamicin/vancomycin without renal dose adjustment).",
+      "Deliver first-hour IV broad-spectrum antimicrobials after obtaining blood cultures without delaying therapy."
+    ]
+  }
 }
