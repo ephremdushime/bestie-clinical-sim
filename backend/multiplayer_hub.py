@@ -46,6 +46,7 @@ import encounter_roles
 import exam_integrity
 import session_authorization
 import simulation
+import snapshot_validator
 
 logger = logging.getLogger("multiplayer_hub")
 
@@ -312,7 +313,16 @@ class MultiplayerHub:
 
         db = db_factory()
         try:
-            snapshot = get_session_snapshot(db, session_id)
+            try:
+                snapshot = get_session_snapshot(db, session_id)
+            except snapshot_validator.SnapshotIntegrityError as exc:
+                await ws.send_json({
+                    "type": "error",
+                    "code": exc.code,
+                    "message": exc.detail,
+                })
+                await ws.close(code=1008)
+                return
             s_row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
             exam_timer = exam_integrity.compute_exam_timer(db, s_row) if s_row else {"is_exam": False}
             exam_timer_public = {k: v for k, v in exam_timer.items() if k != "exam_row"}
@@ -569,6 +579,15 @@ class MultiplayerHub:
                             payload=payload,
                         )
                         action_db.commit()
+                    except snapshot_validator.SnapshotIntegrityError as exc:
+                        await ws.send_json({
+                            "type": "error",
+                            "code": exc.code,
+                            "message": exc.detail,
+                            "action": action_name,
+                        })
+                        await ws.close(code=1008)
+                        break
                     except Exception as exc:
                         action_db.rollback()
                         await ws.send_json({
@@ -673,10 +692,8 @@ def get_session_snapshot(db: sqlite3.Connection, session_id: int) -> dict[str, A
         return {}
 
     events = encounter_ledger.get_events(db, session_id)
-    try:
-        case_def = main.case_for_session(db, row)
-    except Exception:
-        case_def = main.CASES.get(row["case_id"], {})
+    # WP-04: Fail closed — never substitute live CASES when pinned snapshot is invalid/missing
+    case_def = snapshot_validator.get_validated_case_snapshot(db, row)
 
     scn = simulation.resolve_scenario(row["case_id"], case_def)
     if scn:
@@ -747,10 +764,8 @@ def execute_authoritative_action(
     if s["status"] != "active":
         raise ValueError(f"Session {session_id} is no longer active.")
 
-    try:
-        case_def = main.case_for_session(db, s)
-    except Exception:
-        case_def = main.CASES.get(s["case_id"])
+    # WP-04: Fail closed — never substitute live CASES when pinned snapshot is invalid/missing
+    case_def = snapshot_validator.get_validated_case_snapshot(db, s)
     if not case_def:
         raise ValueError(f"Clinical case '{s['case_id']}' definition not found.")
 

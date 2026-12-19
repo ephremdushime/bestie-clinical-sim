@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from identity import EDUCATOR_ROLES, utc_now, write_audit_event
+import snapshot_validator
 
 VALID_EXAM_STAGES = frozenset({
     "clinical_action",
@@ -183,37 +184,12 @@ def _check_case_snapshot_integrity(
     session_row: dict[str, Any],
     exam_row: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None]:
-    """Verify the pinned case snapshot exists, parses cleanly, matches hash, and matches exam pins."""
-    case_id = session_row.get("case_id")
-    case_version = session_row.get("case_version")
-    if not case_version:
-        return False, "Examination session has no pinned case version."
-
-    if exam_row is not None:
-        if (
-            exam_row.get("case_id") != case_id
-            or (exam_row.get("case_version") and exam_row.get("case_version") != case_version)
-            or (exam_row.get("rubric_version") and session_row.get("rubric_version") != exam_row.get("rubric_version"))
-            or (exam_row.get("institution_id") and session_row.get("institution_id") != exam_row.get("institution_id"))
-        ):
-            return (
-                False,
-                "Examination and session ownership/version pins do not match; this attempt is blocked for integrity review.",
-            )
-
-    row = db.execute(
-        "SELECT payload, content_hash FROM case_versions WHERE case_id=? AND version=?",
-        (case_id, case_version),
-    ).fetchone()
-    if not row:
-        return False, "Pinned case snapshot is missing; examination attempt is blocked for integrity review."
+    """Delegate pinned snapshot & exam pin verification to the shared WP-04 validator."""
     try:
-        parsed = json.loads(row["payload"])
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return False, "Pinned case snapshot is corrupted; examination attempt is blocked for integrity review."
-    if not row["content_hash"] or not hmac.compare_digest(str(row["content_hash"]), _canonical_digest(parsed)):
-        return False, "Pinned case snapshot failed cryptographic integrity verification."
-    return True, None
+        snapshot_validator.get_validated_case_snapshot(db, session_row)
+        return True, None
+    except snapshot_validator.SnapshotIntegrityError as exc:
+        return False, str(exc.detail)
 
 
 def validate_examination_state(
