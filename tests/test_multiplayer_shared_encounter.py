@@ -43,6 +43,7 @@ import encounter_ledger
 import hospital_workflows
 import main
 import multiplayer_hub
+import session_authorization
 import simulation
 from identity import create_user, init_identity_schema, issue_session
 
@@ -142,6 +143,16 @@ def setup_multiplayer_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     hospital_workflows.init_hospital_schema(db, main.CASES)
     department_transfers.init_department_transfer_schema(db)
+    session_authorization.init_session_authorization_schema(db)
+
+    # WP-01: Explicitly authorize nurse_a and student_a as collaborators on doc_a's practice session
+    doc_actor = {"user_id": doc_a, "role": "doctor", "institution_id": "inst-hospital-a"}
+    session_authorization.grant_session_collaborator(
+        db, session_id=session_id, target_user_id=nurse_a, granted_by=doc_actor, encounter_role="triage_nurse"
+    )
+    session_authorization.grant_session_collaborator(
+        db, session_id=session_id, target_user_id=student_a, granted_by=doc_actor, encounter_role="observer"
+    )
 
     db.commit()
     db.close()
