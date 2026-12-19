@@ -158,6 +158,7 @@ def init_db():
  from department_transfers import init_department_transfer_schema
  from patient_engine import init_patient_dialogue_schema
  from session_authorization import init_session_authorization_schema
+ from encounter_roles import init_encounter_roles_schema
  init_identity_schema(c)
  init_agent_schema(c)
  init_hospital_schema(c, CASES)
@@ -168,6 +169,7 @@ def init_db():
  init_department_transfer_schema(c)
  init_patient_dialogue_schema(c)
  init_session_authorization_schema(c)
+ init_encounter_roles_schema(c)
  c.commit(); c.close()
  ensure_version_snapshots()
 init_db()
@@ -1968,15 +1970,36 @@ def create_websocket_ticket(body:WebSocketTicketRequest,request:Request):
   decision=_authorize_room_for_user(body.room,user,c,auth_session_hash=auth_hash)
   if not decision.allowed:
    raise HTTPException(decision.status_code, decision.reason)
+  resolved_encounter_role = None
+  if body.room.startswith("session-"):
+   import encounter_roles
+   sid = int(body.room.split("session-", 1)[1])
+   try:
+    resolved_encounter_role = encounter_roles.resolve_authoritative_encounter_role(c, session_id=sid, user=user)
+   except PermissionError as exc:
+    raise HTTPException(403, str(exc))
+   ok_claim, claim_err = encounter_roles.check_client_role_claim_attempt(
+    c,
+    session_id=sid,
+    user=user,
+    client_role_claim=body.role_claim,
+    resolved_role=resolved_encounter_role,
+   )
+   if not ok_claim:
+    c.commit()
+    raise HTTPException(403, claim_err)
   c.execute("""INSERT INTO websocket_tickets(ticket_hash,room,user_id,auth_session_hash,expires_at,created_at,role_claim)
-   VALUES(?,?,?,?,?,?,?)""",(ticket_hash,body.room,user['user_id'],auth_hash,expires.isoformat(timespec='seconds'),created.isoformat(timespec='seconds'),body.role_claim))
+   VALUES(?,?,?,?,?,?,?)""",(ticket_hash,body.room,user['user_id'],auth_hash,expires.isoformat(timespec='seconds'),created.isoformat(timespec='seconds'),resolved_encounter_role))
   # Keep the table bounded without deleting still-valid tickets.
   c.execute("DELETE FROM websocket_tickets WHERE expires_at<? OR used_at IS NOT NULL",
    (created.isoformat(timespec='seconds'),))
   c.commit()
  finally:
   c.close()
- return {'ticket':ticket,'expires_in':60,'room':body.room,'websocket_path':f'/ws/rooms/{body.room}'}
+ resp = {'ticket':ticket,'expires_in':60,'room':body.room,'websocket_path':f'/ws/rooms/{body.room}'}
+ if resolved_encounter_role is not None:
+  resp['encounter_role'] = resolved_encounter_role
+ return resp
 
 def _consume_websocket_ticket(ticket:str,requested_room:str):
  if not ticket or len(ticket)>256 or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',requested_room):
@@ -2109,6 +2132,37 @@ class SessionCollaboratorGrantRequest(BaseModel):
  user_id: str = Field(min_length=1, max_length=160)
  encounter_role: str | None = Field(default=None, max_length=64)
  allow_history_access: bool = False
+
+class EncounterRoleAssignmentRequest(BaseModel):
+ user_id: str = Field(min_length=1, max_length=160)
+ encounter_role: str = Field(min_length=2, max_length=64)
+ rationale: str = Field(default='', max_length=500)
+
+@app.post('/api/sessions/{sid}/encounter-roles')
+def assign_session_encounter_role(sid: int, body: EncounterRoleAssignmentRequest, request: Request):
+ """Educator-only server-controlled encounter role assignment (WP-02)."""
+ user = require_identity(request)
+ import encounter_roles
+ c = conn()
+ try:
+  record = encounter_roles.assign_encounter_role(
+   c,
+   session_id=sid,
+   target_user_id=body.user_id,
+   encounter_role=body.encounter_role,
+   assigned_by=user,
+   rationale=body.rationale,
+  )
+  c.commit()
+  return {'assignment': record}
+ except LookupError as exc:
+  c.rollback(); raise HTTPException(404, str(exc))
+ except PermissionError as exc:
+  c.commit(); raise HTTPException(403, str(exc))
+ except ValueError as exc:
+  c.rollback(); raise HTTPException(422, str(exc))
+ finally:
+  c.close()
 
 @app.post('/api/sessions/{sid}/collaborators')
 def add_session_collaborator(sid: int, body: SessionCollaboratorGrantRequest, request: Request):

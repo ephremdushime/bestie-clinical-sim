@@ -145,13 +145,21 @@ def setup_multiplayer_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     department_transfers.init_department_transfer_schema(db)
     session_authorization.init_session_authorization_schema(db)
 
-    # WP-01: Explicitly authorize nurse_a and student_a as collaborators on doc_a's practice session
-    doc_actor = {"user_id": doc_a, "role": "doctor", "institution_id": "inst-hospital-a"}
+    # WP-01 + WP-02: Explicitly authorize nurse_a and student_a via educator role assignment
+    edu_a = create_user(
+        db,
+        email="educator.a@hospital-a.edu",
+        display_name="Prof. Educator A",
+        password="secure-password-123",
+        role="educator",
+        institution_id="inst-hospital-a",
+    )
+    edu_actor = {"user_id": edu_a, "role": "educator", "institution_id": "inst-hospital-a"}
     session_authorization.grant_session_collaborator(
-        db, session_id=session_id, target_user_id=nurse_a, granted_by=doc_actor, encounter_role="triage_nurse"
+        db, session_id=session_id, target_user_id=nurse_a, granted_by=edu_actor, encounter_role="triage_nurse"
     )
     session_authorization.grant_session_collaborator(
-        db, session_id=session_id, target_user_id=student_a, granted_by=doc_actor, encounter_role="observer"
+        db, session_id=session_id, target_user_id=student_a, granted_by=edu_actor, encounter_role="observer"
     )
 
     db.commit()
