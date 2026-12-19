@@ -103,7 +103,7 @@ export default function AppHeader({
                     type="button"
                     className="secondary small-btn topbar-account-btn"
                     onClick={() => setAccountMenuOpen((o) => !o)}
-                    aria-haspopup="menu"
+                    aria-controls="account-menu-panel"
                     aria-expanded={accountMenuOpen}
                     title="Account & Settings"
                 >
@@ -112,7 +112,7 @@ export default function AppHeader({
                 </button>
 
                 {accountMenuOpen && (
-                    <div className="account-dropdown" aria-label="Account menu">
+                    <div id="account-menu-panel" className="account-dropdown" role="region" aria-label="Account actions">
                         <div className="account-dropdown-header">
                             <b>{account.display_name}</b>
                             <small>{account.email}</small>

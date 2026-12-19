@@ -370,14 +370,14 @@ export default function StudentPortfolioView({
 
                 <article className="portfolio-kpi-card motion-stagger-item" style={{ '--stagger-i': 3 }}>
                     <div className="portfolio-kpi-top">
-                        <small>FACULTY CERTIFICATIONS</small>
+                        <small>FACULTY-REVIEWED ASSESSMENTS</small>
                         <span className="portfolio-kpi-icon" aria-hidden="true">🏅</span>
                     </div>
                     <div className="portfolio-kpi-value"><AnimatedNumber value={certifiedCount} /></div>
                     <div className="portfolio-kpi-sub">
                         {pendingCertCount > 0
-                            ? `${pendingCertCount} awaiting faculty sign-off`
-                            : (certifiedCount > 0 ? 'All evaluations certified' : 'Ready for faculty review')}
+                            ? `${pendingCertCount} awaiting faculty review`
+                            : (certifiedCount > 0 ? 'All evaluations reviewed by faculty' : 'Formative learning feedback only')}
                     </div>
                 </article>
             </section>
@@ -406,7 +406,7 @@ export default function StudentPortfolioView({
                         <b>{totalOsceEncounters === 0 ? 'Attempt Your First Timed OSCE Station' : 'Continue High-Acuity Clinical Mastery'}</b>
                         <p>
                             {totalOsceEncounters === 0
-                                ? 'Build your 5-domain OSCE radar chart and earn faculty certification across acute respiratory scenarios.'
+                                ? 'Build your 5-domain OSCE radar chart and receive structured faculty feedback (educational simulation only — not clinical competency certification).'
                                 : `${oscePasses} of ${totalOsceEncounters} OSCE stations passed · ${completedPracticeCount} practice encounters logged.`}
                         </p>
                         <button

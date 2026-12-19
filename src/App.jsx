@@ -4,7 +4,7 @@ import AppHeader from './components/ui/AppHeader';
 import SidebarNav from './components/ui/SidebarNav';
 import StudentDashboardPanel from './components/student/StudentDashboardPanel';
 import { AlertBanner, LoadingSkeleton } from './components/ui/WorkspacePrimitives';
-import { ApiError, apiRequest, apiRequestWithMeta } from './utils/api';
+import { ApiError, apiRequest, apiRequestWithMeta, setAuthInvalidHandler } from './utils/api';
 import { sharedVoicePlayer } from './services/voiceService';
 import {
     ADMIN_ROLES,
@@ -33,7 +33,13 @@ const catalog = [
     { id: 'burn-001', title: 'Burn injury', specialty: 'Emergency / Surgery', patient: 'Adult man', visual: '🩹', description: 'Thermal injury with potential inhalation injury.' },
     { id: 'trauma-001', title: 'Road traffic trauma', specialty: 'Emergency / Trauma surgery', patient: 'Adult woman', visual: '🚑', description: 'Blunt trauma with shock and possible internal injury.' },
     { id: 'pregnancy-001', title: 'Pregnancy with severe headache', specialty: 'Obstetrics', patient: 'Pregnant woman, 32 weeks', visual: '🤰🏽', description: 'Headache, visual symptoms and severe hypertension.' },
-    { id: 'pediatric-001', title: 'Child with fever and fast breathing', specialty: 'Pediatrics', patient: '3-year-old child + caregiver', visual: '🧒🏽', description: 'Fever, tachypnoea and reduced oral intake.' }
+    { id: 'pediatric-001', title: 'Child with fever and fast breathing', specialty: 'Pediatrics', patient: '3-year-old child + caregiver', visual: '🧒🏽', description: 'Fever, tachypnoea and reduced oral intake.' },
+    { id: 'acs-stemi-001', title: 'Acute crushing chest pain', specialty: 'Cardiology / Emergency', patient: 'Adult man', visual: '❤️‍🩹', description: 'Central chest pain radiating to jaw with diaphoresis.' },
+    { id: 'dka-001', title: 'Diabetic ketoacidosis', specialty: 'Endocrinology / Emergency', patient: 'Young adult woman', visual: '🧪', description: 'Kussmaul breathing, polyuria, vomiting, and missed insulin.' },
+    { id: 'peds-dehydration-001', title: 'Infant with severe dehydration', specialty: 'Pediatrics', patient: '18-month-old infant + caregiver', visual: '👶🏾', description: 'Acute watery diarrhoea, lethargy, and shock signs.' },
+    { id: 'pph-001', title: 'Postpartum haemorrhage', specialty: 'Obstetrics / Emergency', patient: 'Postpartum woman', visual: '🩸', description: 'Heavy vaginal bleeding after delivery with uterine atony.' },
+    { id: 'surgical-abdomen-001', title: 'Acute surgical abdomen', specialty: 'General Surgery', patient: 'Adult man', visual: '🔪', description: 'Migratory right iliac fossa pain with peritonism.' },
+    { id: 'sepsis-urosepsis-001', title: 'Severe urosepsis and shock', specialty: 'Internal medicine / Critical care', patient: 'Older adult woman', visual: '🦠', description: 'Fever, rigors, flank pain, and septic hypotension.' },
 ];
 
 const caseVisuals = {
@@ -538,9 +544,26 @@ export default function App() {
         sessionStorage.removeItem('bcsPilotToken');
         sessionStorage.removeItem('bcsEducatorToken');
         sessionStorage.removeItem('bcsAdminToken');
+        // WP-13: Gracefully handle mid-session 401 expiry without leaving stale auth state
+        setAuthInvalidHandler((detail) => {
+            sessionStorage.removeItem('bcsAccessToken');
+            sessionStorage.removeItem('bcsAccount');
+            sessionStorage.removeItem('bcsSessionToken');
+            setAccount(null);
+            setSession(null);
+            setErr('');
+            setSessionNotice(
+                typeof detail === 'string' && detail.trim()
+                    ? `${detail} Please sign in again.`
+                    : 'Your session has expired or was revoked. Please sign in again.'
+            );
+        });
         const controller = new AbortController();
         verifySavedSession(controller.signal);
-        return () => controller.abort();
+        return () => {
+            setAuthInvalidHandler(null);
+            controller.abort();
+        };
     }, []);
 
     // Exam countdown timer
@@ -1222,6 +1245,9 @@ export default function App() {
 
     return (
         <div className="app-shell">
+            <a href="#main-content" className="skip-link">
+                Skip to main content
+            </a>
             <AppHeader
                 account={account}
                 roleMeta={roleMeta}
@@ -1258,7 +1284,10 @@ export default function App() {
                     onCloseMobile={() => setMobileNavOpen(false)}
                 />
 
-                <main className="main">
+                <main id="main-content" className="main" tabIndex={-1}>
+                    <div className="sim-disclaimer-bar" role="note" aria-label="Educational simulation disclaimer">
+                        <strong>Educational Simulation Only:</strong> Fictional cases for supervised clinical learning. Simulation feedback and scores are <em>not</em> clinical advice, diagnosis, or clinical competency certification.
+                    </div>
                     {sessionVerifyError && (
                         <AlertBanner
                             variant="warning"
@@ -1315,7 +1344,20 @@ export default function App() {
                                     <div className="patient-illustration"><span>{catalog.find(c => c.id === caseId)?.visual || '🩺'}</span></div>
                                     <div className="floating-card vitals-float"><small>CLINICAL ENGINE</small><b>Dynamic Physiology</b><span>ABCDE · Diagnostics · eMAR</span></div>
                                     {vrPermitted && (
-                                        <div className="floating-card xr-float" style={{ cursor: 'pointer' }} onClick={() => { window.location.href = `/?vr=1&case=${encodeURIComponent(caseId)}`; }}>
+                                        <div
+                                            className="floating-card xr-float"
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-label="Enter 3D and WebXR Hospital Bay"
+                                            style={{ cursor: 'pointer' }}
+                                            onClick={() => { window.location.href = `/?vr=1&case=${encodeURIComponent(caseId)}`; }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault();
+                                                    window.location.href = `/?vr=1&case=${encodeURIComponent(caseId)}`;
+                                                }
+                                            }}
+                                        >
                                             <span>◈</span><b>3D & WebXR Hospital Bay</b><small style={{ display: 'block', color: '#059669', fontSize: '11px', marginTop: '4px' }}>Enter Immersive Ward →</small>
                                         </div>
                                     )}
@@ -1368,7 +1410,12 @@ export default function App() {
                                         ? c.learning_objectives[0]
                                         : null;
                                     return (
-                                        <article className={`case-card ${caseId === c.id ? 'chosen' : ''}`} key={c.id} onClick={() => setCaseId(c.id)}>
+                                        <article
+                                            className={`case-card ${caseId === c.id ? 'chosen' : ''}`}
+                                            key={c.id}
+                                            aria-label={c.title}
+                                            onClick={() => setCaseId(c.id)}
+                                        >
                                             <div className="case-card-top">
                                                 <span className="case-emoji">{c.visual || '🩺'}</span>
                                                 <span className="case-status">
@@ -1397,6 +1444,7 @@ export default function App() {
                                             <div className="case-meta"><span>{c.specialty}</span><span>{c.patient || 'Simulated patient'}</span></div>
                                             {canStartSession && (
                                                 <button
+                                                    type="button"
                                                     className="text-action"
                                                     onClick={e => {
                                                         e.stopPropagation();
