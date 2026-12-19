@@ -77,7 +77,8 @@ def test_redaction_helper_scrubs_credentials_tokens_and_transcripts():
         "header_val": "Bearer inline-secret-token",
     }
     redacted = redact_sensitive(payload)
-    assert redacted["email"] == "student@ur.ac.rw"
+    # WP-12: learner email is sensitive learner PII and must be redacted from operational logs
+    assert redacted["email"] == "[REDACTED]"
     assert redacted["password"] == "[REDACTED]"
     assert redacted["access_token"] == "[REDACTED]"
     assert redacted["reset_token"] == "[REDACTED]"

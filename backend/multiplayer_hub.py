@@ -290,6 +290,9 @@ class MultiplayerHub:
             admit_db.close()
 
         if not admit_decision.allowed or (exam_check is not None and not exam_check.allowed):
+            from core.observability import record_ws_failure
+            reason = admit_decision.code if not admit_decision.allowed else (exam_check.code if exam_check else "ws_denied")
+            record_ws_failure(reason, session_id=session_id, code=reason)
             await ws.close(code=1008)
             return
 
@@ -450,6 +453,12 @@ class MultiplayerHub:
                     ("role_claim" in data and data.get("role_claim") not in (None, "", participant.encounter_role))
                     or ("encounter_role" in data and data.get("encounter_role") not in (None, "", participant.encounter_role))
                 ):
+                    from core.observability import record_abnormal_session_activity
+                    record_abnormal_session_activity(
+                        "ws_role_escalation_attempt",
+                        session_id=session_id,
+                        detail=f"Attempted role modification via '{msg_type}'",
+                    )
                     audit_db = db_factory()
                     try:
                         encounter_roles.check_client_role_claim_attempt(
@@ -576,6 +585,12 @@ class MultiplayerHub:
                         if participant.user_role in LEARNER_ROLES:
                             locked, lock_reason = osce_engine.is_assessment_evidence_finalized(action_db, session_id)
                             if locked:
+                                from core.observability import record_abnormal_session_activity
+                                record_abnormal_session_activity(
+                                    "finalized_evidence_ws_edit_attempt",
+                                    session_id=session_id,
+                                    detail=f"Blocked post-finalization WS action '{action_name}'",
+                                )
                                 write_audit_event(
                                     action_db,
                                     actor_user_id=participant.user_id,

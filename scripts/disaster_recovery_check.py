@@ -41,10 +41,16 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def run_disaster_recovery_drill(source_db_path: Path, work_dir: Path) -> dict[str, Any]:
+def run_disaster_recovery_drill(
+    source_db_path: Path,
+    work_dir: Path,
+    *,
+    encryption_key: str | None = None,
+) -> dict[str, Any]:
     report: dict[str, Any] = {
         "drill_started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_db": str(source_db_path),
+        "encrypted_backup": bool(encryption_key),
         "steps": [],
         "passed": False,
     }
@@ -78,32 +84,56 @@ def run_disaster_recovery_drill(source_db_path: Path, work_dir: Path) -> dict[st
     step1["status"] = "passed"
     report["steps"].append(step1)
 
-    # Step 2: Perform Online SQLite Hot Backup
-    backup_file = work_dir / f"dr_backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.sqlite"
-    step2 = {"step": 2, "name": "online_hot_backup", "target": str(backup_file), "status": "running"}
-
-    src_uri = source_db_path.resolve().as_uri() + "?mode=ro"
-    src_conn = sqlite3.connect(src_uri, uri=True, timeout=30)
-    dst_conn = sqlite3.connect(backup_file, timeout=30)
-    try:
-        src_conn.backup(dst_conn, pages=256, sleep=0.01)
-        dst_conn.commit()
-    finally:
-        dst_conn.close()
-        src_conn.close()
-
-    with backup_file.open("rb") as f:
-        backup_sha256 = hashlib.file_digest(f, "sha256").hexdigest()
-
-    step2["backup_sha256"] = backup_sha256
-    step2["backup_size_bytes"] = backup_file.stat().st_size
-    step2["status"] = "passed"
-    report["steps"].append(step2)
-
-    # Step 3: Cold-Start Restoration & PRAGMA Checks
-    step3 = {"step": 3, "name": "restoration_integrity_check", "status": "running"}
+    # Step 2: Perform Online SQLite Hot Backup (Encrypted when encryption_key provided)
+    step2 = {"step": 2, "name": "online_hot_backup", "status": "running"}
     restored_db_path = work_dir / "restored_production.sqlite"
-    shutil.copy2(backup_file, restored_db_path)
+    if encryption_key:
+        import importlib.util
+
+        b_spec = importlib.util.spec_from_file_location("backup_database_dr", ROOT / "scripts" / "backup_database.py")
+        assert b_spec and b_spec.loader
+        b_mod = importlib.util.module_from_spec(b_spec)
+        b_spec.loader.exec_module(b_mod)
+        enc_out = b_mod.create_encrypted_backup(source_db_path, work_dir, key_material=encryption_key)
+        step2["target"] = str(enc_out["encrypted_path"])
+        step2["encryption_algorithm"] = enc_out["manifest"]["encryption_algorithm"]
+        step2["backup_sha256"] = enc_out["manifest"]["ciphertext_sha256"]
+        step2["plaintext_sha256"] = enc_out["manifest"]["plaintext_sha256"]
+        step2["backup_size_bytes"] = enc_out["manifest"]["ciphertext_size_bytes"]
+        step2["status"] = "passed"
+        report["steps"].append(step2)
+
+        step3 = {"step": 3, "name": "restoration_integrity_check", "status": "running"}
+        restore_res = b_mod.restore_encrypted_backup(
+            enc_out["encrypted_path"],
+            restored_db_path,
+            key_material=encryption_key,
+            manifest_path=enc_out["manifest_path"],
+        )
+        step3["decrypted_plaintext_sha256"] = restore_res["plaintext_sha256"]
+    else:
+        backup_file = work_dir / f"dr_backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.sqlite"
+        step2["target"] = str(backup_file)
+        src_uri = source_db_path.resolve().as_uri() + "?mode=ro"
+        src_conn = sqlite3.connect(src_uri, uri=True, timeout=30)
+        dst_conn = sqlite3.connect(backup_file, timeout=30)
+        try:
+            src_conn.backup(dst_conn, pages=256, sleep=0.01)
+            dst_conn.commit()
+        finally:
+            dst_conn.close()
+            src_conn.close()
+
+        with backup_file.open("rb") as f:
+            backup_sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+
+        step2["backup_sha256"] = backup_sha256
+        step2["backup_size_bytes"] = backup_file.stat().st_size
+        step2["status"] = "passed"
+        report["steps"].append(step2)
+
+        step3 = {"step": 3, "name": "restoration_integrity_check", "status": "running"}
+        shutil.copy2(backup_file, restored_db_path)
 
     restored_conn = sqlite3.connect(restored_db_path, timeout=30)
     restored_conn.row_factory = sqlite3.Row
@@ -199,6 +229,24 @@ def run_disaster_recovery_drill(source_db_path: Path, work_dir: Path) -> dict[st
         step8["quarantined_ownerless_sessions"] = quarantined_sessions
         step8["status"] = "passed"
         report["steps"].append(step8)
+
+        # WP-09 OSCE Evaluation Reproducibility Check on Restored Database (preserves 8-step schema contract)
+        import osce_engine
+
+        osce_engine.init_osce_schema(restored_conn)
+        eval_rows = restored_conn.execute(
+            "SELECT evaluation_id FROM osce_evaluations WHERE evidence_bundle_id IS NOT NULL"
+        ).fetchall()
+        verified_evals = 0
+        for erow in eval_rows:
+            rep = osce_engine.reproduce_osce_evaluation(restored_conn, erow["evaluation_id"])
+            if not rep["reproducible"]:
+                raise RuntimeError(f"Restored OSCE evaluation '{erow['evaluation_id']}' failed reproducibility: {rep}")
+            verified_evals += 1
+        report["osce_reproducibility"] = {
+            "status": "passed",
+            "verified_osce_evaluations": verified_evals,
+        }
 
     finally:
         restored_conn.close()

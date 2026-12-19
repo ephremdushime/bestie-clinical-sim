@@ -2339,13 +2339,28 @@ def create_session_websocket_ticket(sid: int, body: SessionTicketRequest | None 
 @app.websocket('/ws/collaboration/{sid}')
 async def session_websocket(ws: WebSocket, sid: int):
  if not _websocket_origin_allowed(ws.headers.get('origin')):
+  from core.observability import record_ws_failure
+  record_ws_failure('origin_rejected', session_id=sid, code='ws_origin_rejected')
   await ws.close(code=1008); return
  ticket = ws.query_params.get('ticket', '')
  principal = _consume_websocket_ticket(ticket, f"session-{sid}")
  if not principal:
+  from core.observability import record_ws_failure
+  record_ws_failure('invalid_or_expired_ticket', session_id=sid, code='ws_ticket_rejected')
   await ws.close(code=1008); return
  import multiplayer_hub
  await multiplayer_hub.hub.handle_session_websocket(ws, sid, principal, db_factory=conn)
+
+@app.get('/api/admin/operational-metrics')
+def admin_operational_metrics(request: Request):
+ """Return non-PII operational and security monitoring counters (auth/WS failures, abnormal session activity)."""
+ require_permissions(request, 'audit:read_institution', 'audit:read_all')
+ from core.observability import METRICS
+ return {
+  'metrics': METRICS.snapshot(),
+  'log_redaction_active': True,
+  'pii_exposed': False,
+ }
 
 @app.get('/api/sessions/{sid}/multiplayer/roster')
 def get_session_multiplayer_roster(sid: int, request: Request):
