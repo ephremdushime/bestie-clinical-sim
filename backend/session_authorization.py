@@ -34,6 +34,7 @@ from identity import (
     write_audit_event,
 )
 import encounter_roles
+import exam_integrity
 
 VALID_WS_ENCOUNTER_ROLES = encounter_roles.VALID_ENCOUNTER_ROLES - {"platform_admin_only"}
 
@@ -97,29 +98,8 @@ def _current_session_seq(db: sqlite3.Connection, session_id: int) -> int:
 
 
 def is_session_expired(db: sqlite3.Connection, session_row: dict[str, Any], *, now_dt: datetime | None = None) -> bool:
-    """Authoritative server-clock check for examination session expiry."""
-    if session_row.get("mode") != "exam" or not session_row.get("exam_id"):
-        return False
-    exam = db.execute(
-        "SELECT duration, status FROM exams WHERE id=?",
-        (session_row["exam_id"],),
-    ).fetchone()
-    if not exam:
-        return True
-    if exam["status"] not in ("open", "active"):
-        return True
-    created_raw = session_row.get("created_at")
-    if not created_raw:
-        return True
-    try:
-        started_at = datetime.fromisoformat(str(created_raw).replace("Z", "+00:00"))
-        if started_at.tzinfo is None:
-            started_at = started_at.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return True
-    current = now_dt or datetime.now(timezone.utc)
-    deadline = started_at + timedelta(minutes=int(exam["duration"]))
-    return current > deadline
+    """Authoritative server-clock check for examination session expiry (WP-03 centralized)."""
+    return bool(exam_integrity.compute_exam_timer(db, session_row, now_dt=now_dt)["expired"])
 
 
 def _verify_live_account_and_session(

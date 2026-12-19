@@ -43,6 +43,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 import clinical_rules
 import encounter_ledger
 import encounter_roles
+import exam_integrity
 import session_authorization
 import simulation
 
@@ -272,10 +273,22 @@ class MultiplayerHub:
                 auth_session_hash=principal.get("auth_session_hash"),
                 encounter_role=encounter_role,
             )
+            exam_check = None
+            if admit_decision.session_row is not None:
+                exam_check = exam_integrity.validate_examination_state(
+                    admit_db,
+                    session_row=admit_decision.session_row,
+                    actor=principal,
+                    stage="reconnect",
+                    channel="websocket",
+                    action_name="ws_connect",
+                )
+                if not exam_check.allowed:
+                    admit_db.commit()
         finally:
             admit_db.close()
 
-        if not admit_decision.allowed:
+        if not admit_decision.allowed or (exam_check is not None and not exam_check.allowed):
             await ws.close(code=1008)
             return
 
@@ -300,6 +313,9 @@ class MultiplayerHub:
         db = db_factory()
         try:
             snapshot = get_session_snapshot(db, session_id)
+            s_row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+            exam_timer = exam_integrity.compute_exam_timer(db, s_row) if s_row else {"is_exam": False}
+            exam_timer_public = {k: v for k, v in exam_timer.items() if k != "exam_row"}
         finally:
             db.close()
 
@@ -313,6 +329,7 @@ class MultiplayerHub:
             "current_seq": snapshot.get("current_seq", 0),
             "allow_history_access": participant.allow_history_access,
             "min_allowed_seq": participant.min_allowed_seq,
+            "exam_timer": exam_timer_public,
             "roster": room.get_roster(),
             "state": snapshot.get("state"),
             "patient": snapshot.get("patient"),
@@ -371,8 +388,37 @@ class MultiplayerHub:
                         auth_session_hash=participant.auth_session_hash,
                         encounter_role=live_role,
                     )
+                    frame_exam_check = None
+                    if live_decision.session_row is not None and live_decision.session_row.get("mode") == "exam":
+                        frame_stage = "clinical_action" if msg_type == "action" else "reconnect"
+                        frame_exam_check = exam_integrity.validate_examination_state(
+                            recheck_db,
+                            session_row=live_decision.session_row,
+                            actor=user_ctx,
+                            stage=frame_stage,
+                            channel="websocket",
+                            action_name=str(data.get("action") or msg_type),
+                        )
+                        if not frame_exam_check.allowed:
+                            recheck_db.commit()
                 finally:
                     recheck_db.close()
+
+                if frame_exam_check is not None and not frame_exam_check.allowed:
+                    try:
+                        await ws.send_json({
+                            "type": "error",
+                            "code": frame_exam_check.code,
+                            "message": frame_exam_check.reason,
+                            "time_expired": frame_exam_check.time_expired,
+                        })
+                    except Exception:
+                        pass
+                    try:
+                        await ws.close(code=1008)
+                    except Exception:
+                        pass
+                    break
 
                 if not live_decision.allowed:
                     try:
@@ -683,6 +729,21 @@ def execute_authoritative_action(
     s = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
     if not s:
         raise ValueError(f"Session {session_id} not found.")
+    exam_verdict = exam_integrity.validate_examination_state(
+        db,
+        session_row=s,
+        actor={
+            "user_id": participant.user_id,
+            "role": participant.user_role,
+            "institution_id": participant.institution_id,
+        },
+        stage="clinical_action",
+        channel="websocket",
+        action_name=action,
+    )
+    if not exam_verdict.allowed:
+        db.commit()
+        raise PermissionError(exam_verdict.reason)
     if s["status"] != "active":
         raise ValueError(f"Session {session_id} is no longer active.")
 
