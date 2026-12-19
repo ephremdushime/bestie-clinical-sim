@@ -2789,7 +2789,7 @@ class PharmacistVerifyRequest(BaseModel):
 
 @app.post('/api/hospital/queue/prescriptions/{prescription_id}/verify')
 def verify_prescription_queue_item(prescription_id: str, body: PharmacistVerifyRequest, request: Request):
- """Verify/dispense or hold a prescription strictly by an institutional pharmacist."""
+ """Verify/dispense or hold a prescription strictly by an institutional pharmacist (WP-08 role separation & ledger tracing)."""
  identity = require_permissions(request, 'prescription:verify', roles={'pharmacist'})
  c = conn()
  try:
@@ -2798,9 +2798,30 @@ def verify_prescription_queue_item(prescription_id: str, body: PharmacistVerifyR
   row = c.execute('SELECT * FROM prescriptions WHERE prescription_id=? AND institution_id=?', (prescription_id, iid)).fetchone()
   if not row:
    raise HTTPException(404, 'Prescription not found in your institution.')
+  if row['status'] == 'administered':
+   raise HTTPException(422, 'Prescription has already been administered and cannot be re-verified or held.')
+  if body.action == 'verify' and row['status'] == 'blocked_contraindicated':
+   raise HTTPException(422, 'Contraindicated orders cannot be dispensed; clinician must prescribe a safe guideline alternative.')
   new_status = 'verified_and_dispensed' if body.action == 'verify' else 'blocked_contraindicated'
   note_text = f"{identity['display_name']} (Pharmacist): {body.pharmacist_note.strip()}"
   c.execute('UPDATE prescriptions SET status=?, pharmacist_note=? WHERE prescription_id=? AND institution_id=?', (new_status, note_text, prescription_id, iid))
+  import encounter_ledger
+  encounter_ledger.append_event(
+   c,
+   int(row['session_id']),
+   {
+    'at': now(),
+    'type': 'prescription_dispensed' if body.action == 'verify' else 'prescription_held',
+    'prescription_id': prescription_id,
+    'med_id': row['med_id'],
+    'medication_name': row['medication_name'],
+    'pharmacist': identity['display_name'],
+    'pharmacist_note': body.pharmacist_note.strip(),
+    'status': new_status,
+   },
+   actor_user_id=identity['user_id'],
+   actor_role=identity['role'],
+  )
   from identity import write_audit_event
   write_audit_event(c, actor_user_id=identity['user_id'], institution_id=iid, action=f'prescription.pharmacist_{body.action}', resource_type='prescription', resource_id=prescription_id, outcome='success')
   c.commit()
@@ -2862,6 +2883,8 @@ def submit_triage(sid: int, body: TriageSubmitRequest, request: Request):
 @app.post('/api/sessions/{sid}/prescriptions')
 def create_session_prescription(sid: int, body: PrescriptionRequest, request: Request):
  identity = require_permissions(request, 'prescription:draft', 'prescription:create', 'prescription:approve')
+ from identity import has_permission
+ import medication_safety
  c = conn()
  try:
   init_hospital_schema(c, CASES)
@@ -2869,24 +2892,36 @@ def create_session_prescription(sid: int, body: PrescriptionRequest, request: Re
   s = c.execute('SELECT * FROM sessions WHERE id=?', (sid,)).fetchone()
   if not s: raise HTTPException(404, 'Session not found.')
   check_session_access(request, s, clinical_write=True)
+  own_sim_student = (identity['user_id'] == s['owner_user_id'] and identity['role'] in ('medical_student', 'learner'))
+  can_prescribe = has_permission(identity, 'prescription:create') or has_permission(identity, 'prescription:approve') or own_sim_student
+  if not can_prescribe:
+   raise HTTPException(403, 'Your role is not authorized to prescribe medications in this encounter.')
+  if body.auto_administer and not (has_permission(identity, 'medication:administer') or own_sim_student):
+   raise HTTPException(403, 'Your role cannot auto-administer medications; submit with auto_administer=false for pharmacy dispensing and nursing administration.')
   _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='create_prescription')
   case = case_for_session(c, s)
   prescriber = identity['display_name']
   resolved_med_id = body.med_id or body.medication_id
   if not resolved_med_id:
    raise HTTPException(422, 'med_id or medication_id required')
-  res = create_prescription_and_administer(
-   c,
-   session_row=s,
-   case=case,
-   med_id=resolved_med_id,
-   dose=body.dose,
-   route=body.route,
-   frequency=body.frequency,
-   indication=body.indication,
-   prescribed_by=prescriber,
-   auto_administer=body.auto_administer,
-  )
+  try:
+   res = create_prescription_and_administer(
+    c,
+    session_row=s,
+    case=case,
+    med_id=resolved_med_id,
+    dose=body.dose,
+    route=body.route,
+    frequency=body.frequency,
+    indication=body.indication,
+    prescribed_by=prescriber,
+    auto_administer=body.auto_administer,
+    actor_user_id=identity.get('user_id'),
+    actor_role=identity.get('role'),
+   )
+  except medication_safety.MedicationValidationError as e:
+   c.commit()
+   raise HTTPException(422, str(e))
   c.commit()
   return res
  finally:
@@ -2925,6 +2960,7 @@ def administer_session_prescription(sid: int, prescription_id: str, request: Req
   _enforce_exam_state(c, s, actor=identity, stage='clinical_action', action_name='administer_prescription')
   case = case_for_session(c, s)
   administered_by = identity['display_name']
+  import medication_safety
   try:
    res = administer_prescription(
     c,
@@ -2932,10 +2968,13 @@ def administer_session_prescription(sid: int, prescription_id: str, request: Req
     case=case,
     prescription_id=prescription_id,
     administered_by=administered_by,
+    actor_user_id=identity.get('user_id'),
+    actor_role=identity.get('role'),
    )
   except LookupError as e:
    raise HTTPException(404, str(e))
-  except WorkflowTransitionError as e:
+  except (WorkflowTransitionError, medication_safety.MedicationValidationError) as e:
+   c.commit()
    raise HTTPException(422, str(e))
   c.commit()
   return res

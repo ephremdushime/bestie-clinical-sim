@@ -728,6 +728,15 @@ def test_stage3_expanded_clinical_content_12_cases_and_7_archetypes(tmp_path, mo
             )
             assert inv_res.status_code == 200 and inv_res.json()["appropriate"] is True
 
+            # DKA safety prerequisite (WP-08): IV crystalloid fluid resuscitation precedes fixed-rate IV insulin
+            if cid == "dka-001":
+                fluid_res = client.post(
+                    f"/api/sessions/{sid}/prescriptions",
+                    headers=doc_hdr,
+                    json={"med_id": "iv-nacl-500", "indication": "Initial DKA crystalloid resuscitation", "auto_administer": True},
+                )
+                assert fluid_res.status_code == 200 and fluid_res.json()["status"] == "administered"
+
             # Prescription & eMAR administration updating physiological state
             rx_res = client.post(
                 f"/api/sessions/{sid}/prescriptions",
@@ -806,7 +815,7 @@ def test_osce_stations_catalog_and_objective_evaluation(tmp_path, monkeypatch):
         client.post(f"/api/sessions/{sid}/investigations", headers=stu_hdr, json={"test_id": "blood-culture", "indication": "Sepsis screen before antibiotics"})
         # Student administers oxygen and medication via eMAR
         client.post(f"/api/sessions/{sid}/intervene", headers=stu_hdr, json={"action": "oxygen"})
-        client.post(f"/api/sessions/{sid}/prescriptions", headers=stu_hdr, json={"med_id": "ceftriaxone_iv", "indication": "Severe pneumonia with sepsis", "auto_administer": True})
+        client.post(f"/api/sessions/{sid}/prescriptions", headers=stu_hdr, json={"med_id": "iv-ceftriaxone", "indication": "Severe pneumonia with sepsis", "auto_administer": True})
         # Student delivers structured SBAR handover
         client.post(
             f"/api/sessions/{sid}/handover",
