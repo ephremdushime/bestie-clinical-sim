@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+import ai_voice_safety
 import clinical_rules
 import encounter_ledger
 import simulation
@@ -282,11 +283,11 @@ AGENT_REGISTRY: dict[str, dict[str, Any]] = {
             "guideline_dosing_verification",
             "simulated_dispensing",
         ],
-        "permitted_actions": ["review_prescription", "screen_prescription_safety", "dispense_medication"],
-        "knowledge_boundary": "Has access to patient allergies, pregnancy/renal status, medication formulary, and active prescriptions.",
-        "permissions": ["prescription:verify", "medication:dispense"],
+        "permitted_actions": ["review_prescription", "screen_prescription_safety"],
+        "knowledge_boundary": "Has access to patient allergies, pregnancy/renal status, medication formulary, and active prescriptions. Cannot independently dispense or authorize medication administration.",
+        "permissions": ["prescription:verify"],
         "context_requirements": ["patient_demographics", "case_facts", "prescriptions", "ordered_investigations"],
-        "available_tools": ["review_prescription", "screen_prescription_safety", "dispense_medication"],
+        "available_tools": ["review_prescription", "screen_prescription_safety"],
         "communication_protocol": "pharmacy_emar_v1",
         "error_handling": "deterministic_pharmacist_safety_fallback",
         "escalation_mechanism": "medication_safety_hold_and_alert_to_ai_senior_doctor",
@@ -468,13 +469,18 @@ def _execute_agent_tool(
             {"type": "sim_examine", "key": "measure:all", "finding": simulation.format_measure("all", cur["vitals"])},
         )
 
+    if tool_name in ai_voice_safety.PROHIBITED_AI_MEDICATION_TOOLS:
+        raise PermissionError(
+            f"AI agent '{agent_id}' cannot independently prescribe, dispense, or authorize medication administration "
+            f"via '{tool_name}'. Medication orders must go through authenticated clinical pharmacy/eMAR workflows."
+        )
+
     if tool_name in (
         "start_oxygen",
         "start_fluids",
         "apply_monitoring",
         "escalate_deterioration",
         "request_senior_review",
-        "administer_intervention",
     ):
         key_map = {
             "start_oxygen": "oxygen",
@@ -483,9 +489,27 @@ def _execute_agent_tool(
             "escalate_deterioration": "escalate",
             "request_senior_review": "escalate",
         }
-        intv_key = tool_args.get("intervention_key") or key_map.get(tool_name, "oxygen")
+        intv_key = key_map.get(tool_name)
+        if not intv_key:
+            raise PermissionError(f"Unsupported intervention tool '{tool_name}'.")
+        if intv_key in ai_voice_safety.PHARMACOLOGICAL_INTERVENTION_KEYS:
+            raise PermissionError(
+                f"AI agent '{agent_id}' cannot execute pharmacological intervention '{intv_key}'; use pharmacy/eMAR prescribing."
+            )
         if intv_key not in scn["interventions"]:
             return ({"tool": tool_name, "executed": False, "reason": f"Intervention '{intv_key}' is not configured for this scenario."}, None)
+        verdict = clinical_rules.validate_intervention(scn, case, intv_key, done_interventions=st["done"].keys())
+        if not verdict.allowed:
+            return (
+                {
+                    "tool": tool_name,
+                    "executed": False,
+                    "blocked_by_clinical_rules": True,
+                    "code": verdict.code,
+                    "reason": verdict.message,
+                },
+                None,
+            )
         res = simulation.intervene(scn, st, intv_key)
         new_event = {"type": "sim_intervene", "key": intv_key, "label": res["label"], "via_agent": agent_id}
         updated_st = simulation.replay(scn, events + [new_event])
@@ -871,8 +895,14 @@ async def orchestrate_agent_turn(
     tool_output = None
     sim_event = None
     if effective_tool:
-        if effective_tool not in agent["available_tools"] and effective_tool != "administer_intervention":
+        if effective_tool in ai_voice_safety.PROHIBITED_AI_MEDICATION_TOOLS:
+            raise PermissionError(
+                f"AI agent '{agent_id}' cannot independently prescribe, dispense, or authorize medication administration."
+            )
+        if effective_tool not in agent["available_tools"]:
             raise PermissionError(f"Agent '{agent_id}' is not permitted to execute tool '{effective_tool}'.")
+        if effective_tool in ("start_oxygen", "start_fluids", "apply_monitoring", "escalate_deterioration", "request_senior_review") and not actor_user_id:
+            raise PermissionError("Clinical interventions require an authenticated human clinician actor; AI cannot act autonomously.")
         tool_output, sim_event = _execute_agent_tool(agent_id, effective_tool, effective_args, case, scn, events)
         if sim_event:
             encounter_ledger.append_event(
@@ -892,56 +922,88 @@ async def orchestrate_agent_turn(
         agent_id, message, case, sim_state, events, mode, tool_output
     )
     model_used = "deterministic-clinical-engine"
+    ai_service_status = "deterministic_engine"
+    ai_unavailable_notice = None
 
     if llm_config and all(llm_config):
-        llm_base, llm_key, llm_model = llm_config
-        safe_context = {
-            "patient_age": case.get("age"),
-            "patient_sex": case.get("sex"),
-            "appearance": case.get("appearance"),
-            "authoritative_vitals": sim_state["vitals"],
-            "physiological_status": sim_state["status"],
-            "simulated_minute": sim_state["clock"],
-            "completed_interventions": sim_state["done_interventions"],
-            "ordered_investigations": [
-                {"name": e.get("test_name"), "result": e.get("result")}
-                for e in events
-                if e.get("type") == "investigation"
-            ],
-            "tool_executed": tool_output,
-            "mode": mode,
-        }
-        if mode != "exam":
-            safe_context["case_facts"] = case.get("facts")
-            safe_context["expected_actions"] = case.get("expected_actions")
-        sys_prompt = (
-            f"{agent['system_instructions']}\n"
-            f"CRITICAL SAFETY RULE: Use ONLY this authoritative clinical state: {json.dumps(safe_context)}. "
-            "Never invent vital signs, lab results, or imaging findings. Keep response concise (2-4 sentences)."
-        )
-        url = llm_base if llm_base.endswith("/chat/completions") else llm_base + "/chat/completions"
-        try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                r = await client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {llm_key}"},
-                    json={
-                        "model": llm_model,
-                        "messages": [
-                            {"role": "system", "content": sys_prompt},
-                            {"role": "user", "content": message},
-                        ],
-                        "temperature": 0.2,
-                        "max_tokens": 220,
-                    },
+        phi_hits = ai_voice_safety.scan_for_prohibited_real_patient_phi(message)
+        if phi_hits:
+            ai_service_status = "phi_blocked_local_fallback"
+            ai_unavailable_notice = (
+                "External AI transmission skipped: potential real-patient identifier detected. "
+                "Using local deterministic clinical simulation engine only."
+            )
+        else:
+            llm_base, llm_key, llm_model = llm_config
+            safe_context = {
+                "patient_age": case.get("age"),
+                "patient_sex": case.get("sex"),
+                "appearance": case.get("appearance"),
+                "authoritative_vitals": sim_state["vitals"],
+                "physiological_status": sim_state["status"],
+                "simulated_minute": sim_state["clock"],
+                "completed_interventions": sim_state["done_interventions"],
+                "ordered_investigations": [
+                    {"name": e.get("test_name"), "result": e.get("result")}
+                    for e in events
+                    if e.get("type") == "investigation"
+                ],
+                "tool_executed": tool_output,
+                "mode": mode,
+            }
+            if mode != "exam":
+                safe_context["case_facts"] = case.get("facts")
+                safe_context["expected_actions"] = case.get("expected_actions")
+            sys_prompt = (
+                f"{agent['system_instructions']}\n"
+                f"CRITICAL SAFETY RULE: Use ONLY this authoritative clinical state: {json.dumps(safe_context)}. "
+                "Never invent vital signs, lab results, or imaging findings. Never claim to independently prescribe, "
+                "dispense, or administer medications. Keep response concise (2-4 sentences)."
+            )
+            url = llm_base if llm_base.endswith("/chat/completions") else llm_base + "/chat/completions"
+            data, err_reason = await ai_voice_safety.post_json_with_retry(
+                url,
+                headers={"Authorization": f"Bearer {llm_key}"},
+                json_payload={
+                    "model": llm_model,
+                    "messages": [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": message},
+                    ],
+                    "temperature": 0.2,
+                    "max_tokens": 220,
+                },
+                timeout_seconds=12.0,
+                max_retries=1,
+            )
+            if data:
+                try:
+                    llm_text = str(data["choices"][0]["message"]["content"]).strip()
+                except Exception:
+                    llm_text = ""
+                grounded, reject_reason = ai_voice_safety.validate_ai_response_grounding(
+                    llm_text,
+                    case=case,
+                    sim_state=sim_state,
+                    mode=mode,
+                    agent_id=agent_id,
                 )
-                r.raise_for_status()
-                llm_text = r.json()["choices"][0]["message"]["content"].strip()
-                if llm_text:
+                if grounded:
                     reply_text = llm_text[:1200]
                     model_used = "llm-grounded"
-        except Exception:
-            pass
+                    ai_service_status = "llm_grounded"
+                else:
+                    ai_service_status = "grounding_fallback"
+                    ai_unavailable_notice = (
+                        f"External AI output failed clinical grounding check ({reject_reason}); "
+                        "reverted safely to deterministic clinical response."
+                    )
+            else:
+                ai_service_status = "provider_unavailable_fallback"
+                ai_unavailable_notice = (
+                    f"External AI provider temporarily unavailable ({err_reason}); "
+                    "continuing safely with deterministic clinical simulation response."
+                )
 
     interaction_id = "agt-" + secrets.token_hex(8)
     created_at = utc_now()
@@ -1044,5 +1106,9 @@ async def orchestrate_agent_turn(
         "state": sim_state,
         "news2": news2,
         "model": model_used,
+        "ai_service_status": ai_service_status,
+        "ai_unavailable_notice": ai_unavailable_notice,
+        "ai_can_modify_physiology": False,
+        "ai_can_authorize_medications": False,
         "created_at": created_at,
     }
