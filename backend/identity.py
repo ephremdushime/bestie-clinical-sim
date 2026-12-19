@@ -15,7 +15,9 @@ from pathlib import Path
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from typing import Any, Iterable
+
+from audit_service import init_audit_schema, write_unified_audit_event
 
 PASSWORD_ITERATIONS = 310_000
 TOKEN_BYTES = 32
@@ -163,26 +165,8 @@ def init_identity_schema(db: sqlite3.Connection) -> None:
       used_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
-    CREATE TABLE IF NOT EXISTS audit_events (
-      event_id TEXT PRIMARY KEY,
-      actor_user_id TEXT REFERENCES users(user_id),
-      institution_id TEXT REFERENCES institutions(institution_id),
-      action TEXT NOT NULL,
-      resource_type TEXT NOT NULL,
-      resource_id TEXT,
-      outcome TEXT NOT NULL CHECK(outcome IN ('success','denied','failure')),
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_audit_institution_time
-      ON audit_events(institution_id, created_at);
-    CREATE TRIGGER IF NOT EXISTS audit_events_no_update
-      BEFORE UPDATE ON audit_events
-      BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END;
-    CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
-      BEFORE DELETE ON audit_events
-      BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END;
     """)
+    init_audit_schema(db)
     attempt_cols = {r[1] for r in db.execute("PRAGMA table_info(auth_login_attempts)").fetchall()}
     if "client_key" not in attempt_cols:
         db.execute("ALTER TABLE auth_login_attempts ADD COLUMN client_key TEXT NOT NULL DEFAULT 'unknown'")
@@ -659,21 +643,37 @@ def update_user_by_admin(
 
 
 def write_audit_event(
-    db: sqlite3.Connection, *, actor_user_id: str | None, institution_id: str | None,
-    action: str, resource_type: str, resource_id: str | None, outcome: str,
+    db: sqlite3.Connection,
+    *,
+    actor_user_id: str | None,
+    institution_id: str | None,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    outcome: str,
     metadata_json: str = "{}",
+    metadata: dict[str, Any] | None = None,
+    department: str | None = None,
+    actor_role: str | None = None,
+    session_id: int | None = None,
+    client_ip: str | None = None,
 ) -> str:
-    """Append-only application interface; do not put passwords, tokens, or patient data in metadata."""
-    if outcome not in {"success", "denied", "failure"}:
-        raise ValueError("Invalid audit outcome.")
-    if not action.strip() or not resource_type.strip():
-        raise ValueError("Audit action and resource type are required.")
-    event_id = secrets.token_urlsafe(16)
-    db.execute(
-        """INSERT INTO audit_events(event_id,actor_user_id,institution_id,action,
-           resource_type,resource_id,outcome,metadata_json,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?)""",
-        (event_id, actor_user_id, institution_id, action, resource_type,
-         resource_id, outcome, metadata_json, utc_now()),
+    """Append-only cryptographic audit interface routed through the centralized audit service.
+
+    Do not put passwords, tokens, or real patient data in metadata.
+    """
+    return write_unified_audit_event(
+        db,
+        actor_user_id=actor_user_id,
+        institution_id=institution_id,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        outcome=outcome,
+        metadata=metadata,
+        metadata_json=metadata_json,
+        department=department,
+        actor_role=actor_role,
+        session_id=session_id,
+        client_ip=client_ip,
     )
-    return event_id
