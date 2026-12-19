@@ -4487,3 +4487,42 @@ input:focus, select:focus {
     animation: none !important;
   }
 }
+
+/* WP-13: Keyboard skip link & educational simulation disclaimer bar */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 14px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
+}
+
+.skip-link:focus {
+  top: 12px;
+  outline: 3px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.sim-disclaimer-bar {
+  margin: 0 0 14px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-subtle, #cbd5e1);
+  background: var(--color-surface-subtle, #f8fafc);
+  color: var(--color-text-secondary, #334155);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+[data-theme="dark"] .sim-disclaimer-bar {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
