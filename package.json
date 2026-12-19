@@ -11,14 +11,14 @@
     "test:unit": "node --test src/utils/api.test.js src/utils/motion.test.js src/services/voiceService.test.js src/services/dictationController.test.js src/services/realtimeVoiceClient.test.js src/vr/clinical/adapter.test.js src/vr/audio/voice.test.js src/vr/audio/stethoscopeAudio.test.js src/vr/digitalHuman/DigitalHumanController.test.js src/vr/digitalHuman/LipSyncTimelinePlayer.test.js src/vr/digitalHuman/humanRetargeter.test.js src/vr/scene/profiler.test.js src/vr/clinical/accessibility.test.js"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "4.3.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "three": "0.169.0",
-    "vite": "5.4.14"
+    "three": "0.169.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
-    "@vitejs/plugin-basic-ssl": "^1.2.0"
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^6.4.6"
   }
 }
