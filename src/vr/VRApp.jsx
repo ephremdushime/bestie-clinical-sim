@@ -25,6 +25,11 @@ import {
   resolveSubtitleStyle,
   handleKeyboardNavigation,
 } from './clinical/accessibility.js';
+import {
+  probeWebXRSupport,
+  startWebXRSession,
+  endWebXRSession,
+} from './clinical/webxrDevice.js';
 import { VrProfiler } from './scene/profiler.js';
 import AnimatedAuthModal from '../components/AnimatedAuthModal.jsx';
 import { canLaunchVr, EDUCATOR_ROLES, getRoleMeta, hasPermission } from '../config/roles.js';
@@ -140,7 +145,8 @@ export default function VRApp() {
   const [vrAccount, setVrAccount] = useState(null);
   const [vrAuthChecking, setVrAuthChecking] = useState(true);
   const [hudTab, setHudTab] = useState('examine');
-  const [xr, setXr] = useState({ checked: false, vr: false });
+  const [xr, setXr] = useState({ checked: false, vr: false, mode: 'desktop-3d', reason: 'checking', userMessage: '' });
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [pendingDictation, setPendingDictation] = useState(null);
   const [vrDictationLang, setVrDictationLang] = useState('en');
   const [ui, setUi] = useState({
@@ -178,7 +184,7 @@ export default function VRApp() {
   const [activeProcedureKey, setActiveProcedureKey] = useState('iv_cannulation');
   const [isAccessibilityOpen, setIsAccessibilityOpen] = useState(false);
   const [avatarMode, setAvatarMode] = useState('procedural'); // 'procedural' | 'glb' (truthful render mode)
-  const [avatarLabel, setAvatarLabel] = useState('Procedural Rig');
+  const [avatarLabel, setAvatarLabel] = useState('Procedural Rig (No Bundled GLB)');
   const glbFileInputRef = useRef(null);
   const activeGlbBlobUrlRef = useRef(null);
   const [accessibilitySettings, setAccessibilitySettings] = useState(() => {
@@ -1107,7 +1113,7 @@ export default function VRApp() {
   }, () => finish()), [act, patch]);
 
   const exitVR = useCallback(() => {
-    eng.current.renderer?.xr.getSession()?.end();
+    endWebXRSession(eng.current.renderer);
   }, []);
 
   // Stage transcribed speech for WP3 clinical correction + mandatory student approval (NEVER auto-submit!)
@@ -1301,14 +1307,7 @@ export default function VRApp() {
       transcribe: (blob) => transcribeViaServer(blob, ((t) => (t ? { Authorization: `Bearer ${t}` } : {}))(sessionStorage.getItem('bcsAccessToken'))),
     });
 
-    if (navigator.xr?.isSessionSupported) {
-      navigator.xr.isSessionSupported('immersive-vr').then(
-        (vr) => setXr({ checked: true, vr }),
-        () => setXr({ checked: true, vr: false })
-      );
-    } else {
-      setXr({ checked: true, vr: false });
-    }
+    probeWebXRSupport(navigator, window).then((info) => setXr(info));
 
     const el = mountRef.current;
     let renderer;
@@ -1316,6 +1315,10 @@ export default function VRApp() {
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     } catch (e) {
       console.warn('WebGLRenderer unavailable in environment:', e);
+      setWebglUnavailable(true);
+      patch({
+        error: '3D WebGL rendering is not supported on this device/browser. Use the 2D Web Chart to complete the clinical encounter.',
+      });
       const dummyCanvas = document.createElement('canvas');
       dummyCanvas.setAttribute('data-testid', 'vr-canvas-element');
       dummyCanvas.width = el.clientWidth || 800;
@@ -2238,19 +2241,15 @@ export default function VRApp() {
     p.draw(c);
   }, [ui]);
 
-  // Request immersive WebXR session
+  // Request immersive WebXR session reliably (with optional hand-tracking & reference-space fallback)
   const enterVR = async () => {
     try {
-      const s = await navigator.xr.requestSession('immersive-vr', {
-        optionalFeatures: ['local-floor', 'bounded-floor'],
-      });
-      await eng.current.renderer.xr.setReferenceSpaceType('local-floor');
-      await eng.current.renderer.xr.setSession(s);
+      await startWebXRSession(navigator, eng.current.renderer);
       if (uiRef.current.page === 'start') {
         startEncounter();
       }
     } catch (e) {
-      patch({ error: 'Could not start VR session: ' + e.message });
+      patch({ error: 'Could not start VR session: ' + (e?.message || 'Unsupported device') });
     }
   };
 
@@ -2465,9 +2464,9 @@ export default function VRApp() {
               fontSize: '12px',
               fontWeight: 600,
             }}
-            title="Preview any photorealistic rigged human .glb (Avaturn, MetaPerson, Blender MPFB2) live on the hospital bed"
+            title="Optional: load an external rigged .glb file locally (no photorealistic .glb models are bundled in this build)"
           >
-            🧍 Load Human .glb
+            🧍 Load External .glb
           </button>
           {avatarMode === 'glb' && (
             <button
@@ -2488,8 +2487,11 @@ export default function VRApp() {
               ↺ Reset Rig
             </button>
           )}
-          <span style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '3px 8px', borderRadius: 4, border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-            {xr.checked ? (xr.vr ? 'WebXR Ready' : 'Desktop 3D') : 'Checking XR…'}
+          <span
+            title={xr.userMessage || 'WebXR device capability status'}
+            style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '3px 8px', borderRadius: 4, border: '1px solid rgba(56, 189, 248, 0.3)' }}
+          >
+            {xr.checked ? (xr.vr ? 'WebXR Ready' : (webglUnavailable ? 'WebGL Unavailable (Use Web Chart)' : 'Desktop 3D Fallback')) : 'Checking XR…'}
           </span>
           <a
             href="/"

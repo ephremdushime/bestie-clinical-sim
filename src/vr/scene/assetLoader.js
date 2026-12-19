@@ -27,15 +27,49 @@ try {
  * Uses `SkeletonUtils.clone` when cloning cached skinned meshes so skeletal bindings
  * remain intact across multiple instances.
  */
-export async function loadRawGlb(url, { bypassCache = false } = {}) {
+export function clearModelCache() {
+  MODEL_CACHE.clear();
+}
+
+export async function loadRawGlb(url, { bypassCache = false, timeoutMs = 12000 } = {}) {
   if (!url || typeof url !== 'string') return null;
 
   const isEphemeral = url.startsWith('blob:') || url.startsWith('data:');
+  const isRemote = !isEphemeral && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/'));
+  if (isRemote && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error(`Offline: cannot fetch external GLB asset "${url}"; falling back to procedural anatomical rig.`);
+  }
+
   let record = !bypassCache && !isEphemeral ? MODEL_CACHE.get(url) : null;
 
   if (!record) {
     const gltf = await new Promise((resolve, reject) => {
-      gltfLoader.load(url, resolve, undefined, reject);
+      let settled = false;
+      const timer = timeoutMs > 0
+        ? setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              reject(new Error(`Timed out after ${timeoutMs}ms loading GLB "${url}"; falling back to procedural rig.`));
+            }
+          }, timeoutMs)
+        : null;
+
+      gltfLoader.load(
+        url,
+        (res) => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          resolve(res);
+        },
+        undefined,
+        (err) => {
+          if (settled) return;
+          settled = true;
+          if (timer) clearTimeout(timer);
+          reject(err instanceof Error ? err : new Error(String(err?.message || err || 'GLB load failed')));
+        }
+      );
     });
     record = {
       scene: gltf.scene,
